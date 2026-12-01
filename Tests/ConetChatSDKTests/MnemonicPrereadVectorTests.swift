@@ -22,10 +22,10 @@ final class MnemonicPrereadVectorTests: XCTestCase {
 		let raw = try BundledVectorFile.data(resource: "mnemonic-preread-vectors.v4")
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
 		let all = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(all.count, 20, "NP-01 to NP-20")
-		// the executable cases are those whose steps are request objects (NP-01 to NP-13); NP-14 to NP-20 describe their steps in words
+		XCTAssertEqual(all.count, 22, "NP-01 to NP-20, and r3 NP-21, NP-22 (decision 16)")
+		// the executable cases are those whose steps are request objects (NP-01 to NP-13, NP-21, NP-22); NP-14 to NP-20 describe their steps in words
 		let cases = all.filter { ($0["steps"] as? [[String: Any]]) != nil }
-		XCTAssertEqual(cases.count, 13, "NP-01 to NP-13")
+		XCTAssertEqual(cases.count, 15, "NP-01 to NP-13 and r3 NP-21, NP-22")
 		for c in cases {
 			let id = c["id"] as? String ?? "?"
 			run(c, id: id)
@@ -58,7 +58,8 @@ final class MnemonicPrereadVectorTests: XCTestCase {
 			case "absent": reading = BeamioPwaWalletSync.Reading(state: .absent, eoa: nil, phrase: nil)
 			default: reading = .unknown
 			}
-			let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false, reading: reading)
+			// r3 (decision 16): a step may say the storage is locked; the answer must not change because of it
+			let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: step["storageLocked"] as? Bool ?? false, reading: reading)
 			let text = String(describing: answer)
 			if expect["ok"] as? Bool == true {
 				XCTAssertEqual(answer["ok"] as? Bool, true, "\(id): ok")

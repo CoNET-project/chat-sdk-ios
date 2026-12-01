@@ -27,7 +27,7 @@ enum BundledVectorFile {
 		"shell-record-passcode-not-provided.v2": "0833f6ab0d3f2ea7ca1ec2676e993587310c521671187923e7a692121307227b",
 		"shell-record-passcode-not-provided.v1": "c05180134dac9949f16ae138cc36b8c605c9a1ab435e8cc83d34c04f8b13e3b2",
 		// preread as the current record, result.code shape: v4 replaces v1 for the answer shape; v1 stays unchanged
-		"mnemonic-preread-vectors.v4": "634ad982171ffba61cc95dd8cf5ec89be2f91d6fa1bb901e37e48698a361c91d", // r2 (2026-12-01, decisions 3, 9): NP-08..NP-11 changed; was a3c3572b… 
+		"mnemonic-preread-vectors.v4": "d5af45b998cb645858ab895ea5782859ba1167e55a053621f22168d881f5c7c2", // r3 (2026-12-01, decision 16): NP-21, NP-22 added; r2 was 634ad982… 
 		"preread-returns-current-record-as-is.v1": "aa8d0d708a9d28dde25865ab40e2a64dd9976d10116d59ee3a44ac09d78e263d",
 		"mnemonic-cipher-format.v3": "9fc7d40681c51504b7596ef8fa180712f283ebc07fadffa882af1299d8d38842",
 		"mnemonic-cipher-format.v4": "4b44afd8f8109473409fb0c3126440551901e9f270dc3330ba6a2c5510fab726",

@@ -1007,10 +1007,12 @@ final class PwaPhraseOverwriteTests: XCTestCase {
 	}
 
 	// E7 unknown: a storage lock makes the reading unknown, whatever the records say (nothing is read as absent).
-	func testAStorageLockIsUnknownNotAbsent() {
+	func testAStorageLockDoesNotDecideTheReading() {
 		let keyOnly = account(phraseA)
 		XCTAssertTrue(store.writeItem(.key, eoa: keyOnly.eoa, value: keyOnly.key))
-		XCTAssertEqual(BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: true, store: store).state, .unknown)
+		// r3 (decision 16): the storage lock is not a branch of the reading; the same store reads the same with or without it
+		XCTAssertEqual(BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: true, store: store).state,
+		               BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: false, store: store).state)
 		XCTAssertEqual(BeamioPwaWalletSync.reading(snapshotKnown: false, storageLocked: false, store: store).state, .unknown)
 	}
 

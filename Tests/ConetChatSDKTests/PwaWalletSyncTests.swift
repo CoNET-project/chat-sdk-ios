@@ -93,7 +93,8 @@ final class PwaWalletSyncTests: XCTestCase {
 	func testThePrereadIsUnknownWhileTheSnapshotIsUnknown() {
 		let store = MemoryNativeKeyStore()
 		XCTAssertEqual(BeamioPwaWalletSync.preread(snapshotKnown: false, storageLocked: false, store: store), .unknown)
-		XCTAssertEqual(BeamioPwaWalletSync.preread(snapshotKnown: true, storageLocked: true, store: store), .unknown)
+		// r3 (decision 16): the storage lock does not decide the preread; an empty store is confirmed absent
+		XCTAssertEqual(BeamioPwaWalletSync.preread(snapshotKnown: true, storageLocked: true, store: store), .absent)
 	}
 
 	/// 第 59(2)(a) 项: the preread answers `result.state`; an unknown native state is `unknown`, with no phrase.

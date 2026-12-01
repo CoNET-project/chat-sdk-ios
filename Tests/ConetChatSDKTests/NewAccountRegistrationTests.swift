@@ -46,7 +46,6 @@ final class NewAccountRegistrationTests: XCTestCase {
 		BeamioPGPRegistrar.sleep = { _ in }
 		BeamioPGPRegistrar.readAgreed = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.readAgreed = { [unowned self] _ in self.nextRead() }
-		BeamioFirstIdentityCoordinator.isLocked = { [unowned self] _ in self.locked }
 		BeamioFirstIdentityCoordinator.legacy = { [unowned self] _ in self.legacyState }
 		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
@@ -78,7 +77,6 @@ final class NewAccountRegistrationTests: XCTestCase {
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
 		BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
 		BeamioFirstIdentityCoordinator.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
-		BeamioFirstIdentityCoordinator.isLocked = { BeamioPasscodeSession.shared.isLocked(eoa: $0) }
 		BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 		BeamioPGPIdentityCreate.resetInFlightIdentities()
 		BeamioPGPIdentityCreate.resetCompletedIdentities()
@@ -144,10 +142,13 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertEqual(generated, 0)
 	}
 
-	func testALockedAccountMakesNothing() {
+	/// r3 (decision 15): a passcode lock does not refuse the first identity. The SDK runs with the key it holds in memory; the signature is the step that needs the key.
+	func testALockedAccountIsNotRefusedAndRegistersWithItsKey() throws {
 		locked = true
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .locked)
-		XCTAssertEqual(generated, 0); XCTAssertTrue(posts.isEmpty); XCTAssertEqual(reads, 0)
+		chain = [empty, empty, empty, registered(publicA)]
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active, "decision 15: the lock does not refuse")
+		XCTAssertEqual(generated, 1)
+		XCTAssertEqual(posts.count, 1)
 	}
 
 	/// A pending key is never made again: a run after an interruption goes on from S3 with the same key.
@@ -275,19 +276,16 @@ final class NewAccountRegistrationTests: XCTestCase {
 	}
 
 	/// A lock found at each of the points before the generation, the second read, the signature and the post: nothing is generated, signed or sent from there on, and the pending key stays.
-	func testALockAtEachPointStopsTheRun() {
-		// the lock is asked at: the start, before the generation, before S3, before the registration, and before the signature
-		for lockedAt in 1 ... 5 {
+	/// r3 (decision 15): the lock is not asked at any point of the run; the same run answers the same whether or not the account is locked.
+	func testTheLockDoesNotChangeAnyPointOfTheRun() {
+		for flag in [false, true] {
 			BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 			posts = []; reads = 0; generated = 0; signCount = 0
-			chain = [empty]
-			var asked = 0
-			BeamioFirstIdentityCoordinator.isLocked = { _ in asked += 1; return asked >= lockedAt }
-			XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .locked, "locked at question \(lockedAt)")
-			XCTAssertTrue(posts.isEmpty, "locked at question \(lockedAt): nothing is posted")
-			XCTAssertEqual(signCount, 0, "locked at question \(lockedAt): nothing is signed")
-			XCTAssertEqual(generated, lockedAt <= 1 ? 0 : (lockedAt == 2 ? 0 : 1), "locked at question \(lockedAt)")
-			if lockedAt >= 3 { XCTAssertNotNil(pendingNow, "the pending key stays") } else { XCTAssertNil(pendingNow) }
+			locked = flag
+			chain = [empty, empty, empty, registered(publicA)]
+			XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active, "locked = \(flag)")
+			XCTAssertEqual(posts.count, 1, "locked = \(flag): one registration is posted")
+			XCTAssertEqual(generated, 1, "locked = \(flag)")
 		}
 	}
 

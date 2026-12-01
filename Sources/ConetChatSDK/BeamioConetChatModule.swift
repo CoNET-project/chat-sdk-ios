@@ -487,11 +487,7 @@ public enum BeamioConetChatModule {
 				}
 				return
 			}
-			// a lock found after `accepted` and before anything is written: one result `cancelled`, no data, nothing written (vector C-28)
-			if BeamioPasscodeSession.shared.isLocked(eoa: account) {
-				DispatchQueue.main.async { emitEvent(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"]) }
-				return
-			}
+			// r3 (decision 15): a passcode lock does not cancel the restore. The local write needs no wallet key; the signature-free read is unchanged.
 			// no record and no backup. `accepted` was already sent, so the answer is the result event
 			// (`no_identity_yet`, state and code alike), not an ack.
 			if evaluation.state == "first_identity" {
@@ -500,10 +496,8 @@ public enum BeamioConetChatModule {
 			}
 			let outcome: (code: String, state: String)
 			if evaluation.state == "ok" {
-				// the lock is judged again right before the save, inside writeLocal.
-				outcome = BeamioPGPRestoreCommands.writeLocal(
-					eoa: account, evaluation: evaluation, stillUnlocked: { !BeamioPasscodeSession.shared.isLocked(eoa: account) }
-				)
+				// r3 (decision 15): no passcode lock is judged before the save
+				outcome = BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: evaluation)
 			} else {
 				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
 			}
@@ -644,7 +638,7 @@ public enum BeamioConetChatModule {
 		// at this step (G1). With no record account nothing is read and nothing is made: not_ready.
 		guard let recordAccount = recordAccount() else { return createRegisterRefuse(echo, "not_ready") }
 		let account = recordAccount.lowercased()
-		guard !BeamioPasscodeSession.shared.isLocked(eoa: account) else { return createRegisterRefuse(echo, "not_ready") }
+		// r3 (decision 15): a passcode lock does not refuse the first-identity creation (the SDK runs with the key it holds)
 		createRegisterLock.lock()
 		let started = createRegisterRunning.insert(account).inserted
 		createRegisterLock.unlock()

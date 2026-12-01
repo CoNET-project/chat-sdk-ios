@@ -115,15 +115,13 @@ public enum BeamioPGPRegistrar {
 	static func submitAndVerify(eoa rawEoa: String, pending startPending: BeamioChatPgpKeychain.PendingIdentity, sendTransaction: Bool = true) -> Outcome {
 		let eoa = rawEoa.lowercased()
 		var pending = startPending
-		guard !BeamioFirstIdentityCoordinator.isLocked(eoa) else { return .locked }
+		// r3 (decision 15): a passcode lock does not stop the submission; the signature below needs the key, and that is the refusal
 		guard let apiBase, apiBase.scheme?.lowercased() == "https" else { return .notReady("api") }
 		guard let route = routeFor(eoa: eoa, pending: &pending) else { return .notReady("route") }
 		guard let identity = identityOf(pending.publicArmor) else { return .notReady("openpgp") }
 		let request = BeamioChatRouteRegister.Request(
 			keyID: identity.subkeyKeyID.uppercased(), publicKeyArmored: Data(pending.publicArmor.utf8).base64EncodedString(), routeKeyID: route.routeKeyID
 		)
-		// the lock is judged again right before the signature, which is the last step before the network
-		guard !BeamioFirstIdentityCoordinator.isLocked(eoa) else { return .locked }
 		let signed = sign(
 			eoa, pending.privateArmor, request, Int64(Date().timeIntervalSince1970 * 1000),
 			BeamioChatRouteRegister.randomBytes(12), BeamioChatRouteRegister.randomBytes(16)
@@ -211,8 +209,6 @@ public enum BeamioFirstIdentityCoordinator {
 		case notReady(String)
 	}
 
-	/// The lock of the account. Replaced in tests.
-	static var isLocked: (String) -> Bool = { BeamioPasscodeSession.shared.isLocked(eoa: $0) }
 	/// The agreed read. Replaced in tests.
 	static var readAgreed: (String) -> Result<AddressPGPChain.Agreed, Error> = { AddressPGPChain.readAgreed(eoa: $0) }
 	/// Whether this device holds an old chat key. Replaced in tests.
@@ -228,7 +224,7 @@ public enum BeamioFirstIdentityCoordinator {
 		guard !eoa.isEmpty else { return .notReady("eoa") }
 		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return .retryLater("busy") }
 		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
-		guard !isLocked(eoa) else { return .locked }
+		// r3 (decision 15): no passcode lock stops the run
 		// an erase that was left behind comes first
 		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryLater("cleanup") }
 
@@ -259,7 +255,6 @@ public enum BeamioFirstIdentityCoordinator {
 			if isRegistered(chain) { return .registeredElsewhere }
 			guard legacy(eoa) == .absent else { return .notFirst }
 			// S2: generate, keep as pending with its meta, read back
-			guard !isLocked(eoa) else { return .locked }
 			guard case .success(let pair) = BeamioPGPIdentityCreate.generateKeyPair(eoa) else { return .notReady("generation") }
 			let created = BeamioChatPgpKeychain.PendingIdentity(
 				privateArmor: pair.privateArmor, publicArmor: pair.publicArmor, idempotencyKey: UUID().uuidString,
@@ -273,8 +268,7 @@ public enum BeamioFirstIdentityCoordinator {
 		}
 		guard let held = pending else { return .notReady("pending") }
 
-		// S3: read again before the submission (a lock stops it first: nothing is read for, signed or sent by a locked account)
-		guard !isLocked(eoa) else { return .locked }
+		// S3: read again before the submission (r3, decision 15: a passcode lock is not a stop; the signature needs the key)
 		guard case .success(let again) = readAgreed(eoa) else { return .retryLater("chain_read") }
 		let before = again.snapshot
 		var route = (routeKeyID: held.routeKeyID, armor: held.routeArmor)
@@ -339,8 +333,8 @@ enum BeamioFirstIdentityScheduler {
 		var submitted = false
 		for (index, delay) in delays.enumerated() {
 			if delay > 0 { sleep(delay) }
-			// the account must still be the unlocked account of the session
-			guard BeamioConetChatModule.nativeGate() == .g2, !BeamioPasscodeSession.shared.isLocked(eoa: eoa) else { return }
+			// the account must still be the ready session of the account (r3, decision 15: a passcode lock is not a stop)
+			guard BeamioConetChatModule.nativeGate() == .g2 else { return }
 			BeamioConetChatModule.emitFirstIdentityStatus(state: "registering", reason: index == 0 ? "no_record_confirmed" : nil, attempt: index + 1)
 			switch BeamioFirstIdentityCoordinator.run(eoa: eoa) {
 			case .active:

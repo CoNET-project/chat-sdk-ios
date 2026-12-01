@@ -556,7 +556,8 @@ final class PlainSetRetirementTests: XCTestCase {
 		sync(["eoa": syn.eoa, "cipher": theEnvelope])
 		// storage lock
 		let locked = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": 5, "seq": NSNumber(value: 200_000), "trustedOrigin": true], snapshotKnown: true, storageLocked: true)
-		XCTAssertEqual((locked["result"] as? [String: Any])?["code"] as? String, "read_error")
+		// r3 (decision 16): the storage lock is not a branch of the answer; the current record is read
+		XCTAssertEqual((locked["result"] as? [String: Any])?["code"] as? String, "ok")
 		// snapshot unknown
 		let unknown = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": 6, "seq": NSNumber(value: 200_001), "trustedOrigin": true], snapshotKnown: false, storageLocked: false)
 		XCTAssertEqual((unknown["result"] as? [String: Any])?["code"] as? String, "read_error")

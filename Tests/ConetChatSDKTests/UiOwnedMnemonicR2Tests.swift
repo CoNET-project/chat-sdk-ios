@@ -240,12 +240,12 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 		XCTAssertEqual(result(answer)["code"] as? String, "ok")
 	}
 
-	func testSLBThePrereadUnderAStorageLockIsUnknown() {
+	func testSLBThePrereadUnderAStorageLockReadsTheCurrentRecord() {
 		XCTAssertNil(errorOf(sync(["phrase": phraseA])))
-		// Q-SL-read (kept): a locked store is not read as absent; the E9 vectors require unknown, so the startup does not enter onboarding
+		// r3 (decision 16): the storage lock is not a branch of the preread; the answer is the current record. (r2 kept unknown; E9 is changed in r3.)
 		let now = currentRecord(storageLocked: true)
-		XCTAssertEqual(now["code"] as? String, "read_error")
-		XCTAssertNil(now["mnemonic"])
+		XCTAssertEqual(now["code"] as? String, "ok")
+		XCTAssertEqual(now["mnemonic"] as? String, phraseA)
 	}
 
 	// MARK: Q-E: an older empty signal is not refused (decision 3)

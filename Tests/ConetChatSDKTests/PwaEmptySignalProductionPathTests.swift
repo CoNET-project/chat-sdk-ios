@@ -52,7 +52,8 @@ final class PwaEmptySignalProductionPathTests: XCTestCase {
 	func testTheReadSeqIsNilWhenTheReadingCannotBeTaken() {
 		let body: [String: Any] = ["seq": NSNumber(value: 100)]
 		XCTAssertNil(BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: false, storageLocked: false, store: store), "snapshot unknown")
-		XCTAssertNil(BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: true, storageLocked: true, store: store), "storage locked")
+		// r3 (decision 16): the storage lock does not decide whether the reading is taken
+		XCTAssertEqual(BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: true, storageLocked: true, store: store), 100, "storage locked (decision 16)")
 		XCTAssertNil(BeamioPwaWalletSync.snapshotReadSeq(body: ["seq": "x"], snapshotKnown: true, storageLocked: false, store: store), "bad seq")
 		XCTAssertEqual(BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: true, storageLocked: false, store: store), 100,
 		               "a reading taken at the signal carries the signal's seq")

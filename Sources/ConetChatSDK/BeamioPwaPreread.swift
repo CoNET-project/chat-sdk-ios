@@ -38,7 +38,8 @@ enum BeamioPwaPreread {
 	static func current(snapshotKnown: Bool, storageLocked: Bool, store: BeamioChatWalletKeyStoring) -> BeamioPwaWalletSync.Reading {
 		// An unknown snapshot or a storage lock answers unknown, whatever is published: a published reading can predate the lock (the design of
 		// 59(3)(f) publishes the reading after each write; a store that changes without a write is not seen until the next epoch).
-		guard snapshotKnown, !storageLocked else { return .unknown }
+		// r3 (decision 16): the storage lock is not a branch of the answer.
+		guard snapshotKnown else { return .unknown }
 		lock.lock()
 		if let entry = published, entry.epoch == epoch {
 			lock.unlock()

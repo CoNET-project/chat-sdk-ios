@@ -69,7 +69,6 @@ final class NewAccountX19Tests: XCTestCase {
 			self.chainBackup = object["encrypKeyArmored"] as? String ?? ""
 			return 200
 		}
-		BeamioFirstIdentityCoordinator.isLocked = { _ in false }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
 		BeamioPGPIdentityCreate.resetInFlightIdentities()
 		BeamioPGPIdentityCreate.resetCompletedIdentities()
@@ -86,7 +85,6 @@ final class NewAccountX19Tests: XCTestCase {
 		BeamioPGPRegistrar.pollDelays = [2, 4, 8, 16, 32]
 		BeamioPGPRegistrar.sleep = { Thread.sleep(forTimeInterval: $0) }
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
-		BeamioFirstIdentityCoordinator.isLocked = { BeamioPasscodeSession.shared.isLocked(eoa: $0) }
 		BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 		BeamioPGPIdentityCreate.resetInFlightIdentities()
 		BeamioPGPIdentityCreate.resetCompletedIdentities()

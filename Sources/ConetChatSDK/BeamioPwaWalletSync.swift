@@ -342,7 +342,8 @@ enum BeamioPwaWalletSync {
 	/// timestamp or a read failure is `unknown` (E9.2.1, E92-06 to 06c).
 	/// 3. No valid phrase anywhere, all read: `absent`, onboarding.
 	static func reading(snapshotKnown: Bool, storageLocked: Bool, store: BeamioChatWalletKeyStoring) -> Reading {
-		guard snapshotKnown, !storageLocked else { return .unknown }
+		// r3 (decision 16): the answer does not branch on the storage lock; the shell need not know whether the store is locked. Only an unknown snapshot is unknown.
+		guard snapshotKnown else { return .unknown }
 		// The current set of the no-passcode state comes first. A confirmed absence goes on to the other sources; any other failure is unknown, never absent.
 		if let raw = store as? BeamioChatRawItemStoring {
 			switch BeamioMnemonicSets.current(store: raw) {

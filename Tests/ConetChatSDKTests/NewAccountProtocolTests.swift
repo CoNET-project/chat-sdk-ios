@@ -246,7 +246,6 @@ final class NewAccountProtocolTests: XCTestCase {
 		BeamioPGPRegistrar.sleep = { _ in }
 		BeamioPGPRegistrar.readAgreed = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.readAgreed = { [unowned self] _ in self.nextRead() }
-		BeamioFirstIdentityCoordinator.isLocked = { _ in false }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
 		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
@@ -274,7 +273,6 @@ final class NewAccountProtocolTests: XCTestCase {
 			BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
 			BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
 			BeamioFirstIdentityCoordinator.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
-			BeamioFirstIdentityCoordinator.isLocked = { BeamioPasscodeSession.shared.isLocked(eoa: $0) }
 			BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 			BeamioPGPIdentityCreate.generateKeyPair = savedGenerate
 			BeamioPGPIdentityCreate.resetInFlightIdentities(); BeamioPGPIdentityCreate.resetCompletedIdentities()
@@ -438,7 +436,7 @@ final class NewAccountProtocolTests: XCTestCase {
 	}
 
 	/// A record account whose passcode is set and not unlocked: not_ready, the registry is not read, nothing is made.
-	func testALockedRecordAccountAnswersNotReadyAndReadsNothing() throws {
+	func testALockedRecordAccountIsNotAnsweredNotReadyByTheLock() throws {
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: false)
 		BeamioConetChatSignBroker.clearSigner()
 		let record = BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 1, count: 16), blob: Data(repeating: 2, count: 32))
@@ -446,11 +444,10 @@ final class NewAccountProtocolTests: XCTestCase {
 		XCTAssertTrue(BeamioPasscodeSession.shared.isLocked(eoa: eoa), "the account is locked")
 		var registryReads = 0
 		BeamioAccountRegisterPayload.registryOwner = { _ in registryReads += 1; return .success(.free) }
+		// r3 (decision 15): the lock no longer answers not_ready at the gate; the store decides what it can read (the phrase is read through the store's own rule)
 		let answer = send(request())
-		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(answer["error"] as? String, "not_ready")
-		XCTAssertNil(answer["result"])
-		XCTAssertEqual(registryReads, 0)
+		XCTAssertNotEqual(answer["error"] as? String, "not_ready", "the lock is not a gate (decision 15): \(answer)")
+		XCTAssertEqual(registryReads, 1, "the registry is consulted")
 	}
 
 	/// Only the create command is gate-exempt: the other key commands are still refused by the gate (G0 no_key, G1 not_ready).

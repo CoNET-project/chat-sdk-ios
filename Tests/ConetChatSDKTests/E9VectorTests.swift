@@ -108,9 +108,11 @@ final class E9VectorTests: XCTestCase {
 		switch id {
 		case "E91-03", "E9-09":
 			// The keystore is unavailable or needs the user unlock: the reading is unknown whatever the records say.
+			// r3 (decision 16): the shell reads no lock flag. The keystore cannot list its items (the vector's pre-state), and that alone is unknown.
 			seedKeyOnly(owner: "A")
-			let r = BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: true, store: store)
-			return verdict(r, expected, reason: "storage locked")
+			store.rawNamesUnavailable = true
+			let r = BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: false, store: store)
+			return verdict(r, expected, reason: "keystore cannot list its items")
 		case "E91-02":
 			// A mnemonic that cannot be read, and no marker names it: unknown.
 			writeMnemonic(owner: "A")

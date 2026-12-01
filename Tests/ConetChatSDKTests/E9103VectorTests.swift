@@ -153,7 +153,9 @@ final class E9103VectorTests: XCTestCase {
 		fresh()
 		XCTAssertTrue(store.writeItem(.key, eoa: a.eoa, value: a.key))
 		XCTAssertTrue(store.writeItem(.mnemonic, eoa: a.eoa, value: BeamioPwaWalletSync.normalized(phraseA)))
-		let locked = BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: true, store: store).state
+		// r3 (decision 16): the keystore cannot list its items (the vector's pre-state); no lock flag is read
+		store.rawNamesUnavailable = true
+		let locked = BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: false, store: store).state
 		if locked == .unknown {
 			record("G1-NK-S1-CORRECTED/keystore-locked", "PASS", "preread unknown; walletStatus locked answer not produced by the in-memory store")
 		} else {

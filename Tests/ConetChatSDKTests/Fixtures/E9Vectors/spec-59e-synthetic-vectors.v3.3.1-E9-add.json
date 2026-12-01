@@ -292,6 +292,7 @@
         "native": {
           "keystore_enumerate": "locked_requires_user_unlock",
           "mnemonic_locations_read": "not_read",
+          "model": "r3 (decision 16): the keystore cannot list its items; the shell reads no storage-lock flag",
           "intent_marker": "present"
         }
       },

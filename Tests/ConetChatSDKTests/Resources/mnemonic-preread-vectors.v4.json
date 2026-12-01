@@ -414,10 +414,55 @@
           "written": false
         }
       ]
+    },
+    {
+      "id": "NP-21",
+      "title": "正例（r3 决定 16）：存储锁定不分支：原生 valid 时，即使存储锁定，预读仍 ok 并回传 phrase",
+      "group": "positive",
+      "steps": [
+        {
+          "trusted": true,
+          "seqText": "5",
+          "state": "valid",
+          "storageLocked": true
+        }
+      ],
+      "highest": 5,
+      "expect": [
+        {
+          "ok": true,
+          "result": {
+            "code": "ok",
+            "mnemonic": "SYNTHETIC-TEST-PHRASE-NOT-A-WALLET"
+          }
+        }
+      ]
+    },
+    {
+      "id": "NP-22",
+      "title": "正例（r3 决定 16）：存储锁定不分支：原生 absent 时，存储锁定也按状态答 confirmed_missing",
+      "group": "positive",
+      "steps": [
+        {
+          "trusted": true,
+          "seqText": "5",
+          "state": "absent",
+          "storageLocked": true
+        }
+      ],
+      "highest": 5,
+      "expect": [
+        {
+          "ok": true,
+          "result": {
+            "code": "confirmed_missing"
+          }
+        }
+      ]
     }
   ],
   "selfCheck": {
-    "cases": 13,
+    "cases": 15,
     "result": "pass"
   },
   "schema": "mnemonic-preread-vectors.v4",
