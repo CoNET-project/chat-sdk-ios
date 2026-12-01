@@ -24,12 +24,15 @@ final class PlainSetRetirementTests: XCTestCase {
 		BeamioNativeWallet.keyStore = BeamioPasscodeWalletStore.standard
 		BeamioCipherUnlock.clear()
 		BeamioMnemonicSets.retireFaultForTests = nil
+		// r1 (decision 7): the deletion is paused in the product; these cases cover the mechanism itself, so they switch the pause off for their own run
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = true
 		BeamioNativeKeySnapshot.invalidate()
 		BeamioPwaWalletSync.restartForTests()
 		seq = 0
 	}
 
 	override func tearDown() {
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = nil
 		BeamioMnemonicSets.retireFaultForTests = nil
 		BeamioCipherUnlock.clear()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
@@ -307,11 +310,12 @@ final class PlainSetRetirementTests: XCTestCase {
 		if case .phrase = BeamioMnemonicSets.readSet(store: raw, eoa: syn.eoa) {} else { XCTFail("the first account's plaintext set is still live") }
 	}
 
-	/// When neither the deletion nor the mark of the cleanup record works, the save is not complete (a failure), and the same save again completes it.
+	/// When the mark of the cleanup record cannot be written and read back, the save is a failed write (r1: a real write failure); the same save again completes it.
 	func testASaveThatCannotClearTheCleanupRecordIsAFailureAndTheRetryCompletes() {
-		XCTAssertEqual(makeReselected(.reselectMarkFails), .failed("internal_state"))
+		XCTAssertEqual(makeReselected(.reselectMarkFails), .failed("storage_write"))
 		XCTAssertEqual(BeamioMnemonicSets.save(phrase: syn.phrase, store: raw, utc: "2026-11-23T00:00:01Z"), .idempotent)
-		XCTAssertTrue(retireKey.isEmpty, "the retry cleared the record")
+		XCTAssertEqual(retireKey.count, 1, "the record is kept")
+		XCTAssertEqual(BeamioMnemonicSets.plainRetirement(store: raw, eoa: syn.eoa), .no, "the retry marked it")
 	}
 
 	/// A `reselected` record becomes `pending` again when the account goes back to a passcode record, and the plaintext set is then deleted.
@@ -485,14 +489,17 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertEqual(legacyKeys.count, 3, "no cleanup without a v3 record")
 	}
 
-	/// A wrong passcode with the old copies in place: unlock_failed and every item is unchanged byte for byte.
-	func testAWrongPasscodeLeavesTheOlderCopiesUntouched() {
+	/// r1 (decision 2, 7): a wrong passcode saves the envelope as the current record without unlocking; the older copies stay byte for byte.
+	func testAWrongPasscodeSavesTheEnvelopeAndKeepsTheOlderCopies() {
 		makeLegacyAccount()
 		let before = items
 		let answer = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
-		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "unlock_failed")
-		XCTAssertEqual(items, before, "nothing changed")
-		XCTAssertEqual(kc.read(eoa: syn.eoa), derivedKey)
+		XCTAssertEqual((answer["result"] as? [String: Any])?["stored"] as? Bool, true, "\(answer)")
+		XCTAssertEqual((answer["result"] as? [String: Any])?["decrypted"] as? Bool, false)
+		for (k, v) in before where k.contains("mnemonic:") || k.contains("walletKey:") {
+			XCTAssertEqual(items[k], v, "the older copy is kept: \(k)")
+		}
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 	}
 
 	/// The whole conversion with the old copies, with the standard error captured: no phrase word, passcode, cipher text or key bytes in the log.
@@ -526,21 +533,16 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	private func snapshotItems() -> [String: Data] { items }
 
-	/// A wrong passcode: unlock_failed; the plaintext set, the versions, the pointer and every other item are unchanged byte for byte.
-	func testAWrongPasscodeChangesNothing() {
+	/// r1 (decision 2, 7): a wrong passcode saves the envelope as current; the plaintext set is kept, and nothing is unlocked.
+	func testAWrongPasscodeSavesTheEnvelopeAndKeepsThePlainSet() {
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = nil   // the product default: deletion paused (decision 7)
 		syncPlain()
-		let before = snapshotItems()
-		let answer = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
-		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "unlock_failed")
-		XCTAssertEqual(snapshotItems(), before, "nothing changed")
 		XCTAssertEqual(plainKey.count, 1)
-		XCTAssertEqual(preread()["code"] as? String, "ok")
-		// and after the conversion, a wrong passcode on the converted account changes nothing either
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
-		let converted = snapshotItems()
-		let wrong = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
-		XCTAssertEqual((wrong["result"] as? [String: Any])?["code"] as? String, "unlock_failed")
-		XCTAssertEqual(snapshotItems(), converted)
+		let answer = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
+		XCTAssertEqual((answer["result"] as? [String: Any])?["stored"] as? Bool, true, "\(answer)")
+		XCTAssertEqual(plainKey.count, 1, "the plaintext set is kept (decision 7)")
+		XCTAssertNotNil(preread()["cipher"], "the envelope is current")
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 	}
 
 	/// A damaged pointer, the device storage lock, and a store that cannot list its items are read errors, never a confirmed absence and never the phrase.
@@ -573,14 +575,15 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	// MARK: - a plaintext set chosen again
 
-	/// A native import that names the plaintext set again (the pointer moves to it) makes it live again and drops the old cleanup record.
+	/// A native import that names the plaintext set again (the pointer moves to it) makes it live again; the old cleanup record is marked, not deleted (r1, decision 7).
 	func testAPointerThatNamesThePlainSetAgainKeepsItLive() {
 		syncPlain()
 		sync(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertTrue(plainKey.isEmpty)
 		XCTAssertEqual(retireKey.count, 1)
 		XCTAssertEqual(BeamioMnemonicSets.save(phrase: syn.phrase, store: raw, utc: "2026-11-23T00:00:00Z"), .updated)
-		XCTAssertTrue(retireKey.isEmpty, "the old cleanup record no longer applies")
+		XCTAssertEqual(retireKey.count, 1, "the cleanup record is kept, marked (r1, decision 7)")
+		XCTAssertEqual(BeamioMnemonicSets.plainRetirement(store: raw, eoa: syn.eoa), .no, "the marked record no longer retires the set")
 		if case .phrase = BeamioMnemonicSets.readSet(store: raw, eoa: syn.eoa) {} else { XCTFail("the plaintext set is live again") }
 	}
 

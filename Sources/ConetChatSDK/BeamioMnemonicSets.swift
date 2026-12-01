@@ -197,6 +197,8 @@ enum BeamioMnemonicSets {
 	/// the deletions, the `done` mark. Any failure leaves the record and the copies, hidden (see `legacyView`), and the next call continues. True when the copies are gone.
 	@discardableResult
 	static func retireLegacy(eoa rawEoa: String, store: BeamioChatRawItemStoring) -> Bool {
+		// r1 (decision 7): paused; the older device copies are kept, and no cleanup record is written for them
+		guard oldCopyDeletionAllowed else { return false }
 		let eoa = rawEoa.lowercased()
 		let record = store.rawRead(account: legacyRetireName(eoa))
 		if case .unreadable = record { return false }
@@ -234,6 +236,19 @@ enum BeamioMnemonicSets {
 
 	/// The state word of a cleanup record. `reselected`: the plaintext set was chosen again by a native import, so the record no longer retires it.
 	static let reselectedState = "reselected"
+
+	/// r1 (decision 7, 2026-12-01, owner): the deletion of the old copies is paused. A save or an unlock deletes nothing: the plaintext set, the older device copies and
+	/// their cleanup records stay where they are, and no cleanup record is written for them. Only a new decision of the project owner may set this to true.
+	static var oldCopyDeletionAllowed: Bool {
+		#if BEAMIO_TEST_HOOKS
+		if let override = oldCopyDeletionOverrideForTests { return override }
+		#endif
+		return false
+	}
+	#if BEAMIO_TEST_HOOKS
+	/// Test only (r1): the suites that cover the deletion mechanism switch it on for themselves; a product build has no way to.
+	static var oldCopyDeletionOverrideForTests: Bool?
+	#endif
 
 	private static func retireState(_ bytes: Data) -> String? {
 		(try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["state"] as? String
@@ -283,6 +298,8 @@ enum BeamioMnemonicSets {
 	/// Runs only while the pointer names this account's v3 record, or the cleanup record already exists and the pointer does not name the plaintext set.
 	@discardableResult
 	static func retirePlain(eoa rawEoa: String, store: BeamioChatRawItemStoring) -> Bool {
+		// r1 (decision 7): paused; the plaintext set is kept, and no cleanup record is written for it
+		guard oldCopyDeletionAllowed else { return false }
 		let eoa = rawEoa.lowercased()
 		switch pointerKind(store: store) {
 		case .cipher(let named) where named == eoa: break
@@ -426,8 +443,7 @@ enum BeamioMnemonicSets {
 		guard let envelopeObject = try? JSONSerialization.jsonObject(with: envelope.canonical),
 		      let wanted = try? JSONSerialization.data(withJSONObject: ["v": formatVersion, "mode": "cipher", "eoa": eoa, "envelope": envelopeObject, "utc": utc] as [String: Any], options: [.sortedKeys])
 		else { return .failed("internal_state") }
-		// MS-R1: the pointer is read first; when it cannot be read, nothing is written
-		if case .unreadable = store.rawRead(account: currentName) { return .failed("internal_state") }
+		// r1 (decision 4): a current pointer that cannot be read does not refuse the write: the pointer is written over it (the records it names are kept).
 		var itemExisted = false
 		switch store.rawRead(account: item) {
 		case .unreadable:
@@ -448,7 +464,7 @@ enum BeamioMnemonicSets {
 		var previous: Data?
 		switch store.rawRead(account: currentName) {
 		case .unreadable:
-			return .failed("internal_state")
+			previous = nil   // r1 (decision 4): nothing to restore when the old pointer cannot be read
 		case .present(let bytes):
 			previous = bytes
 			if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], object["kind"] as? String == "cipher", object["item"] as? String == item {
@@ -476,13 +492,13 @@ enum BeamioMnemonicSets {
 		if saved == .updated || saved == .idempotent, var derived = BeamioPwaWalletSync.derivedAccount(phrase: text) {
 			BeamioNativeWallet.wipe(&derived.key)
 			BeamioIdentityCleared.lift(derived.eoa, store: store)
-			// the pointer names this plaintext set again: an older cleanup record of the account no longer applies. It is deleted, or, when it cannot be, marked `reselected`, so the cleanup
-			// rule skips it. If neither works the save is not complete (the same save again retries it).
+			// the pointer names this plaintext set again: an older cleanup record of the account no longer applies. r1 (decision 7): the record is marked `reselected`, never
+			// deleted. A record that cannot be read is left as it is (decision 4); a mark that cannot be written and read back is a failed write, reported as such.
 			let name = retireName(derived.eoa)
-			var cleared = !retireFault("reselectDelete") && store.rawDelete(account: name)
-			if !cleared, let mark = retireBytes(eoa: derived.eoa, state: reselectedState), !retireFault("reselectMark"), store.rawWrite(account: name, bytes: mark),
-			   case .present(let back) = store.rawRead(account: name), back == mark { cleared = true }
-			if !cleared { return .failed("internal_state") }
+			if case .present = store.rawRead(account: name) {
+				guard let mark = retireBytes(eoa: derived.eoa, state: reselectedState), !retireFault("reselectMark"), store.rawWrite(account: name, bytes: mark),
+				      case .present(let back) = store.rawRead(account: name), back == mark else { return .failed("storage_write") }
+			}
 		}
 		return saved
 	}
@@ -494,7 +510,7 @@ enum BeamioMnemonicSets {
 		defer { BeamioNativeWallet.wipe(&derived.key) }
 		let eoa = derived.eoa
 		// MS-R1: a read fault writes nothing. The pointer is read first; when it cannot be read, no set is written (never a new set beside an unreadable pointer).
-		if case .unreadable = store.rawRead(account: currentName) { return .failed("internal_state") }
+		// r1 (decision 4): a current pointer that cannot be read does not refuse the write (see saveCipherCore).
 		let name = setName(eoa)
 		guard var wanted = setBytes(eoa: eoa, phrase: normalized, utc: utc) else { return .failed("internal_state") }
 		defer { BeamioNativeWallet.wipe(&wanted) }
@@ -521,7 +537,7 @@ enum BeamioMnemonicSets {
 		var previous: Data?
 		switch store.rawRead(account: currentName) {
 		case .unreadable:
-			return .failed("internal_state")
+			previous = nil   // r1 (decision 4): nothing to restore when the old pointer cannot be read
 		case .present(let bytes):
 			previous = bytes
 			// already current only when the pointer names this plaintext set (a pointer of kind cipher names a cipher version, not this set)

@@ -241,9 +241,8 @@ public enum BeamioShellPasscodeCommands {
 		case "passcodeChange":
 			let result = vault.shellChange(eoa: eoa, oldPasscode: secrets["oldPasscode"] ?? [], newPasscode: secrets["newPasscode"] ?? [])
 			if case .ok = result {
-				// the record has a new passcode: the old session keys are wiped and the session is rebuilt from the new record (the user has just entered
-				// both passcodes; no second passcodeUnlock is asked for). The pointer is checked again by installSession.
-				session.lockAll(reason: .passcodeChange)
+				// r1 (decision 6): a passcode change does not wipe the in-memory mnemonic. The session is rebuilt from the new record (the user has just entered
+				// both passcodes; no second passcodeUnlock is asked for). The pointer is checked again by installSession. The passcode itself is never kept.
 				installSession(secrets["newPasscode"] ?? [])
 				announceState()
 				ok(["changed": true, "eoa": eoa])
@@ -253,7 +252,7 @@ public enum BeamioShellPasscodeCommands {
 		case "passcodeDisable":
 			let result = vault.shellDisable(eoa: eoa, passcode: secrets["passcode"] ?? [], restorePhrase: { BeamioShellMnemonicItem.restoreDeviceBound(eoa: eoa, phrase: $0) })
 			if case .ok = result {
-				session.lockAll(reason: .passcodeDisable)
+				// r1 (decision 6): a passcode disable does not wipe the in-memory mnemonic either.
 				announceState()
 				ok(["disabled": true, "eoa": eoa])
 			} else {

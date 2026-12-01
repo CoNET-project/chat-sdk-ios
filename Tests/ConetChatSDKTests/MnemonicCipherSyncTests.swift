@@ -101,28 +101,26 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertFalse(text.contains("fog spot notable"), "the plaintext is not stored")
 	}
 
-	/// the closed set: a wrong passcode and a tampered ciphertext are unlock_failed; a shape problem is bad_request; an address problem is verify_failed; none of them writes
-	func testTheFailuresAnswerTheClosedSetAndWriteNothing() throws {
-		var before = store.rawAccounts
-		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "000000"])), "unlock_failed", "a wrong passcode")
-		XCTAssertEqual(store.rawAccounts, before)
-		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-03"), "passcode": passcode])), "unlock_failed", "a tampered ciphertext")
-		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-06"), "passcode": passcode])), "unlock_failed", "the AAD bound to another eoa")
-		XCTAssertEqual(store.rawAccounts, before)
+	/// r1 (decision 2): an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD of another eoa) is saved and made current, not unlocked.
+	/// A shape problem is bad_request and an address problem is verify_failed; both write nothing.
+	func testAnEnvelopeThePasscodeDoesNotOpenIsSavedAndAShapeOrAddressFailureWritesNothing() throws {
+		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "000000"])), "ok", "a wrong passcode is saved (decision 2)")
+		XCTAssertEqual((sync(["cipher": try envelope("MCF3-01"), "passcode": "000000"])["result"] as? [String: Any])?["decrypted"] as? Bool, false)
+		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-03"), "passcode": passcode])), "ok", "a tampered ciphertext is saved")
+		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-06"), "passcode": passcode])), "ok", "the AAD bound to another eoa is saved")
+		let before = store.rawAccounts
 		// the shape is judged first (M6 v3.2): version 2 is a bad_request, before any decryption, even without a passcode
 		XCTAssertEqual(sync(["cipher": try envelope("MCF3-04")])["error"] as? String, "bad_request", "version 2")
 		XCTAssertEqual(sync(["cipher": try envelope("MCF3-04"), "passcode": passcode])["error"] as? String, "bad_request")
 		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])), "verify_failed", "the derived address is not the envelope's")
-		XCTAssertEqual(store.rawAccounts, before, "nothing was written by any failure")
-		// no retry count and no cooldown: many wrong passcodes are each unlock_failed, and the right one then opens at once
-		for _ in 0..<5 { XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "111111"])), "unlock_failed") }
+		XCTAssertEqual(store.rawAccounts, before, "nothing was written by a shape or address failure")
+		// no retry count and no cooldown: each wrong passcode is saved, and the right one then opens at once
+		for _ in 0..<3 { XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "111111"])), "ok") }
 		XCTAssertEqual((sync(["cipher": try envelope("MCF3-01"), "passcode": passcode])["result"] as? [String: Any])?["decrypted"] as? Bool, true)
-		before = store.rawAccounts
-		XCTAssertFalse(before.isEmpty)
 	}
 
-	/// the same bytes are idempotent; another envelope of the same address without a passcode cannot be verified and is refused (M6 v3.3: bad_request, nothing written, current unchanged)
-	func testTheSameBytesAreIdempotentAndOtherBytesWithoutAPasscodeAreRefused() throws {
+	/// r1 (decision 2): the same bytes are idempotent; another envelope of the same address without a passcode is saved beside the older one and made current.
+	func testTheSameBytesAreIdempotentAndOtherBytesWithoutAPasscodeAreSaved() throws {
 		let e = try envelope("MCF3-01")
 		_ = sync(["cipher": e])
 		let first = store.rawAccounts
@@ -130,31 +128,24 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertEqual(store.rawAccounts, first, "the same bytes change nothing")
 		var other = e
 		other["iv"] = Data(repeating: 9, count: 12).base64EncodedString()
-		XCTAssertEqual(sync(["cipher": other])["error"] as? String, "bad_request")
-		XCTAssertEqual(store.rawAccounts, first, "nothing was written, no version added, current unchanged")
-		XCTAssertEqual(canonical(try XCTUnwrap(preread())["cipher"]), canonical(e), "current is still the first version")
+		XCTAssertEqual(sync(["cipher": other])["error"] as? String, nil, "other bytes are saved (decision 2)")
+		XCTAssertEqual(canonical(try XCTUnwrap(preread())["cipher"]), canonical(other), "the new envelope is current")
+		XCTAssertEqual(store.rawAccounts.keys.filter { $0.contains(".c.") }.count, 2, "the older version is kept beside it")
 	}
 
-	/// a plaintext set and a cipher version of the same mnemonic are separate until the version is stored and named: then the plaintext set of the account is deleted silently (a cleanup
-	/// record stays), the answer is the cipher only, and a plaintext phrase never replaces the envelope
-	func testPlaintextAndCipherVersionsCoexistAndAPlaintextPhraseDoesNotReplaceTheEnvelope() throws {
+	/// r1 (decisions 1, 7): a plaintext arriving after the envelope means the UI holds no passcode: it is saved and made current, the envelope version stays, and the
+	/// plaintext set is kept (deletion is paused).
+	func testPlaintextAndCipherVersionsCoexistAndAPlaintextPhraseIsSavedAsCurrent() throws {
 		let fog = "fog spot notable regret pizza coffee harvest ensure fog spot notable reflect"
 		XCTAssertEqual((sync(["phrase": fog])["result"] as? [String: Any])?["sync"] as? String, "updated")
-		let plain = try XCTUnwrap(preread())
-		XCTAssertEqual(plain["code"] as? String, "ok")
-		XCTAssertEqual(plain["mnemonic"] as? String, fog)
 		XCTAssertNotNil(store.rawAccounts[BeamioMnemonicSets.setName(eoa)], "the plaintext set exists before the passcode state")
 		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01")])), "ok")
+		XCTAssertNotNil(try XCTUnwrap(preread())["cipher"], "current is now the passcode state")
+		XCTAssertNotNil(store.rawAccounts[BeamioMnemonicSets.setName(eoa)], "the plaintext set is kept (decision 7)")
+		XCTAssertEqual((sync(["phrase": fog])["result"] as? [String: Any])?["sync"] as? String, "updated", "the plaintext is saved as current (decision 1)")
 		let now = try XCTUnwrap(preread())
-		XCTAssertNotNil(now["cipher"], "current is now the passcode state")
-		XCTAssertNil(now["mnemonic"])
-		XCTAssertNil(store.rawAccounts[BeamioMnemonicSets.setName(eoa)], "the plaintext set is deleted once the passcode state holds the account")
-		XCTAssertNotNil(store.rawAccounts[BeamioMnemonicSets.retireName(eoa)], "the cleanup record stays")
-		// method Y: a plaintext phrase never replaces the v3 envelope of the same account; the record stays the envelope and nothing is written
-		let before = store.rawAccounts
-		XCTAssertEqual((sync(["phrase": fog])["result"] as? [String: Any])?["sync"] as? String, "unchanged", "the envelope is not replaced by the plaintext set")
-		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
-		XCTAssertNotNil(try XCTUnwrap(preread())["cipher"], "current is still the passcode state")
+		XCTAssertEqual(now["mnemonic"] as? String, fog, "the plaintext is current")
+		XCTAssertNil(now["cipher"])
 		XCTAssertTrue(store.rawAccounts.keys.contains { $0.contains(".c.") }, "the cipher version stays")
 	}
 

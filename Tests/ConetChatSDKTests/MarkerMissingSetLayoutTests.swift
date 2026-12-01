@@ -15,6 +15,8 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 
 	override func setUpWithError() throws {
 		try super.setUpWithError()
+		// r1 (decision 7): the deletion is paused in the product; these cases cover the retired states, so they switch the pause off for their own run
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = true
 		let data = try BundledVectorFile.data(resource: "mnemonic-cipher-format.v4")
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let i = try XCTUnwrap(root["syntheticInputs"] as? [String: Any])
@@ -39,6 +41,7 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 	}
 
 	override func tearDown() {
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = nil
 		BeamioChatPgpKeychain.memory = savedPgpMemory
 		BeamioMnemonicSets.retireFaultForTests = nil
 		BeamioCipherUnlock.clear()
@@ -332,7 +335,7 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 		XCTAssertEqual(items, before, "nothing was rewritten")
 	}
 
-	/// Another phrase is another account: it is added as its own set, and it neither replaces the recovered account's set nor moves the account pointer.
+	/// Another phrase is another account: it is added as its own set, and it neither replaces the recovered account's set; the account pointer follows it (r1, decision 5).
 	func testSyncOfAnotherPhraseDoesNotReplaceTheRecoveredAccount() {
 		XCTAssertEqual(BeamioNativeKeyImport.importRecoveryPhrase(text: syn.phrase, expectedEoa: "", store: BeamioNativeWallet.keyStore), .imported)
 		let recoveredSetName = items.keys.first { $0.hasSuffix(BeamioMnemonicSets.setName(syn.eoa)) }
@@ -342,7 +345,7 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 		let otherEoa = BeamioPwaWalletSync.derivedAccount(phrase: other)!.eoa
 		let answer = sync(["eoa": otherEoa, "phrase": other])
 		XCTAssertEqual((answer["result"] as? [String: Any])?["eoa"] as? String, otherEoa, "\(answer)")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), syn.eoa, "the account pointer did not move")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), otherEoa, "the account pointer follows the saved account (r1, decision 5)")
 		XCTAssertEqual(recoveredSetName.flatMap { items[$0] }, recoveredSet, "the recovered account's set is byte for byte the same")
 		XCTAssertEqual(lock(), "none")
 		XCTAssertEqual(status()["notReadyReason"] as? String, "g1_uninitialized")
@@ -368,13 +371,13 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 
 	// MARK: - the passcode forms (the lock must not change what they showed)
 
-	/// v3 envelope, the production passcode form: the pointer stays empty (the device names the account by the envelope), so the mark judgement never applies. Locked: not_ready /
+	/// v3 envelope, the production passcode form: the device pointer names the saved account (r1, decision 5). Locked: not_ready /
 	/// passcode_not_provided, the preread returns the cipher and never a phrase, the address command is not_ready. Unlocked: unlocked, the address answers.
 	func testV3EnvelopeLockedAndUnlockedAreUnchanged() {
 		let stored = sync(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertEqual((stored["result"] as? [String: Any])?["decrypted"] as? Bool, false, "\(stored)")
 		XCTAssertEqual(lock(), "none")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the v3 account is named by its envelope, not by the pointer")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), syn.eoa, "the saved v3 account is the device account (r1, decision 5)")
 		var locked = status()
 		XCTAssertEqual(locked["status"] as? String, "not_ready")
 		XCTAssertEqual(locked["notReadyReason"] as? String, "passcode_not_provided")
@@ -383,7 +386,7 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 		XCTAssertNil(read["mnemonic"], "a v3 account never returns the phrase")
 		XCTAssertNotNil(read["cipher"])
 		XCTAssertEqual(command("walletAddress")["error"] as? String, "not_ready")
-		XCTAssertEqual(command("deriveSubkeys")["error"] as? String, "no_key", "with no account pointer the gate is G0: unchanged by this change")
+		XCTAssertEqual(command("deriveSubkeys")["error"] as? String, "not_ready", "the device account is named and locked: not ready (r1, decision 5)")
 		let unlocked = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": syn.passcode])
 		XCTAssertEqual((unlocked["result"] as? [String: Any])?["decrypted"] as? Bool, true, "\(unlocked)")
 		XCTAssertEqual(lock(), "none")

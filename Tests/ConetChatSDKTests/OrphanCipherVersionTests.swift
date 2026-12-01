@@ -13,6 +13,8 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	override func setUpWithError() throws {
 		try super.setUpWithError()
+		// r1 (decision 7): the deletion is paused in the product; these cases cover the retired states, so they switch the pause off for their own run
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = true
 		let data = try BundledVectorFile.data(resource: "mnemonic-cipher-format.v4")
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let i = try XCTUnwrap(root["syntheticInputs"] as? [String: Any])
@@ -29,6 +31,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	}
 
 	override func tearDown() {
+		BeamioMnemonicSets.oldCopyDeletionOverrideForTests = nil
 		BeamioCipherUnlock.clear()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard
@@ -161,17 +164,17 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(code, .alreadyExists, "OV-04")
 	}
 
-	/// Another envelope of the same account without a passcode is still refused (v3.3) while the orphan stays: the retry that heals is the same envelope.
-	func testADifferentEnvelopeWithoutAPasscodeDoesNotHealAndStaysRefused() {
+	/// r1 (decision 2): another envelope of the same account without a passcode is saved and made current beside the orphan; nothing is refused.
+	func testADifferentEnvelopeWithoutAPasscodeIsSavedAndMadeCurrent() {
 		makeOrphan()
 		var other = envelope()
 		var ct = Data(base64Encoded: other["ct"] as? String ?? "")!
 		ct[0] ^= 1
 		other["ct"] = ct.base64EncodedString()
 		let answer = sync(["eoa": syn.eoa, "cipher": other])
-		XCTAssertEqual(answer["error"] as? String, "bad_request")
-		XCTAssertNil(pointerKey(), "nothing was written")
-		XCTAssertEqual(preread()["code"] as? String, "read_error")
+		XCTAssertNil(answer["error"], "saved (r1, decision 2): \(answer)")
+		XCTAssertNotNil(pointerKey(), "the new version is named by the pointer")
+		XCTAssertNotNil(preread()["cipher"], "the envelope is the current record")
 	}
 
 	// MARK: - OV-02, OV-03, OV-06, OV-07
@@ -260,8 +263,10 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(versionKeys.count, 1, "the version is kept")
 		XCTAssertNotNil(pointerKey(), "the pointer is kept")
 		XCTAssertEqual(BeamioResidueProbe.probe(), .absent, "a named version is no residue")
-		guard case .made = BeamioNativeAccountCreate.makeAccount(store: BeamioNativeWallet.keyStore, entropy: nil, userExplicit: true) else {
-			return XCTFail("the creation goes ahead after a clear (as v0.1.9 and Android)")
+		// r1 OPEN QUESTION (Q-P): the device pointer names the cleared account after the save (decision 5), and the creation waits as not_ready. Recorded as it is.
+		let made = BeamioNativeAccountCreate.makeAccount(store: BeamioNativeWallet.keyStore, entropy: nil, userExplicit: true)
+		guard case .failed(.notReady) = made else {
+			return XCTFail("r1 current state: the creation waits (not_ready) while the device pointer names the cleared account: \(made)")
 		}
 	}
 

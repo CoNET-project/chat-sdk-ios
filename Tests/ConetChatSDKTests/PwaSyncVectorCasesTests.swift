@@ -22,14 +22,15 @@ final class PwaSyncVectorCasesTests: XCTestCase {
 		return BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
 	}
 
-	/// AC-02: an older seq than the latest accepted one is stale_seq (the SDK answers it as the envelope error).
-	func testAC02StaleSeq() throws {
+	/// AC-02 (r1, decision 3, 2026-12-01): an older seq than the latest accepted one is not refused: the sequence is information only, and the sync is accepted.
+	func testAC02OlderSeqIsAccepted() throws {
 		let c = try vectorCase("AC-02")
 		let r = (c["input"] as? [String: Any])?["r"] as? [String: Any] ?? [:]
 		BeamioPwaWalletSync.recordAccepted(Int64(r["latestSeq"] as? Int ?? 0))
 		let a = sync(seq: r["seq"] as? Int ?? 0, trusted: r["trustedOrigin"] as? Bool ?? false)
-		XCTAssertEqual(a["error"] as? String, (c["expect"] as? [String: Any])?["code"] as? String)
-		XCTAssertEqual(a["ok"] as? Bool, false)
+		XCTAssertEqual((c["expect"] as? [String: Any])?["accepted"] as? Bool, true)
+		XCTAssertNil(a["error"], "\(a)")
+		XCTAssertEqual(a["ok"] as? Bool, true)
 	}
 
 	/// AC-04: a source that is not trusted is untrusted_source.

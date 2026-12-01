@@ -27,7 +27,7 @@ enum BundledVectorFile {
 		"shell-record-passcode-not-provided.v2": "0833f6ab0d3f2ea7ca1ec2676e993587310c521671187923e7a692121307227b",
 		"shell-record-passcode-not-provided.v1": "c05180134dac9949f16ae138cc36b8c605c9a1ab435e8cc83d34c04f8b13e3b2",
 		// preread as the current record, result.code shape: v4 replaces v1 for the answer shape; v1 stays unchanged
-		"mnemonic-preread-vectors.v4": "89f2c2a0635b729db412b0a68c180f44fdaedea61bee210954af0182f61bbbdc",
+		"mnemonic-preread-vectors.v4": "a3c3572beb7d4911cced74fd98f02c56abb8a06765d5be13b7ce8ab717ec0bbf", // r1 (2026-12-01, decision 3): NP-06, NP-07 changed; was 89f2c2a0…
 		"preread-returns-current-record-as-is.v1": "aa8d0d708a9d28dde25865ab40e2a64dd9976d10116d59ee3a44ac09d78e263d",
 		"mnemonic-cipher-format.v3": "9fc7d40681c51504b7596ef8fa180712f283ebc07fadffa882af1299d8d38842",
 		"mnemonic-cipher-format.v4": "4b44afd8f8109473409fb0c3126440551901e9f270dc3330ba6a2c5510fab726",
@@ -57,7 +57,7 @@ enum BundledVectorFile {
 		// account-select vectors (25.52Y.160, AS-01 to AS-23), registered by the interface spec.
 		"account-select-vectors.v1": "caa7868037e28ef9f61778742dd1846a78fe33a03733d054e867c9242962453d",
 		// account-select vectors v2 (25.52Y.163 r2.5.17, 335 cases; AS v2 a9b8d563, unchanged at r2.5.19; supersedes r2.5.11 c9b15003 (326 cases)).
-		"account-select-vectors.v2": "a9b8d563bba51a0adf444aeac252ccc37201928dc614014fa67f80f45b099d1c",
+		"account-select-vectors.v2": "119de87498d0943b8b62661c8d456b54eb56d28a110f372e9a59502831bc6c22", // r1 (2026-12-01, decision 3): AC-02, SQ-05, LC-03 changed; was a9b8d563…
 		// r2.5.19 (, 第 60(7) 项): the mnemonic preread vectors, NP-01 to NP-13 (13 cases).
 		"mnemonic-preread-vectors.v1": "c90b54897827d303d0b9566595b498685d024cefe3ae062ba39e2bec4e4039f9",
 		// r2.5.19 (, 第 59(5) 项): the native-open vectors, 42 cases; nativeImportOpen answers unknown_command (N-01, N-04 to N-06, N-10a, N-11, N-12, N-18).

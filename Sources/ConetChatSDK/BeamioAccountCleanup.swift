@@ -9,6 +9,19 @@ import Foundation
 /// not an old account is `keptUnattributed` (counted, never deleted); a read failure, a lock or a state that is not ready is unknown (data stays, no success,
 /// retry possible); the cleanup is idempotent (a repeated run finds nothing).
 enum BeamioAccountCleanup {
+	/// r1 (decision 7, 2026-12-01, owner): the silent deletion of an old account's copies stays paused. While false, `accountCleanupOld` deletes nothing and answers
+	/// `clear_incomplete` with `cleanupPending` (the page keeps its marker and asks again at the next start). Only a new decision of the project owner may set this to true.
+	static var deletionAllowed: Bool {
+		#if BEAMIO_TEST_HOOKS
+		if let override = deletionAllowedOverrideForTests { return override }
+		#endif
+		return false
+	}
+	#if BEAMIO_TEST_HOOKS
+	/// Test only (r1): the suites that cover the cleanup mechanism switch it on for themselves; a product build has no way to.
+	static var deletionAllowedOverrideForTests: Bool?
+	#endif
+
 	/// One item the cleanup may delete, with the account it belongs to.
 	struct Item: Equatable {
 		let owner: String

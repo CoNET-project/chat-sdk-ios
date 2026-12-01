@@ -129,8 +129,8 @@
     },
     {
       "id": "NP-06",
-      "title": "负例：序号过期：seq 4 小于最高序号 5，原生 valid：stale_seq，不回传 phrase",
-      "group": "negative",
+      "title": "正例（r1 决定 3）：序号较旧（4 小于最高序号 5）也受理；原生 valid：ok 并回传 phrase",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -141,15 +141,18 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "stale_seq"
+          "ok": true,
+          "result": {
+            "code": "ok",
+            "mnemonic": "SYNTHETIC-TEST-PHRASE-NOT-A-WALLET"
+          }
         }
       ]
     },
     {
       "id": "NP-07",
-      "title": "负例：序号过期且原生 absent：stale_seq（过期先于状态判定）",
-      "group": "negative",
+      "title": "正例（r1 决定 3）：序号较旧且原生 absent：不以序号拒绝，按状态答 confirmed_missing",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -160,8 +163,10 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "stale_seq"
+          "ok": true,
+          "result": {
+            "code": "confirmed_missing"
+          }
         }
       ]
     },

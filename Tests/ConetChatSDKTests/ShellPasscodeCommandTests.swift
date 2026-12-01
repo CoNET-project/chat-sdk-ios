@@ -340,6 +340,9 @@ final class ShellPasscodeCommandTests: XCTestCase {
 		XCTAssertNotEqual(BeamioPasscodeSession.shared.mnemonicKey(eoa: account), oldKey, "the old P key is gone")
 		XCTAssertEqual(events(ofType: "passcodeState").last?["locked"] as? Bool, false)
 		_ = send(["type": "passcodeDisable", "eoa": account, "passcode": pass2])
+		// r1 (decision 6): a passcode disable does not wipe the in-memory mnemonic; the session is ended here only for this case's own cleanup
+		XCTAssertNotNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account), "the in-memory mnemonic is kept (r1, decision 6)")
+		BeamioPasscodeSession.shared.lockAll()
 		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account))
 		XCTAssertNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account))
 	}

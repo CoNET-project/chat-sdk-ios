@@ -7613,7 +7613,7 @@
   },
   {
    "id": "AC-02",
-   "title": "46(4) pwaWalletSync 旧序号：stale_seq",
+   "title": "46(4) pwaWalletSync 旧序号（r1 决定 3，2026-12-01）：不以序号拒绝，受理",
    "rule": "Y.163 46(4)",
    "input": {
     "op": "syncCode",
@@ -7627,7 +7627,8 @@
     }
    },
    "expect": {
-    "code": "stale_seq"
+    "accepted": true,
+    "reason": "r1 decision 3: the sequence is information only"
    }
   },
   {
@@ -7958,7 +7959,7 @@
   },
   {
    "id": "LC-03",
-   "title": "48(3) 同一场景序号旧：stale_seq，原生不写入",
+   "title": "48(3) 同一场景序号旧（r1 决定 3）：不以序号拒绝，原生写入",
    "rule": "Y.163 48(3)",
    "input": {
     "op": "bridgeGate",
@@ -7975,8 +7976,8 @@
     }
    },
    "expect": {
-    "code": "stale_seq",
-    "written": false
+    "code": "ok",
+    "written": true
    }
   },
   {
@@ -8502,7 +8503,7 @@
   },
   {
    "id": "SQ-05",
-   "title": "56(1) 先接受 pwaEmptySignal 序号 5，再来 pwaWalletSync 序号 4：stale_seq",
+   "title": "56(1) 先接受 pwaEmptySignal 序号 5，再来 pwaWalletSync 序号 4（r1 决定 3）：受理",
    "rule": "Y.163 56(1)、",
    "input": {
     "op": "sharedSeq",
@@ -8520,9 +8521,9 @@
    "expect": {
     "sequence": [
      "ok",
-     "stale_seq"
+     "ok"
     ],
-    "last": "stale_seq"
+    "last": "ok"
    }
   },
   {

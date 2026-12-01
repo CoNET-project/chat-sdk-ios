@@ -119,18 +119,24 @@ final class IdentityClearedTests: XCTestCase {
 
 	// MARK: - MS-R1: a read fault deletes and writes nothing
 
-	func testMSR1AReadFaultOnTheCurrentPointerWritesNothingInASave() {
-		// a healthy store with set A as current; then the read of the current pointer fails and a save of phrase B is attempted
+	/// r1 (decision 4): a current pointer that cannot be read does not refuse the save: the pointer is written over it. A pointer that stays unreadable cannot be read back,
+	/// so the save is reported as failed (a real write that cannot be confirmed), and the other account's set is left as it was.
+	func testMSR1AnUnreadableCurrentPointerDoesNotRefuseTheSave() {
 		let store = MemoryNativeKeyStore()
 		XCTAssertEqual(BeamioMnemonicSets.save(phrase: phraseA, store: store, utc: "2026-11-22T00:00:00Z"), .updated)
-		let rawBefore = store.rawAccounts
-		let keysBefore = store.keys
-		store.failRawReadAccounts.insert(BeamioMnemonicSets.currentName)
-		guard case .failed = BeamioMnemonicSets.save(phrase: phraseB, store: store, utc: "x") else { return XCTFail("a read fault is reported, never success") }
-		XCTAssertEqual(store.rawAccounts, rawBefore, "MS-R1: before and after are byte for byte the same: nothing is written, nothing is deleted")
-		XCTAssertEqual(store.keys, keysBefore)
+		store.rawAccounts[BeamioMnemonicSets.currentName] = Data("unreadable pointer".utf8)
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: phraseB, store: store, utc: "2026-12-01T00:00:00Z"), .updated, "a garbage pointer does not refuse the save (r1, decision 4)")
+		XCTAssertEqual(BeamioMnemonicSets.current(store: store), .ok(eoa: eoa(phraseB), phrase: phraseB), "B is current")
 	}
 
+	func testMSR1APersistentReadFaultIsReportedAndKeepsTheOtherSet() {
+		let store = MemoryNativeKeyStore()
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: phraseA, store: store, utc: "2026-11-22T00:00:00Z"), .updated)
+		let setA = store.rawAccounts[BeamioMnemonicSets.setName(eoa(phraseA))]
+		store.failRawReadAccounts.insert(BeamioMnemonicSets.currentName)
+		guard case .failed = BeamioMnemonicSets.save(phrase: phraseB, store: store, utc: "x") else { return XCTFail("a read fault that cannot be confirmed is reported, never success") }
+		XCTAssertEqual(store.rawAccounts[BeamioMnemonicSets.setName(eoa(phraseA))], setA, "the other account's set is unchanged")
+	}
 	// MARK: -: a clear is the user's reset of the shell identity; the page re-provisions
 
 	/// After the clear and before the page provisions: nothing is adopted. A successful pwaWalletSync commit (here: the page sends another account's phrase, and later the

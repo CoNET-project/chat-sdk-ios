@@ -3808,6 +3808,12 @@ public enum BeamioConetChatModule {
 	/// `accountCleanupOld {accountKey, idempotencyKey}` (v196 section 216). The page sends it once both sides read back the same address. The answer is the
 	/// accountCleanupAck of `BeamioAccountCleanup.Answer.ack`; the bridge envelope has already refused a body without a reqId (bad_request, null reqId) before this runs. Not a key over the bridge: only an address and a name.
 	private static func accountCleanupOld(_ body: [String: Any]) {
+		// r1 (decision 7): paused. Nothing is read for deletion and nothing is deleted; the answer keeps the page's pending marker.
+		guard BeamioAccountCleanup.deletionAllowed else {
+			guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
+			emitEvent(BeamioAccountCleanup.Answer(ok: false, error: "clear_incomplete", cleanupPending: true, keptUnattributed: 0, deleted: 0).ack(reqId: echo))
+			return
+		}
 		let key = body["accountKey"] as? String ?? ""
 		let idem = body["idempotencyKey"] as? String ?? ""
 		accountCleanupLock.lock()

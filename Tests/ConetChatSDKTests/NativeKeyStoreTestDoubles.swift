@@ -21,6 +21,8 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 
 	/// Test seam: raw accounts whose read fails (the marker of E9.10.3 G1-NK-S1, a read failure of MARK).
 	var failRawReadAccounts: Set<String> = []
+	/// Test seam (r1): raw accounts whose read fault a successful write repairs: an unreadable old record that the next write replaces.
+	var healingReadFaults: Set<String> = []
 	/// The store cannot list its raw items (rawAccountNames answers nil).
 	var rawNamesUnavailable = false
 
@@ -187,6 +189,7 @@ extension MemoryNativeKeyStore: BeamioChatRawItemStoring {
 		if failWriteAccounts.contains(account) { return false }
 		if dropWriteAccounts.contains(account) { return true }
 		if let text = failRawWriteContaining, String(data: bytes, encoding: .utf8)?.contains(text) == true { return false }
+		if healingReadFaults.contains(account) { failRawReadAccounts.remove(account) }
 		var stored = bytes
 		if !stored.isEmpty, corruptWritePrefixes.contains(where: { account.hasPrefix($0) }) {
 			stored[stored.startIndex] ^= 0xff

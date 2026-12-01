@@ -30,11 +30,11 @@ final class PwaWalletSyncTests: XCTestCase {
 		return BeamioPwaWalletSync.answer(body, snapshotKnown: snapshotKnown, storageLocked: locked)
 	}
 
-	// SQ-05 and SQ-06: the two commands share one ledger; an older seq is stale in either order.
-	func testAnEarlierSeqAfterALaterOneIsStaleInEitherOrder() {
+	// SQ-05 (r1, decision 3): a pwaWalletSync with an older seq than the accepted one is not refused. The pwaEmptySignal keeps its ledger check (open question).
+	func testAnEarlierSeqAfterALaterOneIsAcceptedForPwaWalletSync() {
 		BeamioPwaWalletSync.recordAccepted(5)
-		XCTAssertFalse(BeamioPwaWalletSync.isCurrent(4), "SQ-05, SQ-06: seq 4 after 5 is stale")
-		XCTAssertEqual(error(sync(seq: 4)), "stale_seq")
+		XCTAssertFalse(BeamioPwaWalletSync.isCurrent(4), "the ledger still reads seq 4 after 5 as older (pwaEmptySignal)")
+		XCTAssertNil(error(sync(seq: 4)), "SQ-05 (r1, decision 3): the sync is accepted")
 	}
 
 	// SQ-07: an equal seq is current.

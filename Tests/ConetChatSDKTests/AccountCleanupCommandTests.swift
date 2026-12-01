@@ -50,6 +50,8 @@ final class AccountCleanupCommandTests: XCTestCase {
 
 	override func setUp() {
 		super.setUp()
+		// r1 (decision 7): the deletion is paused in the product; these cases cover the mechanism itself, so they switch the pause off for their own run
+		BeamioAccountCleanup.deletionAllowedOverrideForTests = true
 		store = ["\(old)|a", "\(old)|b", "\(new)|keep"]
 		switchedTo = nil; pointerSequence = nil; pointerCalls = 0
 		failDelete = []
@@ -62,6 +64,7 @@ final class AccountCleanupCommandTests: XCTestCase {
 
 	override func tearDown() {
 		BeamioConetChatModule.accountCleanupEnvironment = saved
+		BeamioAccountCleanup.deletionAllowedOverrideForTests = nil
 		super.tearDown()
 	}
 
