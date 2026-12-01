@@ -424,8 +424,8 @@ enum BeamioMnemonicSets {
 		// a successful pwaWalletSync commit (written and read back) ends this account's `identity_cleared` ignore
 		if saved == .updated || saved == .idempotent {
 			BeamioIdentityCleared.lift(envelope.eoa, store: store)
-			// the v3 record is written, read back and named by the pointer: the old plaintext set of the account is retired and deleted silently. A failure of the cleanup is not a failure of the
-			// save: the plaintext is already out of use (`plainRetirement`), and the next sync or start finishes the deletion.
+			// the v3 record is written, read back and named by the pointer, so the old plaintext set of the account is out of use (`plainRetirement`). Its deletion is paused (decision 7):
+			// retirePlain deletes nothing and writes no cleanup record here or at a later sync or start, and a cleanup failure is not a failure of the save.
 			retirePlain(eoa: envelope.eoa, store: store)
 		}
 		return saved
