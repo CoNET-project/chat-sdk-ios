@@ -57,7 +57,7 @@ enum BundledVectorFile {
 		// account-select vectors (25.52Y.160, AS-01 to AS-23), registered by the interface spec.
 		"account-select-vectors.v1": "caa7868037e28ef9f61778742dd1846a78fe33a03733d054e867c9242962453d",
 		// account-select vectors v2 (25.52Y.163 r2.5.17, 335 cases; AS v2 a9b8d563, unchanged at r2.5.19; supersedes r2.5.11 c9b15003 (326 cases)).
-		"account-select-vectors.v2": "4c7899cff753f10642b1ab512e8ea86be7a0a3713660f7e43411ae0109337b26", // r2 (2026-12-01, decisions 3, 9): PS-03, AC-05 changed; was 119de874… 
+		"account-select-vectors.v2": "aca3d0c24039516e2d4d87772f81867038352e417d9f49fefbf17402b3853d5b", // r2 (2026-12-01, decisions 3, 9): PS-03, AC-05, SQ-02, SQ-04, SQ-06 changed; r1 was 119de874… 
 		// r2.5.19 (, 第 60(7) 项): the mnemonic preread vectors, NP-01 to NP-13 (13 cases).
 		"mnemonic-preread-vectors.v1": "c90b54897827d303d0b9566595b498685d024cefe3ae062ba39e2bec4e4039f9",
 		// r2.5.19 (, 第 59(5) 项): the native-open vectors, 42 cases; nativeImportOpen answers unknown_command (N-01, N-04 to N-06, N-10a, N-11, N-12, N-18).

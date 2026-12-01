@@ -7712,7 +7712,7 @@
   },
   {
    "id": "SQ-02",
-   "title": "46(4) 序号较旧：stale_seq",
+   "title": "46(4) 序号较旧（r2 决定 3）：不以序号拒绝，受理并写入",
    "rule": "Y.163 46(4)",
    "input": {
     "op": "syncCode",
@@ -7726,7 +7726,8 @@
     }
    },
    "expect": {
-    "code": "stale_seq"
+    "code": "ok",
+    "written": true
    }
   },
   {
@@ -7750,7 +7751,7 @@
   },
   {
    "id": "SQ-04",
-   "title": "46(4) stale_seq 时字节不被覆盖（旧应答不写入）",
+   "title": "46(4) 序号较旧（r2 决定 3）：受理，字节覆盖为旧请求的字节（序号不再保护）",
    "rule": "Y.163 46(4)、44(5)",
    "input": {
     "op": "stateStore",
@@ -7766,8 +7767,8 @@
     }
    },
    "expect": {
-    "code": "stale_seq",
-    "bytesAfter": "NEW"
+    "code": "ok",
+    "bytesAfter": "OLD"
    }
   },
   {
@@ -8528,7 +8529,7 @@
   },
   {
    "id": "SQ-06",
-   "title": "56(1) 先接受 pwaWalletSync 序号 5，再来 pwaEmptySignal 序号 4：stale_seq（反向）",
+   "title": "56(1) 先接受 pwaWalletSync 序号 5，再来 pwaEmptySignal 序号 4：受理（r2 决定 3、Q-E）",
    "rule": "Y.163 56(1)、",
    "input": {
     "op": "sharedSeq",
@@ -8546,9 +8547,9 @@
    "expect": {
     "sequence": [
      "ok",
-     "stale_seq"
+     "ok"
     ],
-    "last": "stale_seq"
+    "last": "ok"
    }
   },
   {
