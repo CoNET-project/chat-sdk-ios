@@ -152,16 +152,14 @@ final class PwaPhraseOverwriteTests: XCTestCase {
 	}
 
 	// SO-14: the phrase must derive the PWA's account; a mismatch is bad_request, before any seal or marker.
-	func testAMismatchedAccountClaimIsBadRequestBeforeAnySeal() {
+	func testAMismatchedAccountClaimIsNotJudgedAndTheRecordIsNamedByThePhrase() {
 		seed(phraseA)
 		let oldEoa = account(phraseA).eoa
-		let writes = store.mutationCount
+		// r2 (decision 9): the claimed eoa is not judged; the new record is named by the phrase's account, and the other account is kept
 		let answer = sync(phraseB, eoaClaim: oldEoa)
-		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual((answer["error"] as? String), "bad_request")
-		XCTAssertEqual(store.mutationCount, writes, "nothing is written, no marker")
-		assertNoMarker()
-		XCTAssertEqual(snapshot(oldEoa).count, 4)
+		XCTAssertEqual(answer["ok"] as? Bool, true)
+		XCTAssertEqual((answer["result"] as? [String: Any])?["eoa"] as? String, account(phraseB).eoa)
+		XCTAssertEqual(snapshot(oldEoa).count, 4, "the other account is kept")
 	}
 
 	// SO-01: a different record is overwritten; the old records are sealed (renamed, not deleted), the copies hold the old bytes, the marker is
@@ -1047,14 +1045,14 @@ final class PwaPhraseOverwriteTests: XCTestCase {
 	}
 
 	// Errata E1: a preread request that carries `phrase` (or any credential field) is key_over_bridge_refused, after the origin check.
-	func testAPrereadWithACredentialFieldIsRefusedWithoutReading() {
+	func testAPrereadWithACredentialFieldIsNotRefused() {
 		seed(phraseA)
+		// r2 (decision 9): a field of another key is not refused; the preread reads the current record
 		let answer = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": 7, "trustedOrigin": true,
 		                                         "seq": NSNumber(value: Int64(900)), "phrase": phraseA],
 		                                        snapshotKnown: true, storageLocked: false)
-		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(answer["error"] as? String, "key_over_bridge_refused")
-		XCTAssertNil(answer["result"], "no state and no phrase is returned")
+		XCTAssertNil(answer["error"], "a credential field is not refused (decision 9)")
+		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "ok")
 		let untrusted = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": 8, "seq": NSNumber(value: Int64(901))],
 		                                           snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(untrusted["error"] as? String, "untrusted_source", "the origin is checked first")

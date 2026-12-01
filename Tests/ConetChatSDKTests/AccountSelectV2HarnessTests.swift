@@ -456,7 +456,9 @@ final class AccountSelectV2HarnessTests: XCTestCase {
 		let keysBefore = store.keys.count
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false, nativeReadSeq: nativeReadSeq)
 		let code = (answer["result"] as? [String: Any])?["code"] as? String ?? answer["error"] as? String ?? ""
-		let recorded = code == "ok"
+		// r2 (decision 3): "recorded" is the seq the ledger now holds for this request; a request with no seq records nothing (the answer is still ok)
+		let reqSeq = req["seq"] as? Int
+		let recorded = reqSeq != nil && BeamioPwaWalletSync.latestAcceptedSeq() == Int64(reqSeq!)
 		let discarded = store.keys.count < keysBefore
 		let checked: [String: Bool] = [
 			"code": code == (expect["code"] as? String ?? ""),

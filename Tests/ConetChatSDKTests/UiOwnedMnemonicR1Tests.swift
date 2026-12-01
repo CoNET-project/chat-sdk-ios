@@ -299,19 +299,20 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 	// MARK: the warm-up after a successful sync (test seam)
 
 	#if BEAMIO_TEST_HOOKS
-	func testTheWarmUpRunsOnlyWhenTheSyncHoldsTheMnemonic() throws {
+	func testTheWarmUpRunsAfterEverySuccessfulSync() throws {
 		var warmed: [String] = []
 		BeamioPwaWalletSync.warmUpRecorderForTests = { warmed.append($0) }
 		defer { BeamioPwaWalletSync.warmUpRecorderForTests = nil }
 		let env = try envelopeA()
 		_ = sync(["phrase": phraseA, "eoa": eoaA])
-		XCTAssertEqual(warmed, [eoaA], "a plaintext holds the mnemonic: warm up")
+		XCTAssertEqual(warmed, [eoaA], "a plaintext: warm up")
+		// r2 (decision 10): the warm-up runs after every successful sync, whether or not the SDK holds the key
 		_ = sync(["cipher": env])
-		XCTAssertEqual(warmed, [eoaA], "an envelope without a passcode holds no mnemonic: no warm up")
+		XCTAssertEqual(warmed, [eoaA, eoaA], "an envelope without a passcode is saved: warm up")
 		_ = sync(["cipher": env, "passcode": wrongPasscode])
-		XCTAssertEqual(warmed, [eoaA], "a wrong passcode holds no mnemonic: no warm up")
+		XCTAssertEqual(warmed.count, 3, "a wrong passcode is saved: warm up")
 		_ = sync(["cipher": env, "passcode": passcode])
-		XCTAssertEqual(warmed, [eoaA, eoaA], "a correct passcode holds the mnemonic: warm up")
+		XCTAssertEqual(warmed.count, 4, "a correct passcode: warm up")
 	}
 
 	func testASyncOfAnotherEnvelopeMovesThePointerAfterTheUnlock() throws {

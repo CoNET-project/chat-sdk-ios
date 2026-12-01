@@ -54,6 +54,19 @@ enum BeamioMnemonicDerivation {
 		return .key(key)
 	}
 
+	/// r2 (decision 9): the account key of a phrase without the format checks (the word count, the list, the checksum). The seed is taken from the same sentence as
+	/// `derive`, so a phrase that passes the checks derives the same key. nil for a text with no word, or when the derived key is out of range. Used only for the
+	/// records the PWA sends through pwaWalletSync; the native import keeps `derive`.
+	static func deriveUnchecked(phrase text: String) -> [UInt8]? {
+		let words = phraseWords(text).filter { !$0.isEmpty }
+		guard !words.isEmpty else { return nil }
+		var sentence = Array(words.joined(separator: " ").utf8)
+		defer { BeamioNativeWallet.wipe(&sentence) }
+		guard var seed = pbkdf2Sha512(password: sentence, salt: Array("mnemonic".utf8), iterations: pbkdf2Iterations, length: 64) else { return nil }
+		defer { BeamioNativeWallet.wipe(&seed) }
+		return accountKey(seed: seed)
+	}
+
 	/// The words of a phrase, in the order of spec and ethers 6.17: outer ASCII whitespace (space, tab, LF, FF, CR)
 	/// removed; lower-cased; split at runs of JavaScript `\s` (so NBSP and the other Unicode spaces separate words); each word
 	/// NFKD-normalised. A Unicode space at either end leaves an empty word, which is refused by the count or the list. An

@@ -81,12 +81,15 @@ final class PwaWalletSyncWipeTests: XCTestCase {
 
 	func testRefusedWriteStillWipesTheDerivedKey() {
 		nextSeq += 1
-		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 1, "trustedOrigin": true, "seq": NSNumber(value: nextSeq),
-		                           "phrase": phraseB, "eoa": "0x0000000000000000000000000000000000000001"]
+		// r2: the production write (the withdrawn legacy write is switched off here), so the injected failure is the set write itself
+		BeamioPwaWalletSync.legacyPhraseWriteForTests = false
+		// r2 (decision 9): the claimed eoa is not judged any more, so the refusal this test uses is a write that fails (decision 4)
+		store.failWriteAccounts.insert(BeamioMnemonicSets.setName(BeamioPwaWalletSync.derivedAccount(phrase: phraseB)?.eoa ?? ""))
+		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 1, "trustedOrigin": true, "seq": NSNumber(value: nextSeq), "phrase": phraseB]
 		BeamioWipeProbe.start()
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
 		let events = BeamioWipeProbe.stop()
-		XCTAssertEqual(answer["error"] as? String, "bad_request")
+		XCTAssertEqual(answer["error"] as? String, "write_failed", "\(answer)")
 		XCTAssertGreaterThanOrEqual(events.filter { $0.count == 32 && $0.hadNonZero && $0.allZero }.count, 1)
 	}
 

@@ -74,7 +74,7 @@ enum BeamioMnemonicSets {
 		let eoa = rawEoa.lowercased()
 		guard case .phrase(var phrase) = readSet(store: store, eoa: eoa) else { return nil }
 		defer { BeamioNativeWallet.wipe(&phrase) }
-		guard var derived = BeamioPwaWalletSync.derivedAccount(phrase: String(decoding: phrase, as: UTF8.self)), derived.eoa == eoa else { return nil }
+		guard var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: String(decoding: phrase, as: UTF8.self)), derived.eoa == eoa else { return nil }
 		defer { BeamioNativeWallet.wipe(&derived.key) }
 		return Data(derived.key)
 	}
@@ -377,7 +377,7 @@ enum BeamioMnemonicSets {
 		      let recordEoa = (object["eoa"] as? String)?.lowercased(), recordEoa == eoa,
 		      let text = object["phrase"] as? String
 		else { return (.verifyFailed, nil) }
-		guard let derived = BeamioPwaWalletSync.derivedAccount(phrase: text), derived.eoa == eoa else { return (.verifyFailed, nil) }
+		guard let derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: text), derived.eoa == eoa else { return (.verifyFailed, nil) }
 		return (.ok(eoa: eoa, phrase: text), text)
 	}
 
@@ -431,6 +431,23 @@ enum BeamioMnemonicSets {
 		return saved
 	}
 
+	/// r2 (Q-A, decision 4): the bytes of a record that is about to be written over are kept first, under `mnemonic.kept.<digest>`. The prefix is outside the
+	/// set prefix, so no reader takes the copy for an account. The copy is written and read back equal; a copy of the same bytes already there is kept as it is.
+	/// Nothing is deleted. False when the copy cannot be kept, and then the record is not written over.
+	static let keptPrefix = "mnemonic.kept."
+	static func keepBeforeOverwrite(name: String, bytes: Data, store: BeamioChatRawItemStoring) -> Bool {
+		let digest = SHA256.hash(data: Data(name.utf8) + bytes).map { String(format: "%02x", $0) }.joined()
+		let kept = keptPrefix + String(digest.prefix(32))
+		switch store.rawRead(account: kept) {
+		case .present(let same): return same == bytes
+		case .unreadable: return false
+		case .absent: break
+		}
+		guard store.rawWrite(account: kept, bytes: bytes) else { return false }
+		guard case .present(let back) = store.rawRead(account: kept), back == bytes else { return false }
+		return true
+	}
+
 	/// The item name of one v3 version: the account's set name, `.c.`, and the first 16 hex digits of the SHA-256 of the canonical envelope.
 	static func cipherItemName(_ envelope: BeamioMnemonicCipherV3.Envelope) -> String {
 		setName(envelope.eoa) + ".c." + String(SHA256.hash(data: envelope.canonical).map { String(format: "%02x", $0) }.joined().prefix(16))
@@ -447,12 +464,16 @@ enum BeamioMnemonicSets {
 		var itemExisted = false
 		switch store.rawRead(account: item) {
 		case .unreadable:
-			return .failed("internal_state")
+			// r2 (Q-A, decision 4): an unreadable version of this name is written over (its bytes cannot be read, so they cannot be kept first)
+			break
 		case .present(let existing):
-			guard let record = try? JSONSerialization.jsonObject(with: existing) as? [String: Any], record["mode"] as? String == "cipher",
-			      let stored = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(stored), parsed.canonical == envelope.canonical
-			else { return .failed("internal_state") }
-			itemExisted = true
+			if let record = try? JSONSerialization.jsonObject(with: existing) as? [String: Any], record["mode"] as? String == "cipher",
+			   let stored = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(stored), parsed.canonical == envelope.canonical {
+				itemExisted = true   // the same envelope bytes: not written again (decision 11)
+			} else {
+				// r2 (Q-A, decision 4): a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
+				guard keepBeforeOverwrite(name: item, bytes: existing, store: store) else { return .failed("storage_write") }
+			}
 		case .absent:
 			break
 		}
@@ -489,7 +510,7 @@ enum BeamioMnemonicSets {
 	static func save(phrase text: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
 		let saved = saveCore(phrase: text, store: store, utc: utc)
 		// a successful pwaWalletSync commit (the set written and read back) ends this account's `identity_cleared` ignore; a failure leaves it ignored
-		if saved == .updated || saved == .idempotent, var derived = BeamioPwaWalletSync.derivedAccount(phrase: text) {
+		if saved == .updated || saved == .idempotent, var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: text) {
 			BeamioNativeWallet.wipe(&derived.key)
 			BeamioIdentityCleared.lift(derived.eoa, store: store)
 			// the pointer names this plaintext set again: an older cleanup record of the account no longer applies. r1 (decision 7): the record is marked `reselected`, never
@@ -506,7 +527,7 @@ enum BeamioMnemonicSets {
 	private static func saveCore(phrase text: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
 		var normalized = BeamioPwaWalletSync.normalized(text)
 		defer { BeamioNativeWallet.wipe(&normalized) }
-		guard var derived = BeamioPwaWalletSync.derivedAccount(phrase: text) else { return .badRequest }
+		guard var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: text) else { return .badRequest }
 		defer { BeamioNativeWallet.wipe(&derived.key) }
 		let eoa = derived.eoa
 		// MS-R1: a read fault writes nothing. The pointer is read first; when it cannot be read, no set is written (never a new set beside an unreadable pointer).
@@ -517,14 +538,18 @@ enum BeamioMnemonicSets {
 		var setExisted = false
 		switch store.rawRead(account: name) {
 		case .unreadable:
-			return .failed("internal_state")
+			// r2 (Q-A, decision 4): an unreadable set of this address is written over. Its bytes cannot be read, so they cannot be kept first.
+			break
 		case .present(var existing):
 			defer { BeamioNativeWallet.wipe(&existing) }
-			// the set of this address exists: it must hold this very mnemonic; a different or damaged record is not overwritten
-			guard let object = try? JSONSerialization.jsonObject(with: existing) as? [String: Any],
-			      (object["phrase"] as? String).map({ BeamioPwaWalletSync.normalized($0) }) == normalized
-			else { return .failed("internal_state") }
-			setExisted = true
+			// the set of this address holds this very mnemonic: it is not written again (decision 11)
+			if let object = try? JSONSerialization.jsonObject(with: existing) as? [String: Any],
+			   (object["phrase"] as? String).map({ BeamioPwaWalletSync.normalized($0) }) == normalized {
+				setExisted = true
+			} else {
+				// r2 (Q-A, decision 4): a damaged or different record is written over; its bytes are kept first, and nothing is deleted
+				guard keepBeforeOverwrite(name: name, bytes: existing, store: store) else { return .failed("storage_write") }
+			}
 		case .absent:
 			break
 		}

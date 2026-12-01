@@ -172,8 +172,8 @@
     },
     {
       "id": "NP-08",
-      "title": "负例：缺 seq，原生 valid：bad_request，不回传 phrase",
-      "group": "negative",
+      "title": "正例（r2 决定 3、9）：缺 seq 不拒绝；原生 valid：ok 并回传 phrase",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -183,15 +183,18 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "bad_request"
+          "ok": true,
+          "result": {
+            "code": "ok",
+            "mnemonic": "SYNTHETIC-TEST-PHRASE-NOT-A-WALLET"
+          }
         }
       ]
     },
     {
       "id": "NP-09",
-      "title": "负例：缺 seq，原生 absent：bad_request（不因状态而放行）",
-      "group": "negative",
+      "title": "正例（r2 决定 3、9）：缺 seq 不拒绝；原生 absent：按状态答 confirmed_missing",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -201,15 +204,17 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "bad_request"
+          "ok": true,
+          "result": {
+            "code": "confirmed_missing"
+          }
         }
       ]
     },
     {
       "id": "NP-10",
-      "title": "负例：seq 为 1.0（非整数字面）：bad_request，不回传 phrase",
-      "group": "negative",
+      "title": "正例（r2 决定 3、9）：seq 为 1.0 不拒绝；原生 valid：ok 并回传 phrase",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -220,15 +225,18 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "bad_request"
+          "ok": true,
+          "result": {
+            "code": "ok",
+            "mnemonic": "SYNTHETIC-TEST-PHRASE-NOT-A-WALLET"
+          }
         }
       ]
     },
     {
       "id": "NP-11",
-      "title": "负例：seq 为 2^53（超出范围）：bad_request，不回传 phrase",
-      "group": "negative",
+      "title": "正例（r2 决定 3、9）：seq 为 2^53 不拒绝；原生 valid：ok 并回传 phrase",
+      "group": "positive",
       "steps": [
         {
           "trusted": true,
@@ -239,8 +247,11 @@
       "highest": 5,
       "expect": [
         {
-          "ok": false,
-          "error": "bad_request"
+          "ok": true,
+          "result": {
+            "code": "ok",
+            "mnemonic": "SYNTHETIC-TEST-PHRASE-NOT-A-WALLET"
+          }
         }
       ]
     },

@@ -99,10 +99,11 @@ final class PwaEmptySignalDiscardTests: XCTestCase {
 	}
 
 	// 第 56(1) 项, 第 59(4)(d) 项: a stale signal is not recorded and nothing is discarded.
-	func testAStaleSignalDiscardsNothing() {
+	func testAnOlderSignalIsAcceptedAndDiscardsNothing() {
 		XCTAssertEqual(signal("unknown", seq: 10)["ok"] as? Bool, true)
-		let stale = signal("explicit_empty", seq: 5)
-		XCTAssertEqual((stale["result"] as? [String: Any])?["code"] as? String, "stale_seq")
+		// r2 (decision 3, Q-E): an older signal is not stale; the anchor of the discard is the latest accepted seq, so it discards nothing
+		let older = signal("explicit_empty", seq: 5)
+		XCTAssertEqual((older["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertTrue(keyKept())
 	}
 
@@ -187,11 +188,12 @@ final class PwaEmptySignalDiscardTests: XCTestCase {
 	}
 
 	// project ruling (第 53(7) 项): an older empty signal, after a higher accepted seq, is stale and discards nothing.
-	func testAnOlderEmptySignalIsNotDiscardedAfterAHigherSeq() {
+	func testAnOlderEmptySignalIsAcceptedAndNotDiscardedAfterAHigherSeq() {
 		XCTAssertEqual(signal("unknown", seq: 200)["ok"] as? Bool, true)
 		let older = signal("explicit_empty", seq: 100)
-		XCTAssertEqual((older["result"] as? [String: Any])?["code"] as? String, "stale_seq")
-		XCTAssertTrue(keyKept(), "the older empty signal is void")
+		// r2 (decision 3, Q-E): accepted, not stale; the higher seq stays the anchor, so nothing is discarded
+		XCTAssertEqual((older["result"] as? [String: Any])?["code"] as? String, "ok")
+		XCTAssertTrue(keyKept(), "the older empty signal discards nothing")
 		XCTAssertTrue(auditRows().isEmpty)
 	}
 

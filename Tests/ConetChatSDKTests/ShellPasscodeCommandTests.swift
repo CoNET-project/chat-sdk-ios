@@ -329,7 +329,7 @@ final class ShellPasscodeCommandTests: XCTestCase {
 		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "unknown: not unlocked")
 	}
 
-	func testChangeRebuildsTheSessionAndDisableEndsIt() {
+	func testChangeRebuildsTheSessionAndDisableKeepsTheMnemonic() {
 		_ = provision()
 		XCTAssertNotNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account))
 		let oldKey = BeamioPasscodeSession.shared.mnemonicKey(eoa: account)

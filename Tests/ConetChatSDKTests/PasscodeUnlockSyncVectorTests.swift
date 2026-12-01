@@ -219,7 +219,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let answer = sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode])
 		XCTAssertEqual(answer["ok"] as? Bool, false)
 		XCTAssertEqual(answer["error"] as? String, "write_failed")
-		XCTAssertEqual(answer["reason"] as? String, "internal_state", "the existing flat shape of the failure")
+		XCTAssertEqual(answer["reason"] as? String, "storage_write", "r2 (decision 4): the write is attempted and fails; nothing is written")
 		XCTAssertEqual(storeHash(), before, "MS-07: nothing written")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), pointerBefore, "MS-07: the pointer does not move")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "MS-07: not unlocked")
@@ -356,14 +356,13 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-15: the eoa given does not match the phrase: bad_request, nothing written.
-	func testMS15AnEoaThatTheyPhraseDoesNotDeriveIsBadRequest() {
+	func testMS15AnEoaThatTheyPhraseDoesNotDeriveIsSavedForThePhrasesAccount() {
 		let a = ValidTestAccounts.accountA, b = ValidTestAccounts.accountB
-		let before = storeHash()
 		let answer = sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseA])
-		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(answer["error"] as? String, "bad_request")
-		XCTAssertEqual(storeHash(), before)
-		_ = a
+		XCTAssertEqual(answer["ok"] as? Bool, true)
+		// r2 (decision 9): the claimed eoa is not judged; the record is named by the account the phrase derives
+		XCTAssertEqual(result(answer)["eoa"] as? String, a.eoa)
+		XCTAssertEqual(currentEoa(), a.eoa)
 	}
 
 	/// MS-16: a read fault on the current record (the owner is locked): write_failed/internal_state, nothing written, the pointer unchanged.
@@ -382,27 +381,26 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let answer = sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
 		XCTAssertEqual(answer["ok"] as? Bool, false)
 		XCTAssertEqual(answer["error"] as? String, "write_failed")
-		XCTAssertEqual(answer["reason"] as? String, "internal_state")
+		XCTAssertEqual(answer["reason"] as? String, "storage_write", "r2 (decision 4): the write is attempted and fails; nothing is written")
 		XCTAssertEqual(storeHash(), before)
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), pointer)
 	}
 
 	/// MS-17: the envelope opens with the passcode, but its phrase derives another account (or the request names another eoa): nothing written, nothing unlocked.
-	func testMS17IdentityFailuresWriteNothingAndUnlockNothing() {
+	func testMS17IdentityFailuresAreSavedAndUnlockNothingForAnotherAccount() {
 		let b = ValidTestAccounts.accountB
-		// an envelope of eoa A whose ciphertext holds the phrase of B
+		// an envelope of eoa A whose ciphertext holds the phrase of B: saved for its own account, and no key is held (decision 9)
 		let foreign = envelope(phrase: ValidTestAccounts.phraseB, eoa: syn.eoa)
-		var before = storeHash()
 		var answer = sync(["eoa": syn.eoa, "cipher": foreign, "passcode": syn.passcode])
-		XCTAssertEqual(result(answer)["code"] as? String, "verify_failed")
-		XCTAssertEqual(storeHash(), before)
+		XCTAssertEqual(result(answer)["code"] as? String, "ok")
+		XCTAssertEqual(result(answer)["decrypted"] as? Bool, false, "the phrase does not derive the envelope's account")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
-		// the request names B, the envelope is A's
-		before = storeHash()
+		// the request names B, the envelope is A's: the claim is not judged; the right passcode opens A's envelope, and nothing is unlocked for B
 		answer = sync(["eoa": b.eoa, "cipher": envelope(), "passcode": syn.passcode])
-		XCTAssertEqual(result(answer)["code"] as? String, "verify_failed", "a request eoa that is not the envelope's is an identity failure")
-		XCTAssertEqual(storeHash(), before)
-		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
+		XCTAssertEqual(result(answer)["code"] as? String, "ok", "the claimed eoa is not compared (decision 9)")
+		XCTAssertEqual(result(answer)["decrypted"] as? Bool, true)
+		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: b.eoa), "nothing is unlocked for the claimed account")
 	}
 
 	/// MS-18 and SC-01: after an unlock no store item holds the passcode, the phrase or the derived key; a lock drops the session key.
@@ -539,8 +537,8 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let right = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, seq: 3, eoa: syn.eoa, cipher: env, passcode: syn.passcode)
 		assertOkUnlocked(right, "public entry")
 		XCTAssertEqual(storeHash(), before, "nothing written by the wrong or the right passcode on the same envelope")
-		XCTAssertEqual(result(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 4, seq: 4, eoa: ValidTestAccounts.accountB.eoa, cipher: env, passcode: syn.passcode))["code"] as? String, "verify_failed",
-		               "an eoa that is not the envelope's")
+		XCTAssertEqual(result(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 4, seq: 4, eoa: ValidTestAccounts.accountB.eoa, cipher: env, passcode: syn.passcode))["code"] as? String, "ok",
+		               "an eoa that is not the envelope's is not judged (r2, decision 9)")
 	}
 
 	// MARK: - The legal account switch (M6 v3: MS-22 .. MS-31)
@@ -656,17 +654,19 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-28: an identity failure on a switch: verify_failed on the passcode path, bad_request without a passcode; nothing written, current unchanged.
-	func testMS28AnIdentityFailureOnASwitchWritesNothing() {
+	func testMS28AnEnvelopeOfAnotherPhraseIsSavedAndMadeCurrentWithoutAKey() {
 		let a = ValidTestAccounts.accountA, b = ValidTestAccounts.accountB
 		sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
-		let before = storeHash()
+		// r2 (decision 9): a claimed eoa that the phrase does not derive is not judged
 		let noPasscode = sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseA])
-		XCTAssertEqual(noPasscode["error"] as? String, "bad_request")
-		let foreign = envelope(phrase: ValidTestAccounts.phraseA, eoa: b.eoa, passcode: "246810")   // opens, but the phrase is A's, not B's
+		XCTAssertEqual(noPasscode["ok"] as? Bool, true)
+		// the phrase is A's, the envelope names B: saved as B's record and made current; nothing is held for B (decision 2, 9)
+		let foreign = envelope(phrase: ValidTestAccounts.phraseA, eoa: b.eoa, passcode: "246810")
 		let passcode = sync(["eoa": b.eoa, "cipher": foreign, "passcode": "246810"])
-		XCTAssertEqual(result(passcode)["code"] as? String, "verify_failed")
-		XCTAssertEqual(storeHash(), before)
-		XCTAssertEqual(currentEoa(), a.eoa, "MS-28: current unchanged")
+		XCTAssertEqual(result(passcode)["code"] as? String, "ok")
+		XCTAssertEqual(result(passcode)["decrypted"] as? Bool, false, "the phrase does not derive B: nothing is held")
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: b.eoa))
+		XCTAssertEqual(currentEoa(), b.eoa, "the saved record is current")
 	}
 
 	/// MS-30 and MS-31: no step renames, isolates or rewrites A's set during a switch, and nothing waits for the user: the answer comes back synchronously.
@@ -756,14 +756,16 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-37: the order of the checks: the request eoa against the envelope eoa comes before the decryption, so an eoa that differs and a wrong passcode answer verify_failed.
-	func testMS37TheEoaIsComparedBeforeTheDecryption() {
+	func testMS37TheEoaIsNotComparedAndTheShapeStillComesFirst() {
 		let b = ValidTestAccounts.accountB
 		let before = storeHash()
+		// r2 (decision 9): the claimed eoa is not judged; the envelope is saved, and a wrong passcode opens nothing
 		let answer = sync(["eoa": b.eoa, "cipher": envelope(), "passcode": wrongPasscode])
 		XCTAssertEqual(answer["ok"] as? Bool, true)
-		XCTAssertEqual(result(answer)["code"] as? String, "verify_failed", "MS-37: verify_failed, not unlock_failed")
-		XCTAssertEqual(storeHash(), before)
-		// the shape comes first
+		XCTAssertEqual(result(answer)["code"] as? String, "ok", "MS-37: saved (decision 9)")
+		XCTAssertEqual(result(answer)["decrypted"] as? Bool, false)
+		XCTAssertNotEqual(storeHash(), before, "saved")
+		// the shape comes first (kept): a bad shape is still a bad_request
 		var malformed = envelope(); malformed["v"] = 2
 		XCTAssertEqual(sync(["eoa": b.eoa, "cipher": malformed, "passcode": wrongPasscode])["error"] as? String, "bad_request", "a shape problem is a bad_request, even with another eoa and a wrong passcode")
 		XCTAssertEqual(sync(["eoa": syn.eoa, "cipher": "not an object", "passcode": syn.passcode])["error"] as? String, "bad_request", "a body that is not an envelope object is a bad_request")
@@ -781,22 +783,23 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		}
 		var wrongShape = env; wrongShape["alg"] = "AES-128-GCM"
 		var missing = env; missing.removeValue(forKey: "ct")
-		// 1: the shape beats everything after it: another eoa and a wrong passcode still answer bad_request
+		// 1: the shape beats everything after it (kept): another eoa and a wrong passcode still answer bad_request
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": wrongShape, "passcode": wrongPasscode]), "bad_request")
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": missing, "passcode": wrongPasscode]), "bad_request", "a missing field is a shape problem")
 		XCTAssertEqual(step(["eoa": syn.eoa, "cipher": [String: Any](), "passcode": syn.passcode]), "bad_request", "an empty envelope")
 		XCTAssertEqual(step(["eoa": syn.eoa, "passcode": syn.passcode]), "bad_request", "no envelope at all")
-		// 2: the shape is fine, the request eoa is not the envelope's: verify_failed before the decryption, whatever the passcode
-		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": wrongPasscode]), "verify_failed", "another eoa and a wrong passcode")
-		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": syn.passcode]), "verify_failed", "another eoa and the right passcode")
-		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "verify_failed", "another eoa and no passcode")
+		// 2: r2 (decision 9): the request eoa is not judged; the envelope is saved for its own account, whatever the passcode
+		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": wrongPasscode]), "ok", "another eoa and a wrong passcode: saved")
+		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": syn.passcode]), "ok", "another eoa and the right passcode: opened for the envelope's account")
+		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "ok", "another eoa and no passcode: saved")
+		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "the right passcode opened the envelope's own account")
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: b.eoa), "nothing is unlocked for the claimed account")
 		// 3: the eoa matches: the decryption decides
 		XCTAssertEqual(step(["eoa": syn.eoa, "cipher": env, "passcode": wrongPasscode]), "ok", "r1, decision 2: saved")
-		// 4: the passcode opens it, but the phrase derives another address
+		// 4: the passcode opens it, but the phrase derives another address: saved, and no key is held for that address (r2, decision 9)
 		let foreign = envelope(phrase: ValidTestAccounts.phraseB, eoa: syn.eoa)
-		XCTAssertEqual(step(["eoa": syn.eoa, "cipher": foreign, "passcode": syn.passcode]), "verify_failed")
-		XCTAssertNotEqual(storeHash(), before, "the wrong-passcode step is saved (r1, decision 2)")
-		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "no step unlocked anything")
+		XCTAssertEqual(step(["eoa": syn.eoa, "cipher": foreign, "passcode": syn.passcode]), "ok")
+		XCTAssertNotEqual(storeHash(), before, "the saved steps wrote")
 	}
 
 	/// MS-38: a plaintext set of A and no v3 set of A, B current: the plaintext rules are unchanged (the pointer moves, A's set bytes stay).
@@ -884,14 +887,14 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 			XCTAssertNotEqual(storeHash(), before, "MS-42: the wrong-passcode envelope is saved")
 			// right passcode, another derived address
 			let foreign = envelope(phrase: ValidTestAccounts.phraseB, eoa: syn.eoa, passcode: "246810")
-			XCTAssertEqual(result(sync(["eoa": syn.eoa, "cipher": foreign, "passcode": "246810"]))["code"] as? String, "verify_failed", "MS-42 derived address differs")
+			XCTAssertEqual(result(sync(["eoa": syn.eoa, "cipher": foreign, "passcode": "246810"]))["code"] as? String, "ok", "MS-42 derived address differs: saved, not unlocked (r2, decision 9)")
 			XCTAssertNotEqual(storeHash(), before, "MS-42: the foreign envelope is saved (r1, decision 2)")
 			// right passcode
 			let answer = sync(["eoa": syn.eoa, "cipher": e2, "passcode": "246810"])
 			// r1: the wrong-passcode save above made A's envelope current, so the right passcode opens it without a switch
 			assertOkUnlocked(answer, "MS-42")
 			let now = versionNames(syn.eoa)
-			XCTAssertEqual(now.count, versions.count + 1, "MS-42: one version added"); XCTAssertTrue(versions.isSubset(of: now), "MS-42: E1 kept")
+			XCTAssertEqual(now.count, versions.count + 2, "MS-42: two versions added: the wrong-passcode envelope and the foreign one (decision 2, 9)"); XCTAssertTrue(versions.isSubset(of: now), "MS-42: E1 kept")
 			XCTAssertEqual(currentCipherEoa(), syn.eoa, "MS-42: current points to the new version")
 			XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "MS-42: the session is ready")
 			before = storeHash()

@@ -103,17 +103,20 @@ final class MnemonicCipherSyncTests: XCTestCase {
 
 	/// r1 (decision 2): an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD of another eoa) is saved and made current, not unlocked.
 	/// A shape problem is bad_request and an address problem is verify_failed; both write nothing.
-	func testAnEnvelopeThePasscodeDoesNotOpenIsSavedAndAShapeOrAddressFailureWritesNothing() throws {
+	func testAnEnvelopeThePasscodeDoesNotOpenIsSavedAndAShapeFailureWritesNothing() throws {
 		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "000000"])), "ok", "a wrong passcode is saved (decision 2)")
 		XCTAssertEqual((sync(["cipher": try envelope("MCF3-01"), "passcode": "000000"])["result"] as? [String: Any])?["decrypted"] as? Bool, false)
 		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-03"), "passcode": passcode])), "ok", "a tampered ciphertext is saved")
 		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-06"), "passcode": passcode])), "ok", "the AAD bound to another eoa is saved")
 		let before = store.rawAccounts
-		// the shape is judged first (M6 v3.2): version 2 is a bad_request, before any decryption, even without a passcode
+		// the shape is judged first (M6 v3.2): version 2 is a bad_request, before any decryption, even without a passcode (kept, Q: a shape that names no account)
 		XCTAssertEqual(sync(["cipher": try envelope("MCF3-04")])["error"] as? String, "bad_request", "version 2")
 		XCTAssertEqual(sync(["cipher": try envelope("MCF3-04"), "passcode": passcode])["error"] as? String, "bad_request")
-		XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])), "verify_failed", "the derived address is not the envelope's")
-		XCTAssertEqual(store.rawAccounts, before, "nothing was written by a shape or address failure")
+		XCTAssertEqual(store.rawAccounts, before, "nothing was written by a shape failure")
+		// the derived address is not the envelope's: r2 (decision 9) saved, and no key is held for an address the phrase does not derive
+		let mismatch = sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])
+		XCTAssertEqual(code(mismatch), "ok", "the derived address is not judged (decision 9)")
+		XCTAssertEqual((mismatch["result"] as? [String: Any])?["decrypted"] as? Bool, false, "nothing is held for that address")
 		// no retry count and no cooldown: each wrong passcode is saved, and the right one then opens at once
 		for _ in 0..<3 { XCTAssertEqual(code(sync(["cipher": try envelope("MCF3-01"), "passcode": "111111"])), "ok") }
 		XCTAssertEqual((sync(["cipher": try envelope("MCF3-01"), "passcode": passcode])["result"] as? [String: Any])?["decrypted"] as? Bool, true)
@@ -192,12 +195,17 @@ final class MnemonicCipherSyncTests: XCTestCase {
 	/// the credential fields: cipher and passcode are the fields of this state; any other credential field is refused; a phrase together with a cipher is a bad request
 	func testCredentialFieldsAndShapes() throws {
 		let e = try envelope("MCF3-01")
-		XCTAssertEqual(sync(["cipher": e, "privateKeyArmor": "x"])["error"] as? String, "key_over_bridge_refused")
-		XCTAssertEqual(sync(["cipher": e, "mnemonicPhrase": "x"])["error"] as? String, "key_over_bridge_refused")
-		XCTAssertEqual(sync(["cipher": e, "phrase": phraseA])["error"] as? String, "bad_request")
-		XCTAssertEqual(sync(["cipher": e, "passcode": 482913])["error"] as? String, "bad_request", "a passcode that is not a string")
+		// r2 (decision 9): a field of another key is not refused; the envelope is saved as it is
+		XCTAssertEqual(code(sync(["cipher": e, "privateKeyArmor": "x"])), "ok")
+		XCTAssertEqual(code(sync(["cipher": e, "mnemonicPhrase": "x"])), "ok")
+		// r2 (decision 9): a phrase beside the envelope is not refused; the envelope is the record
+		XCTAssertEqual(code(sync(["cipher": e, "phrase": phraseA])), "ok")
+		// r2 (decision 9): a passcode that is not a string is treated as absent: nothing is opened
+		XCTAssertEqual((sync(["cipher": e, "passcode": 482913])["result"] as? [String: Any])?["decrypted"] as? Bool, false, "a passcode of another type")
+		// the shape is still judged: a body that is not an envelope object is a bad_request, and writes nothing (kept, Q)
+		let before = store.rawAccounts
 		XCTAssertEqual(sync(["cipher": "not an object"])["error"] as? String, "bad_request")
-		XCTAssertTrue(store.rawAccounts.isEmpty)
+		XCTAssertEqual(store.rawAccounts, before)
 	}
 
 	/// the new code logs nothing: no NSLog or print in the cipher and set files

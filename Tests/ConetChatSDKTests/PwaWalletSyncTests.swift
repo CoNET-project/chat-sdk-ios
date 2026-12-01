@@ -52,13 +52,13 @@ final class PwaWalletSyncTests: XCTestCase {
 
 	// Seq range (25.52Y.163 r2.5.6, BeamioPwaSeq): 0, 1.8e12 and 2^53−1 are valid; 1.0, a negative, 2^53 and a missing value are not.
 	// A valid seq reaches the write (covered by PwaPhraseOverwriteTests); the parse is checked here without touching the store.
-	func testTheSeqRangeIsAcceptedAsSpecified() {
+	func testTheSeqRangeIsParsedAndAnInvalidSeqIsNotRefused() {
 		for seq: Any in [NSNumber(value: Int64(0)), NSNumber(value: Int64(1_800_000_000_000)), NSNumber(value: Int64(9_007_199_254_740_991))] {
 			XCTAssertNotNil(BeamioPwaSeq.parse(seq), "a valid seq")
 		}
 		for seq: Any? in [NSNumber(value: 1.0), NSNumber(value: Int64(-1)), NSNumber(value: Int64(9_007_199_254_740_992)), nil] {
 			XCTAssertNil(BeamioPwaSeq.parse(seq), "an invalid seq")
-			XCTAssertEqual(error(sync(seq: seq)), "bad_request", "an invalid seq is bad_request")
+			XCTAssertNil(error(sync(seq: seq)), "r2 (decision 3, 9): an invalid seq is not refused")
 		}
 	}
 

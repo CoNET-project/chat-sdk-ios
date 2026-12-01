@@ -263,10 +263,10 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(versionKeys.count, 1, "the version is kept")
 		XCTAssertNotNil(pointerKey(), "the pointer is kept")
 		XCTAssertEqual(BeamioResidueProbe.probe(), .absent, "a named version is no residue")
-		// r1 OPEN QUESTION (Q-P): the device pointer names the cleared account after the save (decision 5), and the creation waits as not_ready. Recorded as it is.
+		// r2 (Q-P, ruling: 放行): the device pointer still names the cleared account; the creation goes ahead, the cleared identity is no G1 account to protect
 		let made = BeamioNativeAccountCreate.makeAccount(store: BeamioNativeWallet.keyStore, entropy: nil, userExplicit: true)
-		guard case .failed(.notReady) = made else {
-			return XCTFail("r1 current state: the creation waits (not_ready) while the device pointer names the cleared account: \(made)")
+		guard case .made = made else {
+			return XCTFail("r2 (Q-P): the creation goes ahead beside a cleared identity the pointer names: \(made)")
 		}
 	}
 

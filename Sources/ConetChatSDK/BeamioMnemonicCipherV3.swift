@@ -56,7 +56,8 @@ enum BeamioMnemonicCipherV3 {
 		      var plain = try? AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data((aadPrefix + envelope.eoa).utf8))
 		else { return .unlockFailed }
 		defer { BeamioNativeWallet.wipe(&plain) }
-		guard let phrase = String(data: plain, encoding: .utf8), case .key(var derived) = BeamioMnemonicDerivation.derive(phrase: phrase) else { return .verifyFailed }
+		// r2 (decision 9): the phrase is not format-checked; the address of the account must still be the one the phrase derives
+		guard let phrase = String(data: plain, encoding: .utf8), var derived = BeamioMnemonicDerivation.deriveUnchecked(phrase: phrase) else { return .verifyFailed }
 		defer { BeamioNativeWallet.wipe(&derived) }
 		guard BeamioNativeEthSigner.address(privateKey: derived)?.lowercased() == envelope.eoa else { return .verifyFailed }
 		privateKey = derived

@@ -99,9 +99,15 @@ public enum BeamioNativeAccountCreate {
 			}
 		}
 		let residueBlocks = (probe == .present && inventory.accounts.isEmpty) || pointerUnknown
+		// r2 (Q-P, ruling 放行): a device pointer that names an identity the user cleared is no G1 account to protect. The creation goes ahead beside it.
+		let pointerCleared: Bool = {
+			let pointer = BeamioNativeAccountPointer.get().lowercased()
+			guard !pointer.isEmpty, case .ok(let cleared) = BeamioIdentityCleared.read(store: store) else { return false }
+			return cleared.contains(pointer)
+		}()
 		switch BeamioNativeSilentSelect.createGuard(userExplicit: userExplicit, enumerated: !inventory.readFailed,
 		                                            sessionIsG2: BeamioConetChatModule.nativeGate() == .g2,
-		                                            g1WithoutKeys: BeamioConetChatModule.nativeGate() == .g1 && held.isEmpty,
+		                                            g1WithoutKeys: !pointerCleared && BeamioConetChatModule.nativeGate() == .g1 && held.isEmpty,
 		                                            residue: residueBlocks, probeFailed: probe == .failed) {
 		case .mayCreate: break
 		case .alreadyExists: return .failed(.alreadyExists)

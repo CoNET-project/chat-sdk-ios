@@ -7671,13 +7671,13 @@
   },
   {
    "id": "AC-05",
-   "title": "49(1) pwaWalletSync 应答闭集为五值（含 bad_request）",
+   "title": "49(1) pwaWalletSync 应答闭集为四值（r2 决定 3：无 stale_seq；含 bad_request）",
    "rule": "Y.163 49(1)",
    "input": {
     "op": "closedSets"
    },
    "expect": {
-    "syncSet": "ok,stale_seq,write_failed,untrusted_source,bad_request"
+    "syncSet": "ok,write_failed,untrusted_source,bad_request"
    }
   },
   {
@@ -8720,7 +8720,7 @@
   },
   {
    "id": "PS-03",
-   "title": "53(6) pwaEmptySignal 序号非整数：bad_request，不记录，丢弃判定为 false",
+   "title": "53(6) pwaEmptySignal 序号非整数（r2 决定 3、9）：不拒绝，不记录，丢弃判定为 false",
    "rule": "Y.163 53(6)、",
    "input": {
     "op": "pesRecord",
@@ -8735,7 +8735,7 @@
     "nativeSeq": 4
    },
    "expect": {
-    "code": "bad_request",
+    "code": "ok",
     "recorded": false,
     "discard": false
    }

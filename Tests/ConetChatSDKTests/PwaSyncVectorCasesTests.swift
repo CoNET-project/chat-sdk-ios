@@ -43,12 +43,13 @@ final class PwaSyncVectorCasesTests: XCTestCase {
 	}
 
 	/// AC-05: bad_request is the fifth value of the sync set: a seq that is not a valid number reaches it.
-	func testAC05BadRequestIsInTheSyncSet() throws {
+	func testAC05ClosedSetHasNoStaleSeqAndBadRequestForAnEmptyPhrase() throws {
 		let c = try vectorCase("AC-05")
 		let set = ((c["expect"] as? [String: Any])?["syncSet"] as? String ?? "").split(separator: ",").map(String.init)
-		XCTAssertEqual(set, ["ok", "stale_seq", "write_failed", "untrusted_source", "bad_request"])
-		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": 1, "seq": "x", "trustedOrigin": true, "phrase": "abandon"]
-		body["seq"] = NSNumber(value: -1)
+		// r2 (decision 3): no path answers stale_seq any more
+		XCTAssertEqual(set, ["ok", "write_failed", "untrusted_source", "bad_request"])
+		// bad_request stays for an empty phrase, which names no account (kept, Q)
+		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 1, "seq": NSNumber(value: 1), "trustedOrigin": true, "phrase": "   "]
 		XCTAssertEqual(BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)["error"] as? String, "bad_request")
 	}
 

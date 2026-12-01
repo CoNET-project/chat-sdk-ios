@@ -405,9 +405,14 @@ final class PlainSetRetirementTests: XCTestCase {
 		let bogus = try XCTUnwrap(BeamioMnemonicCipherV3.sealForTests(phrase: other, passcode: Array(syn.passcode.utf8), eoa: syn.eoa))
 		let before = items
 		let answer = sync(["eoa": syn.eoa, "cipher": bogus, "passcode": syn.passcode])
-		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "verify_failed")
-		XCTAssertEqual(items, before, "nothing was written or deleted")
-		XCTAssertEqual(kc.read(eoa: syn.eoa), derivedKey)
+		// r2 (decision 9): the address is not judged, so the envelope is saved; the unlock still proves nothing about the account: no key is held, nothing is retired or deleted
+		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "ok")
+		XCTAssertEqual((answer["result"] as? [String: Any])?["decrypted"] as? Bool, false)
+		XCTAssertEqual(Set(before.keys).subtracting(items.keys), [], "nothing was deleted")
+		let added = Set(items.keys).subtracting(before.keys)
+		XCTAssertFalse(added.isEmpty, "the saved envelope is added")
+		XCTAssertFalse(added.contains { $0.contains("legacyretire") }, "no cleanup record of the older copies is written: the unlock proves nothing")
+		XCTAssertEqual(kc.read(eoa: syn.eoa), derivedKey, "the key of the account is kept")
 	}
 
 	/// The retirement itself refuses without the proof: no held key, or a held key that derives another address, deletes nothing and writes no record.

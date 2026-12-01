@@ -100,9 +100,12 @@ final class MnemonicSetsTests: XCTestCase {
 		XCTAssertNotNil(setBytes(phraseB), "the written set is kept (nothing is deleted)")
 	}
 
-	func testAnInvalidPhraseIsABadRequestAndWritesNothing() {
-		XCTAssertEqual(save("not a mnemonic at all"), .badRequest)
-		XCTAssertTrue(store.rawAccounts.isEmpty)
+	func testAnInvalidPhraseIsSavedByItsOwnAccountAndAnEmptyTextIsStillRefused() {
+		// r2 (decision 9): the format is not checked; the record is named by the account the words derive
+		XCTAssertEqual(save("not a mnemonic at all"), .updated)
+		XCTAssertNotNil(store.rawAccounts[BeamioMnemonicSets.currentName], "made current")
+		// no word at all names no account: refused (kept, Q)
+		XCTAssertEqual(save("   "), .badRequest)
 	}
 
 	func testTheReadAnswersAreDistinctAndOnlyAnAbsentPointerIsConfirmedMissing() {
