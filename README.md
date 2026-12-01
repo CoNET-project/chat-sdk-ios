@@ -131,7 +131,7 @@ xcodebuild test -scheme ConetChatSDK -destination 'platform=iOS Simulator,name=i
 
 ## Versioning
 
-Semantic versioning. Releases are tagged `v0.1.x` (latest `v0.1.8`); `BeamioConetChatProtocol.sdkVersion` carries the same version.
+Releases are tagged `v0.1.x` for Swift Package Manager (the latest tag is `v0.1.13`). The protocol constant `BeamioConetChatProtocol.formalVersion` is a separate number (`0.2.3` in this source tree, reported as `sdkVersion` in `hello`); the tag numbers and that constant are not yet aligned.
 
 ## License
 
