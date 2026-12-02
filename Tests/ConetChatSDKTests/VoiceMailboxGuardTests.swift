@@ -13,19 +13,29 @@ final class VoiceMailboxGuardTests: XCTestCase {
 	}
 
 	func testTheControlMessagesOfTheTableAreLetThroughAsChatLines() {
-		for type in Guard.allowedChatTypes.sorted() {
-			XCTAssertFalse(Guard.refusesChatText(line(["type": type, "callId": "c1", "sessionId": "s1", "from": "0x01"])), type)
+		let wireURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Resources/voice-v4/vectors/wire/offer-accept.json")
+		let wire = try! JSONSerialization.jsonObject(with: Data(contentsOf: wireURL)) as! [String: Any]
+		for (type, key) in [("voice_call_offer_v1","offer"),("voice_call_accept_v1","accept")] {
+			XCTAssertFalse(Guard.refusesChatText(line(wire[key] as! [String: Any])), type)
+		}
+		for type in Guard.allowedChatTypes.subtracting(["voice_call_offer_v1","voice_call_accept_v1"]) {
+			var signal: [String: Any] = ["type":type,"proto":4,"callId":String(repeating:"a",count:32),
+				"sessionId":String(repeating:"b",count:32),"from":"0x" + String(repeating:"1",count:40),
+				"to":"0x" + String(repeating:"2",count:40),"createdAt":1000,"expiresAt":2000,"timestamp":1000]
+			if type == "voice_call_reject_v1" { signal["reason"] = "declined" }
+			if type == "voice_call_timeout_v1" { signal["reason"] = "timeout" }
+			XCTAssertFalse(Guard.refusesChatText(line(signal)), type)
 		}
 		XCTAssertFalse(Guard.refusesChatText("hello"), "an ordinary text")
 		XCTAssertFalse(Guard.refusesChatText(line(["type": "chat", "text": "voice mail is nice"])), "the word in a text is not a name")
 		XCTAssertFalse(Guard.refusesChatText(""))
 	}
 
-	/// Both protocol lines use the same type names (the line is told apart by `proto`), so both pass the table.
-	func testTheAcceptAndOfferOfBothProtocolLinesPass() {
+	/// V4 is a hard cutover; a type name alone cannot admit an incomplete or old call.
+	func testOldOrIncompleteOfferAndAcceptAreRefused() {
 		for proto in [3, 4] {
-			XCTAssertFalse(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "accept proto \(proto)")
-			XCTAssertFalse(Guard.refusesChatText(line(["type": "voice_call_offer_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "offer proto \(proto)")
+			XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "accept proto \(proto)")
+			XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_offer_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "offer proto \(proto)")
 		}
 		// the same names still refuse any media field
 		XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": 4, "blob": "x"])))
@@ -119,6 +129,9 @@ final class VoiceMailboxGuardTests: XCTestCase {
 		XCTAssertTrue(Guard.refusesChatText(Data(innerText.utf8).base64EncodedString()), "base64")
 		XCTAssertTrue(Guard.refusesChatText(line(["text": innerText])), "inside the text of an envelope")
 		XCTAssertTrue(Guard.refusesChatText(String(data: try! JSONSerialization.data(withJSONObject: [[inner]]), encoding: .utf8)!), "in an array")
+		var deeplyNested: Any = inner
+		for _ in 0..<9 { deeplyNested = [deeplyNested] }
+		XCTAssertTrue(Guard.refusesChatText(String(data: try! JSONSerialization.data(withJSONObject: deeplyNested), encoding: .utf8)!))
 	}
 
 	// MARK: - the entries

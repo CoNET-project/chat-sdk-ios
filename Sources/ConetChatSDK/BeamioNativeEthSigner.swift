@@ -136,11 +136,9 @@ public enum BeamioNativeEthSigner {
 	private static func hex(_ b: [UInt8]) -> String { b.map { String(format: "%02x", $0) }.joined() }
 }
 
-#if BEAMIO_TEST_HOOKS
 extension BeamioNativeEthSigner {
-	/// Test hook only: the lowercase address that an EIP-191 signature (`0x` + r + s + v, v = 27 or 28) of `message` recovers to, or nil.
-	/// Used to check the W7 signature of `ephemeralSign` against its `temp`. Public material only.
-	static func recoverEip191AddressForTests(message: String, signature: String) -> String? {
+    /// Recover the signer of a public EIP-191 signature. Used for V4 authenticated call material.
+    public static func recoverEip191Address(message: String, signature: String) -> String? {
 		guard let ctx = context, signature.hasPrefix("0x"), signature.count == 132 else { return nil }
 		var bytes: [UInt8] = []
 		var index = signature.index(signature.startIndex, offsetBy: 2)
@@ -164,5 +162,9 @@ extension BeamioNativeEthSigner {
 		guard secp256k1_ec_pubkey_serialize(ctx, &out, &len, &pubkey, UInt32(2)) == 1, len == 65 else { return nil }
 		return "0x" + hex(Array(keccak256(Array(out[1...]))[12...]))
 	}
+    #if BEAMIO_TEST_HOOKS
+    static func recoverEip191AddressForTests(message: String, signature: String) -> String? {
+        recoverEip191Address(message: message, signature: signature)
+    }
+    #endif
 }
-#endif

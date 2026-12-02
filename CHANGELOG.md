@@ -1,5 +1,12 @@
 # Changelog
 
+## Voice V4 iOS SDK candidate (unreleased, 2026-12-02)
+
+- Added strict V4 offer, accept, pay and preconnection signal schemas; canonical EIP-191 signing and signer recovery; authenticated control replay checks; and decrypted CVC2 media sequence handling. The signed chat mailbox rejects V3, unknown voice names, media commands and oversized call signals. Production inbound voice is checked after outer envelope verification and before call handover or storage.
+- Reused the four `BeamioVoiceEphemeral` entries. `Prepare` keeps the original key on duplicate sid, has a 10-second deadline, and cancels its own generation after timeout or `Forget`; `Forget` is idempotent. `TempSig` limits UTF-8 input to 4096 bytes, and `DecryptInner` returns `unknown_sid` after a key is gone. Inner encryption requires the authenticated temporary OpenPGP fingerprint; recipient key ID selects exactly one local temporary key. No private key is returned through the bridge.
+- Added the frozen `voice-v4` vectors to the iOS test resources. The local hello conformance vector preserves all preexisting iOS capabilities in order and appends `voiceCallV4`; `hello` continues to read the running host app's installed version and build from `Bundle.main`.
+- `at` control freshness currently uses 30 seconds past and 5 seconds future in `BeamioVoiceV4`; the decrypted CVC2 sequence offset is byte 4 of the 24-byte header. Both values remain subject to the frozen contract's cross-package reconciliation before release. This candidate does not change a production service or ship a shell.
+
 ## 0.1.15 (planned tag `v0.1.15`)
 
 - First identity checks local legacy PGP keys by EOA. A K item or scoped legacy key for another account cannot block a new account. An unscoped pre-D5 item participates only when its `recipientEoa` names the current account; an item without a proven owner is retained and never imported for that account. Inbound decryption continues to select the active key by session EOA.

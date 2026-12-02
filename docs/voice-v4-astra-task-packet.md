@@ -1,0 +1,25 @@
+# Voice V4 cross-package Task Packet for Astra
+
+## Objective and evidence
+
+Package I is the iOS SDK in `chat-sdk-ios`, branch `feat/call-v4-ios-sdk`, based on `a42c915604c3d880b288fe09c1b9d6a6b65854bc`. The authority is `beamio-chat-sdk/spec/voice-v4/CONTRACT-V4.md` at `7ba4d8f8913a1b3962e7fa879a9af63888e735aa`; its `SHA256SUMS` file hashes to `a1d91ac34647cf9c8240858d316490e0b17f8a5417a0f7de934436607c1c1807`. The copied vectors in `Tests/ConetChatSDKTests/Resources/voice-v4/` verify 11/11. The owner's 2026-12-02 ruling supersedes older wording: an authenticated connected hangup ends the peer immediately; about 25 seconds of bidirectional link loss is only a fallback when control is lost.
+
+The implementation is in `BeamioVoiceV4.swift` (closed wire schemas, canonical bytes, EIP-191 recovery, pay and control verification, replay checks) and `BeamioVoiceEphemeral.swift` (temporary secrets and protected OpenPGP inner layer). `VoiceV4ContractTests.swift` executes frozen wire, crypto, PGP, CVC2 and hello vectors with concrete mutations. The SDK does not own the host's SSE relay transport, media pipeline, CallKit or the PWA's hangup intent.
+
+Inputs already checked locally: offer `proto:4`, exact field sets, independent lowercase 32-hex call/session/channel IDs, JSON-safe integer milliseconds, canonical base64 channel keys, OpenPGP v4 primary fingerprints, EIP-191 auth/offer/accept/pay signer recovery, matching recipients, a caller-provided retained offer for accept verification, and the four callee-signed pay records. The mailbox guard rejects `voice*` router commands, media controls, unknown call types, V3, oversized signals and excessive nesting. `voice_message_v1` remains a separate exact manifest. `Prepare` owns a unique generation so a timeout or `Forget` cancels only that generation; a late completion cannot replace a key or return a successful bridge answer. The installed host version still comes from `Bundle.main`, not from the SDK or PWA ZIP. These local checks do not establish that the iOS shell has called them in every path.
+
+## Open parameter 1: signed control `at` freshness
+
+Contract §8.1 requires freshness checks, but defers past and future tolerances until the five packages measure `T_sys` clock skew, lock-screen wake and SSE delay. Neither the 25-second link-loss fallback nor the 300-second offer future limit can substitute for this window. The iOS SDK provisionally uses `framePastToleranceMs = 30_000` and `frameFutureToleranceMs = 5_000`, both in one place in `BeamioVoiceV4.swift`. A frame outside that range is silently rejected without advancing accepted `seq`. Existing frozen vectors sign a frame at `now`; no frozen boundary vector exists. These numbers are local implementation choices, not an approved protocol value.
+
+Please derive separate past and future limits from same-build PWA, iOS shell and Android shell measurements. Specify the rejection behavior for old valid frames after reconnect. The interface owner should then update the authoritative contract, add boundary vectors, recompute the manifest hash, and distribute the same result to all five packages. Initial judgment: keep the two limits separate from link-loss timing; a stale valid signature must have no state effect.
+
+## Open parameter 2: CVC2 sequence byte offset
+
+Contract §3 and voice rule §2.3 place `seq u32 BE` at offsets 4–7 of the decrypted 24-byte `ver|kind|role|flags|seq|captureMs|...` header. Historical §126 also says the first four bytes of the encrypted blob contain a sequence. The current `vectors/lifecycle/cvc2-header.json` freezes only the 24-byte header behavior and explicitly does not assert a second field. The SDK's `cvc2SeqOffset = 4` reads the decrypted header; `MediaReplayWindow` accepts unseen out-of-order frames within a bounded window and rejects duplicates. No new sequence is exposed in the CVC2 outer chunk.
+
+Please inspect bytes from **one actual CVC2 build** in PWA and both shells. Locate `L`, HMAC16, AES nonce/ciphertext/tag, AAD and the decrypted header. If a second encrypted-blob prefix exists, specify its precise position, relationship to the header sequence, and HMAC/AAD coverage before the interface owner freezes a new binary vector. Initial judgment: retain the existing 24-byte header until this evidence is available; never expose sequence, identity or media metadata outside encryption.
+
+## Integration and acceptance boundary
+
+The iOS Simulator target compiled and linked X19, but this machine's Xcode Swift Package runner failed to load the `.xctest` bundle, so native X19 execution, real-device and cross-end calling are unverified. macOS `swift test` cannot link the iOS-only X19 artifact. Before shell acceptance, check the account EOA, exact temporary OpenPGP recipient key ID, four independent channel sid values, direction-specific hangup frames and per-channel sequences against the same build. Cross-end QA follows the official PWA release and read-back gate. This packet does not amend the authoritative contract or authorize release.

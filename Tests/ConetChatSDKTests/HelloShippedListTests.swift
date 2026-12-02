@@ -3,9 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// The shipped `hello` list of the iOS SDK (25.52Y.121 第 1 条): 19 names, the 14 implemented names, then `identity.kpresent.v1` and
-/// `identity.native-keys.v1`, `wallet.passcode.v1`, `receipt.delivery.v1` and (0.1.15) `identity.first.status.v1`, in that order. It is the same in a Release build (no BEAMIO_QA_BUILD); a QA build adds its own names after it.
-/// The shared vector file is `chat-daemon-vectors.v1.json`, sha256 13073ba4… (25.52Y.121 第 4 项).
+/// The shipped `hello` list preserves all 19 parent capabilities in order, then adds `voiceCallV4`.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -27,11 +25,12 @@ final class HelloShippedListTests: XCTestCase {
 		"wallet.passcode.v1",
 		"receipt.delivery.v1",
 		"identity.first.status.v1",
+		"voiceCallV4",
 	]
 
-	private static let registeredVectorSha = "ce5fad6366743c706d7213e83175e6b9fee9a2b1f327ddc177b9dc7797cee88f"
+	private static let registeredVectorSha = "6b025a2f74bff0bc35d7e468af607a0eab640684327542e8670cc23fa0dbcf91"
 
-	func testTheShippedIosListIsTheNineteenNamesInOrder() throws {
+	func testTheShippedIosListPreservesParentOrderAndAddsV4() throws {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
@@ -44,7 +43,7 @@ final class HelloShippedListTests: XCTestCase {
 		let url = try XCTUnwrap(Bundle.module.url(forResource: "chat-daemon-vectors.v1", withExtension: "json"))
 		let data = try Data(contentsOf: url)
 		let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-		XCTAssertEqual(digest, Self.registeredVectorSha, "the bundled chat-daemon vectors are the registered ce5fad63 file")
+		XCTAssertEqual(digest, Self.registeredVectorSha, "the bundled V4 iOS hello vector has the registered digest")
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])

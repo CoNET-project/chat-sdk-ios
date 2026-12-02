@@ -77,10 +77,8 @@ public enum BeamioPGPNative {
 		#endif
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: encrypts a plaintext to a public armor with the native layer, so the inbound listen tests can build real
-	/// OpenPGP messages from generated keys. Nothing here reaches production code.
-	static func encryptArmoredForTests(publicArmor: String, plaintext: Data) -> String? {
+	/// Encrypt a protected inner signal to the authenticated peer's temporary public key.
+	static func encryptArmored(publicArmor: String, plaintext: Data) -> String? {
 		#if canImport(X19)
 		var failure: NSError?
 		let armored = X19EncryptArmored(publicArmor, plaintext, &failure) as String
@@ -89,6 +87,10 @@ public enum BeamioPGPNative {
 		_ = (publicArmor, plaintext)
 		return nil
 		#endif
+	}
+	#if BEAMIO_TEST_HOOKS
+	static func encryptArmoredForTests(publicArmor: String, plaintext: Data) -> String? {
+		encryptArmored(publicArmor: publicArmor, plaintext: plaintext)
 	}
 	#endif
 }

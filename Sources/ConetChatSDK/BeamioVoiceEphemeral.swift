@@ -28,12 +28,16 @@ public enum BeamioVoiceEphemeral {
 	private struct Entry {
 		var key: Data
 		let expiresAt: Int64
+		var generation: UUID? = nil
 		/// The temporary PGP private key (armor, UTF-8 bytes) of a prepared channel with `needPgp`; nil otherwise. Memory only, wiped with the entry.
 		var pgpPrivate: Data? = nil
+		var pgpKeyID: String? = nil
 	}
 
 	/// The keys by `sid`. Memory only (X-15): a key lives until its channel ends, its expiry, or a clearing event.
 	private static var keys: [String: Entry] = [:]
+	private static var preparing: [String: UUID] = [:]
+	private static var cancelledPreparing: Set<UUID> = []
 	private static let lock = NSLock()
 
 	/// The longest life of a registration: expiresAt is at most now plus 24 hours.
@@ -45,6 +49,7 @@ public enum BeamioVoiceEphemeral {
 
 	/// Test hook only: the clock of the registration and of the expiry checks. nil reads the system clock.
 	static var testClock: Int64?
+	static var testBeforePrepareCommit: (() -> Void)?
 	#endif
 
 	/// Must run under `lock`: overwrites every secret of the entry with zeros and removes it.
@@ -145,6 +150,7 @@ public enum BeamioVoiceEphemeral {
 	/// restored afterwards.
 	public static func clear(sid: String) {
 		lock.lock()
+		if let generation = preparing[sid] { cancelledPreparing.insert(generation) }
 		dropLocked(sid)
 		lock.unlock()
 	}
@@ -158,6 +164,7 @@ public enum BeamioVoiceEphemeral {
 	/// Every registration is dropped: the session ended, the passcode locked, the wallet was cleared, or a new session started.
 	static func clearAll() {
 		lock.lock()
+		cancelledPreparing.formUnion(preparing.values)
 		for sid in Array(keys.keys) { dropLocked(sid) }
 		lock.unlock()
 	}
@@ -198,6 +205,7 @@ public enum BeamioVoiceEphemeral {
 		case badRequest = "bad_request"
 		case unknownSid = "unknown_sid"
 		case decryptFailed = "decrypt_failed"
+		case timeout = "timeout"
 	}
 
 	/// The public part of a prepared channel. `key` and `wk` are the 32-byte channel keys (canonical base64) that the call packs into its offer or accept;
@@ -210,24 +218,38 @@ public enum BeamioVoiceEphemeral {
 		public let temp: String
 		public let tempPgpFpr: String
 		public let tempPgpArmor: String?
+		let generation: UUID
 	}
 
 	/// `voiceEphemeralPrepare`: makes, in memory and from the system CSPRNG, the temporary wallet key and, with `needPgp`, a temporary OpenPGP key
 	/// (v4, curve25519, no passphrase, through X-19) for `sid`, and the two 32-byte channel keys. Nothing is derived from the mnemonic, the wallet, or the
 	/// long-term chat PGP. A `sid` that already holds a key is refused (`bad_request`): a key is never replaced silently. The private keys stay here.
 	public static func prepare(role: String, sid: String, needPgp: Bool) -> Result<Channel, EphemeralError> {
+		prepare(role: role, sid: sid, needPgp: needPgp, generation: UUID())
+	}
+
+	private static func prepare(role: String, sid: String, needPgp: Bool, generation: UUID) -> Result<Channel, EphemeralError> {
 		guard role == "caller" || role == "callee", isSid(sid) else { return .failure(.badRequest) }
 		lock.lock()
 		pruneExpiredLocked()
-		let taken = keys[sid] != nil
+		let taken = keys[sid] != nil || preparing[sid] != nil
+		if !taken { preparing[sid] = generation }
 		lock.unlock()
 		if taken { return .failure(.badRequest) }
+		defer {
+			lock.lock()
+			if preparing[sid] == generation { preparing[sid] = nil }
+			cancelledPreparing.remove(generation)
+			lock.unlock()
+		}
 		guard var wallet = newKey(), var aes = randomBytes(32), var wk = randomBytes(32) else { return .failure(.keygenFailed) }
 		defer { BeamioNativeEthSigner.wipe(&wallet); BeamioNativeEthSigner.wipe(&aes); BeamioNativeEthSigner.wipe(&wk) }
 		guard let temp = BeamioNativeEthSigner.address(privateKey: wallet)?.lowercased() else { return .failure(.keygenFailed) }
 		var pgpPrivate: Data?
+		defer { if pgpPrivate != nil { BeamioNativeWallet.wipe(&pgpPrivate!) } }
 		var fingerprint = ""
 		var publicArmor: String?
+		var pgpKeyID: String?
 		if needPgp {
 			#if BEAMIO_TEST_HOOKS
 			if testFailKeyGeneration { return .failure(.keygenFailed) }
@@ -240,22 +262,63 @@ public enum BeamioVoiceEphemeral {
 			guard let own = BeamioPGPFingerprint.fingerprint(armor: pair.publicArmor), own == identity.fingerprint.lowercased() else { return .failure(.keygenFailed) }
 			fingerprint = own
 			publicArmor = pair.publicArmor.trimmingCharacters(in: .whitespacesAndNewlines)
-			guard fingerprint.count == 40 else {
-				if pgpPrivate != nil { BeamioNativeWallet.wipe(&pgpPrivate!) }
-				return .failure(.keygenFailed)
-			}
+			pgpKeyID = identity.subkeyKeyID.uppercased()
+			guard fingerprint.count == 40 else { return .failure(.keygenFailed) }
 		}
 		let expires = now() + maxTTLSeconds
+		#if BEAMIO_TEST_HOOKS
+		testBeforePrepareCommit?()
+		#endif
 		lock.lock()
-		if keys[sid] != nil { // a concurrent prepare for the same sid won: this one gives up and wipes what it made
+		if keys[sid] != nil || cancelledPreparing.contains(generation) {
 			lock.unlock()
-			if pgpPrivate != nil { BeamioNativeWallet.wipe(&pgpPrivate!) }
 			return .failure(.badRequest)
 		}
-		keys[sid] = Entry(key: Data(wallet), expiresAt: expires, pgpPrivate: pgpPrivate)
+		keys[sid] = Entry(key: Data(wallet), expiresAt: expires, generation: generation, pgpPrivate: pgpPrivate, pgpKeyID: pgpKeyID)
 		lock.unlock()
 		return .success(Channel(sid: sid, key: Data(aes).base64EncodedString(), wk: Data(wk).base64EncodedString(), temp: temp,
-		                        tempPgpFpr: fingerprint, tempPgpArmor: publicArmor))
+		                        tempPgpFpr: fingerprint, tempPgpArmor: publicArmor, generation: generation))
+	}
+
+	/// Bounded bridge operation. A timeout cancels an in-flight sid and drops any key committed before the deadline.
+	/// Exactly one completion is emitted; a late worker can never report a channel after timeout.
+	public static func prepareAsync(role: String, sid: String, needPgp: Bool, timeout: TimeInterval = 10,
+	                                completion: @escaping (Result<Channel, EphemeralError>) -> Void) {
+		guard timeout > 0, timeout.isFinite else { completion(.failure(.badRequest)); return }
+		let generation = UUID()
+		let completionLock = NSLock()
+		var completed = false
+		DispatchQueue.global(qos: .userInitiated).async {
+			let result = prepare(role: role, sid: sid, needPgp: needPgp, generation: generation)
+			completionLock.lock()
+			let shouldComplete = !completed
+			if shouldComplete { completed = true }
+			completionLock.unlock()
+			if shouldComplete { completion(result) }
+		}
+		DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + timeout) {
+			completionLock.lock()
+			let timedOut = !completed
+			if timedOut { completed = true }
+			completionLock.unlock()
+			if timedOut {
+				cancelGeneration(sid: sid, generation: generation)
+				completion(.failure(.timeout))
+			}
+		}
+	}
+
+	private static func cancelGeneration(sid: String, generation: UUID) {
+		lock.lock()
+		if preparing[sid] == generation { cancelledPreparing.insert(generation) }
+		if keys[sid]?.generation == generation { dropLocked(sid) }
+		lock.unlock()
+	}
+
+	static func isCurrent(_ channel: Channel) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		pruneExpiredLocked()
+		return keys[channel.sid]?.generation == channel.generation
 	}
 
 	/// `voiceEphemeralForget`: overwrites and removes every private key held for `sid`. Idempotent: a `sid` that holds nothing, or a malformed one, is `ok`.
@@ -263,7 +326,7 @@ public enum BeamioVoiceEphemeral {
 
 	/// The EIP-191 signature of `text` by the temporary wallet key of `sid` (the voice_listen `tempSig`; the text is the shell's, the SDK does not read it).
 	public static func tempSig(sid: String, text: String) -> Result<String, EphemeralError> {
-		guard isSid(sid), !text.isEmpty else { return .failure(.badRequest) }
+		guard isSid(sid), !text.isEmpty, text.utf8.count <= 4096 else { return .failure(.badRequest) }
 		guard var key = liveKey(sid: sid) else { return .failure(.unknownSid) }
 		defer { BeamioNativeEthSigner.wipe(&key) }
 		guard let signature = BeamioNativeEthSigner.signEip191(privateKey: key, message: text) else { return .failure(.keygenFailed) }
@@ -273,19 +336,44 @@ public enum BeamioVoiceEphemeral {
 	/// The plaintext of an inner-layer message for the temporary OpenPGP key of `sid` (nothing is interpreted). `unknown_sid`: no key for `sid` (never
 	/// prepared with `needPgp`, forgotten, or expired); `decrypt_failed`: this message does not open with that key (the caller drops the packet and counts nothing).
 	public static func decryptInner(sid: String, armor: String) -> Result<String, EphemeralError> {
-		guard isSid(sid), armor.contains("BEGIN PGP MESSAGE") else { return .failure(.badRequest) }
+		guard isSid(sid) else { return .failure(.badRequest) }
 		lock.lock()
 		pruneExpiredLocked()
 		let held = keys[sid]?.pgpPrivate.map { [UInt8]($0) }
 		lock.unlock()
 		guard var bytes = held else { return .failure(.unknownSid) }
 		defer { BeamioNativeEthSigner.wipe(&bytes) }
+		guard armor.contains("BEGIN PGP MESSAGE") else { return .failure(.badRequest) }
 		guard BeamioPGPNative.available else { return .failure(.notReady) }
 		// the private armor reaches X-19 as a string for the length of the call; the string cannot be overwritten (residual, as for the long-term key)
 		switch BeamioPGPNative.decryptArmoredText(privateArmor: String(decoding: bytes, as: UTF8.self), armoredMessage: armor) {
 		case .plain(let data): return .success(String(decoding: data, as: UTF8.self))
 		case .notUTF8, .failed: return .failure(.decryptFailed)
 		}
+	}
+
+	/// Encrypts a callback/control inner layer only to a fingerprint-checked peer temporary key.
+	public static func encryptInner(plaintext: String, peerArmor: String, peerFingerprint: String) -> Result<String, EphemeralError> {
+		guard !plaintext.isEmpty, !peerArmor.isEmpty, BeamioPGPFingerprint.fingerprint(armor: peerArmor) == peerFingerprint,
+		      peerFingerprint.count == 40 else { return .failure(.badRequest) }
+		guard BeamioPGPNative.available else { return .failure(.notReady) }
+		guard let armor = BeamioPGPNative.encryptArmored(publicArmor: peerArmor, plaintext: Data(plaintext.utf8)) else { return .failure(.keygenFailed) }
+		return .success(armor)
+	}
+
+	/// After the long-term routing envelope is opened, select exactly one of this call's own temporary keys by recipient key ID.
+	/// A packet naming zero or multiple local keys is rejected without trying either private key.
+	public static func decryptInner(armor: String, localSids: [String]) -> Result<(sid: String, plaintext: String), EphemeralError> {
+		guard let scan = BeamioPGPInbound.scan(armor: armor), scan.recipientKeyIDs.count == 1 else { return .failure(.decryptFailed) }
+		lock.lock()
+		pruneExpiredLocked()
+		let matching = Set(localSids).filter { sid in
+			guard let id = keys[sid]?.pgpKeyID else { return false }
+			return id == scan.recipientKeyIDs[0]
+		}
+		lock.unlock()
+		guard matching.count == 1, let sid = matching.first else { return .failure(.unknownSid) }
+		return decryptInner(sid: sid, armor: armor).map { (sid, $0) }
 	}
 
 	/// The OpenPGP v4 fingerprint of an armored public key, 40 lower-case hex characters (RFC 4880 section 12.2: SHA-1 of `0x99 || 2-byte length || the

@@ -9,13 +9,8 @@ import Foundation
 ///    allowed control message carries a `payload` or a `sid` next to it.
 /// `mailboxCommand` and `ownMailboxCommand` have no allowed name: the pre-connection control messages are chat lines, not router commands.
 enum BeamioVoiceMailboxGuard {
-	/// The exact (case-sensitive) `type`s of the pre-connection control messages that a chat line may carry (v113 section 131.1, v118 section 137). The page
-	/// names the offer of both protocol lines `voice_call_offer_v1` and the accept of both `voice_call_accept_v1`; the line is told apart by `proto` (3 or 4),
-	/// not by the type, and both lines run side by side. Until the per-signal key schemas are registered the guard is this table, the voice prefix and the
-	/// media fields.
-	static let allowedChatTypes: Set<String> = [
-		"voice_call_offer_v1", "voice_call_accept_v1", "voice_call_ringing_v1", "voice_call_reject_v1", "voice_call_timeout_v1", "voice_end_v1",
-	]
+	/// V4 is a hard cutover: old proto, absent proto and unknown keys are refused before any mailbox send.
+	static let allowedChatTypes = BeamioVoiceV4.chatTypes
 
 	/// The chat voice message (v137 section 157.3): a reference to stored audio, not call media, so it is not under the call-media guard. A chat line may carry
 	/// it, checked against its manifest: exactly these keys, with these types. No router command may.
@@ -37,14 +32,16 @@ enum BeamioVoiceMailboxGuard {
 
 	/// A chat line of `send` or `sendGroup` (its payload or body text): voice names only from the table, and no media field.
 	static func refusesChatText(_ text: String) -> Bool {
-		refuses(value: text, allowChatTypes: true, depth: 0)
+		return refuses(value: text, allowChatTypes: true, depth: 0)
 	}
 
 	private static func refuses(value: Any, allowChatTypes: Bool, depth: Int) -> Bool {
-		guard depth < maxDepth else { return false }
+		guard depth < maxDepth else { return true }
 		if let text = value as? String {
 			let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
 			if let data = trimmed.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data) {
+				if let object = parsed as? [String: Any], let name = object["type"] as? String,
+				   isVoiceName(name), data.count > BeamioVoiceV4.maxChatBytes { return true }
 				return refuses(value: parsed, allowChatTypes: allowChatTypes, depth: depth + 1)
 			}
 			if let data = Data(base64Encoded: trimmed, options: [.ignoreUnknownCharacters]), !trimmed.isEmpty,
@@ -91,6 +88,7 @@ enum BeamioVoiceMailboxGuard {
 			}
 			voiceNamed = true
 			if !(allowChatTypes && allowedChatTypes.contains(name)) { return true }
+			if key == "type" && !BeamioVoiceV4.validChatShape(object) { return true }
 		}
 		// an allowed control message carries no media: nothing named payload or sid beside it
 		if voiceNamed, object["payload"] != nil || object["sid"] != nil { return true }

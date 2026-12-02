@@ -14,11 +14,13 @@ final class VoiceEphemeralPrepareTests: XCTestCase {
 		BeamioVoiceEphemeral.clearAll()
 		BeamioVoiceEphemeral.testClock = 1_000
 		BeamioVoiceEphemeral.testFailKeyGeneration = false
+		BeamioVoiceEphemeral.testBeforePrepareCommit = nil
 	}
 
 	override func tearDown() {
 		BeamioVoiceEphemeral.testClock = nil
 		BeamioVoiceEphemeral.testFailKeyGeneration = false
+		BeamioVoiceEphemeral.testBeforePrepareCommit = nil
 		BeamioVoiceEphemeral.clearAll()
 		_ = BeamioWipeProbe.stop()
 		super.tearDown()
@@ -26,6 +28,48 @@ final class VoiceEphemeralPrepareTests: XCTestCase {
 
 	private func channel(_ sid: String, role: String = "caller", needPgp: Bool = false) throws -> BeamioVoiceEphemeral.Channel {
 		try BeamioVoiceEphemeral.prepare(role: role, sid: sid, needPgp: needPgp).get()
+	}
+
+	func testForgetCancelsAnInFlightPrepareWithoutRevivingItsKey() {
+		let entered = DispatchSemaphore(value: 0)
+		let release = DispatchSemaphore(value: 0)
+		BeamioVoiceEphemeral.testBeforePrepareCommit = {
+			entered.signal()
+			_ = release.wait(timeout: .now() + 5)
+		}
+		let completed = expectation(description: "prepare completed")
+		let sid = sidA
+		var result: Result<BeamioVoiceEphemeral.Channel, BeamioVoiceEphemeral.EphemeralError>?
+		DispatchQueue.global().async {
+			result = BeamioVoiceEphemeral.prepare(role: "caller", sid: sid, needPgp: false)
+			completed.fulfill()
+		}
+		XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+		BeamioVoiceEphemeral.forget(sid: sidA)
+		release.signal()
+		wait(for: [completed], timeout: 5)
+		XCTAssertEqual(result, .failure(.badRequest))
+		XCTAssertEqual(BeamioVoiceEphemeral.heldCountForTests, 0)
+		XCTAssertEqual(BeamioVoiceEphemeral.tempSig(sid: sidA, text: "x"), .failure(.unknownSid))
+	}
+
+	func testPrepareTimeoutCancelsOnlyItsOwnGeneration() throws {
+		let entered = DispatchSemaphore(value: 0)
+		let release = DispatchSemaphore(value: 0)
+		BeamioVoiceEphemeral.testBeforePrepareCommit = {
+			entered.signal()
+			_ = release.wait(timeout: .now() + 5)
+		}
+		let timedOut = expectation(description: "bounded prepare")
+		let sid = sidA
+		BeamioVoiceEphemeral.prepareAsync(role: "caller", sid: sid, needPgp: false, timeout: 0.05) { result in
+			XCTAssertEqual(result, .failure(.timeout))
+			timedOut.fulfill()
+		}
+		XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+		wait(for: [timedOut], timeout: 5)
+		XCTAssertEqual(BeamioVoiceEphemeral.heldCountForTests, 0)
+		release.signal()
 	}
 
 	func testPrepareWithoutPgpReturnsPublicFieldsOnly() throws {
@@ -93,7 +137,7 @@ final class VoiceEphemeralPrepareTests: XCTestCase {
 		_ = try channel(sidA)
 		XCTAssertEqual(BeamioVoiceEphemeral.tempSig(sid: "short", text: "x"), .failure(.badRequest))
 		XCTAssertEqual(BeamioVoiceEphemeral.tempSig(sid: sidA, text: ""), .failure(.badRequest))
-		XCTAssertEqual(BeamioVoiceEphemeral.decryptInner(sid: sidA, armor: "not armor"), .failure(.badRequest))
+		XCTAssertEqual(BeamioVoiceEphemeral.decryptInner(sid: sidA, armor: "not armor"), .failure(.unknownSid))
 		// a channel made without a temporary PGP holds no PGP key
 		XCTAssertEqual(BeamioVoiceEphemeral.decryptInner(sid: sidA, armor: "-----BEGIN PGP MESSAGE-----\nx\n-----END PGP MESSAGE-----"), .failure(.unknownSid))
 	}

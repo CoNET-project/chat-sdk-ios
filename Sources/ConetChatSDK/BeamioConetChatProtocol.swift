@@ -51,6 +51,8 @@ public enum BeamioConetChatProtocol {
 		BeamioConetChatProtocol.deliveryReceiptCapability,
 		// 0.1.15: the first-identity status events are on in every build (the project's approval, 2026-12-02), so the name is declared in every build.
 		"identity.first.status.v1",
+		// V4 wire validation, EIP-191 signing/recovery, temporary inner PGP, and the four ephemeral entries are implemented and tested.
+		"voiceCallV4",
 	] + qaCapabilities
 
 	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.

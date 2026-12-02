@@ -2864,13 +2864,21 @@ public enum BeamioConetChatModule {
 			ephemeralAnswer(reqId: echo, result: nil, error: "bad_request")
 			return
 		}
-		switch BeamioVoiceEphemeral.prepare(role: role, sid: sid, needPgp: needPgp.boolValue) {
-		case .success(let channel):
-			var out: [String: Any] = ["sid": channel.sid, "key": channel.key, "wk": channel.wk, "temp": channel.temp, "tempPgpFpr": channel.tempPgpFpr]
-			if let armor = channel.tempPgpArmor { out["tempPgpArmor"] = armor }
-			ephemeralAnswer(reqId: echo, result: ["channel": out], error: nil)
-		case .failure(let code):
-			ephemeralAnswer(reqId: echo, result: nil, error: code.rawValue)
+		BeamioVoiceEphemeral.prepareAsync(role: role, sid: sid, needPgp: needPgp.boolValue) { outcome in
+			DispatchQueue.main.async {
+				switch outcome {
+				case .success(let channel):
+					guard BeamioVoiceEphemeral.isCurrent(channel) else {
+						ephemeralAnswer(reqId: echo, result: nil, error: "unknown_sid")
+						return
+					}
+					var out: [String: Any] = ["sid": channel.sid, "key": channel.key, "wk": channel.wk, "temp": channel.temp, "tempPgpFpr": channel.tempPgpFpr]
+					if let armor = channel.tempPgpArmor { out["tempPgpArmor"] = armor }
+					ephemeralAnswer(reqId: echo, result: ["channel": out], error: nil)
+				case .failure(let code):
+					ephemeralAnswer(reqId: echo, result: nil, error: code.rawValue)
+				}
+			}
 		}
 	}
 
@@ -4955,6 +4963,7 @@ public enum BeamioConetChatModule {
 		verifyEnvelope(plaintext: plaintext, host: BeamioOpenPgpHost.shared) { from in
 			// F2: a verification that completes after a clear is discarded before anything is written, delivered, acked or re-signed.
 			guard gen == BeamioInboxIO.generation else { return }
+			guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
 			// Not verified: nothing is shown, written, acked or handed over. The frame stays on the server.
 			guard let from, !from.isEmpty else {
 				emitEvent(["type": "event:log", "level": "warn", "message": "inbound verify failed — drop"])
@@ -5051,6 +5060,7 @@ public enum BeamioConetChatModule {
 	/// is acked. Its call-control signal is handed over if its key was not. Nothing of an earlier generation is handed over.
 	private static func handOverStored(plaintext: String, armorHash: String, viaDomain: String) {
 		guard let s = currentSession() else { return }
+		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
 		let gen = BeamioInboxIO.generation
 		verifyEnvelope(plaintext: plaintext, host: BeamioOpenPgpHost.shared) { from in
 			guard gen == BeamioInboxIO.generation else { return }
