@@ -73,6 +73,16 @@ final class PGPDecryptX19VerifyTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPInbound.code(for: .rejected("no_pgp_key")), "pgp_source_unavailable")
 	}
 
+	func testInboundUsesBActiveKeyWhileAHasAnOldKey() throws {
+		let a = try makeKey("x19-account-a")
+		let b = try makeKey("x19-account-b")
+		store(a.priv, pub: a.pub, eoa: account)
+		store(b.priv, pub: b.pub, eoa: other)
+		let message = try encrypt("for B", to: b.pub)
+		XCTAssertEqual(BeamioNativeWallet.pgpDecrypt(eoa: other, message: message), .success(Data("for B".utf8)))
+		XCTAssertEqual(BeamioNativeWallet.pgpDecrypt(eoa: account, message: message), .failure(.rejected("decrypt_failed")))
+	}
+
 	func testALockedAccountStillOpensAnIncomingOfferButNotTheWalletKey() throws {
 		let k = try makeKey("x19-locked")
 		store(k.priv, pub: k.pub, eoa: account)

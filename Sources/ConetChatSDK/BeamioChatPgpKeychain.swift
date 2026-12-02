@@ -757,6 +757,19 @@ public enum BeamioChatPgpKeychain {
 		return privateArmor.contains("BEGIN PGP PRIVATE KEY") ? .present : .unreadable
 	}
 
+	/// The unscoped, pre-D5 item is relevant only when its stored owner names this EOA. An absent or unreadable owner
+	/// cannot assign its private key to any account; leave that item in place and do not read its private material here.
+	static func plainLegacyRecordState(eoa rawEoa: String) -> RecordState {
+		let eoa = normalized(rawEoa)
+		guard !eoa.isEmpty,
+		      case .success(let owner) = readExact(account: fieldEoa),
+		      owner.map(normalized) == eoa else { return .absent }
+		guard itemReadable(field: fieldPrivate, account: fieldPrivate),
+		      case .success(let privateArmor) = readExact(account: fieldPrivate) else { return .unreadable }
+		guard let privateArmor else { return .absent }
+		return privateArmor.contains("BEGIN PGP PRIVATE KEY") ? .present : .unreadable
+	}
+
 	/// Whether this device holds any PGP private-key item, of any account or the legacy one. Presence only: it is never
 	/// a positive answer, and it reads no key. An item that cannot be enumerated counts as present (fail closed, like `unreadable`).
 	public static func deviceHasPrivateRecord() -> Bool {

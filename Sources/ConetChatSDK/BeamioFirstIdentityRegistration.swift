@@ -219,7 +219,7 @@ public enum BeamioFirstIdentityCoordinator {
 		case active
 		/// The identity is registered now: a new one (nil), a recovered one (nil), or a rotated one (`rotated`).
 		case activated(String?)
-		/// The device holds an old chat key or something that cannot be assigned to this account: not a first identity.
+		/// This account holds an old chat key or an account-scoped record cannot be read: not a first identity.
 		case notFirst
 		/// The server refused the request (4xx but 409): not sent again at once.
 		case refused(Int)

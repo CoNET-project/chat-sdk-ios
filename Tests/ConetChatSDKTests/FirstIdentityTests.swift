@@ -145,7 +145,7 @@ final class FirstIdentityTests: XCTestCase {
 			var legacy: BeamioFirstIdentity.Legacy?
 			switch input["legacy"] as? String {
 			case "PRESENT": store(account); legacy = BeamioFirstIdentity.legacy(eoa: account)
-			case "UNREADABLE": BeamioChatPgpKeychain.testUnreadableFields = ["userPgpPrivateArmor"]; store("0x4444444444444444444444444444444444444444"); legacy = BeamioFirstIdentity.legacy(eoa: account)
+			case "UNREADABLE": BeamioChatPgpKeychain.testUnreadableFields = ["userPgpPrivateArmor"]; store(account); legacy = BeamioFirstIdentity.legacy(eoa: account)
 			case "ABSENT": legacy = BeamioFirstIdentity.legacy(eoa: account)
 			default: legacy = nil // a missing field is unknown for the page; the SDK always sends one
 			}
@@ -164,17 +164,37 @@ final class FirstIdentityTests: XCTestCase {
 		                                                 pgpKeyId: "", routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: eoa)))
 	}
 
-	func testLegacyIsAbsentOnlyWhenEverySourceSaysSo() {
+	func testLegacyUsesOnlyTheCurrentAccountAndKeepsUnknownPlainRecord() {
 		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .absent)
 		store(account)
 		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .present)
 		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
-		BeamioChatPgpKeychain.testUnreadableFields = ["userPgpPrivateArmor"]
-		store("0x4444444444444444444444444444444444444444")
-		// another account's key is on the device and cannot be assigned to this one: not "none"
-		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .unreadable)
-		BeamioChatPgpKeychain.testUnreadableFields = []
-		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .unreadable, "a PGP item that is not this account's still blocks")
+		let other = "0x4444444444444444444444444444444444444444"
+		store(other)
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .absent, "another account's scoped K item cannot block this account")
+		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.kAccount(eoa: other)] = "corrupt"
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .absent, "another account's unreadable K item is still outside this scope")
+		let memory = BeamioChatPgpKeychain.memory!
+		memory.values["userPgpPrivateArmor"] = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nunknown\n-----END PGP PRIVATE KEY BLOCK-----"
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .absent, "the plain item has no proven owner and must remain untouched")
+		XCTAssertNotNil(memory.values["userPgpPrivateArmor"])
+		memory.values["recipientEoa"] = other
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .absent)
+		memory.values["recipientEoa"] = account
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .present, "the plain item with this EOA follows the original-key path")
+		memory.values["userPgpPrivateArmor"] = "corrupt"
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .unreadable, "a current-account legacy item that cannot open fails closed")
+	}
+
+	func testOwnedPlainLegacyKeyFollowsOriginalKeyImport() {
+		let memory = BeamioChatPgpKeychain.memory!
+		let oldArmor = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nold\n-----END PGP PRIVATE KEY BLOCK-----"
+		memory.values["recipientEoa"] = account.uppercased().replacingOccurrences(of: "0X", with: "0x")
+		memory.values["userPgpPrivateArmor"] = oldArmor
+		memory.values["userPgpPublicArmor"] = "old-public"
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: account), .present)
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: account)?.privateKeyArmor, oldArmor)
+		XCTAssertEqual(memory.values["userPgpPrivateArmor"], oldArmor, "the original item remains after its scoped copy")
 	}
 
 	func testAPendingIdentityWithAKeyIsPresentButAPreparedOneIsNot() {

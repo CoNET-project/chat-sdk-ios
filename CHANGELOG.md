@@ -2,6 +2,8 @@
 
 ## 0.1.15 (planned tag `v0.1.15`)
 
+- First identity checks local legacy PGP keys by EOA. A K item or scoped legacy key for another account cannot block a new account. An unscoped pre-D5 item participates only when its `recipientEoa` names the current account; an item without a proven owner is retained and never imported for that account. Inbound decryption continues to select the active key by session EOA.
+
 First identity in every build, aligned with the Android SDK 0.2.34 (project approval, 2026-12-02). A host only has to update the SDK version: the
 host's single RPC endpoint keeps working, and the SDK uses its own default node when the host gives none.
 

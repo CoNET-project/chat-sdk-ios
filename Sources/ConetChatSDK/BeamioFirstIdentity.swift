@@ -4,7 +4,7 @@ import Foundation
 /// device (`legacy` ABSENT) and the chain has no registration (`chain` unregistered). Both are judged here, natively; the page's own signals do not
 /// count. Nothing is read from the page, nothing is written, and the answer is not kept: it is judged again at every use.
 ///
-/// Any source that cannot be read gives UNREADABLE / unknown, never ABSENT / unregistered.
+/// A source proven to belong to this account that cannot be read gives UNREADABLE; an unowned pre-D5 item is retained outside this judgement.
 public enum BeamioFirstIdentity {
 	public enum Legacy: String, Equatable {
 		case absent = "ABSENT"
@@ -16,8 +16,8 @@ public enum BeamioFirstIdentity {
 	static var chainProbe: (String) -> AddressPGPChain.ChainStatus = { AddressPGPChain.chainStatus(eoa: $0) }
 
 	/// Whether this device holds an old chat private key of `eoa`, or something that stops a new one.
-	/// PRESENT: any source confirms it. UNREADABLE: none confirms it, but one cannot be read, or the device holds PGP items that cannot be assigned to
-	/// this account. ABSENT: every source confirms that there is none.
+	/// PRESENT: a source owned by this account confirms it. UNREADABLE: a source in this account's scope cannot be read.
+	/// An unscoped item without a proven owner is retained but cannot count for this account.
 	public static func legacy(eoa rawEoa: String) -> Legacy {
 		let eoa = rawEoa.lowercased()
 		var unreadable = false
@@ -26,20 +26,25 @@ public enum BeamioFirstIdentity {
 		case .unreadable: unreadable = true
 		case .absent: break
 		}
-		// the plain legacy layout whose account is this one
-		if let old = BeamioChatPgpKeychain.readOnlyRecord(eoa: eoa), old.hasUserPrivate { return .present }
+		// Other workspaces have account-scoped K names too; an item of another EOA is irrelevant.
+		switch BeamioChatPgpKeychain.otherWorkspaceState(eoa: eoa) {
+		case .present: return .present
+		case .unreadable: unreadable = true
+		case .absent: break
+		}
+		// The plain pre-D5 item participates only if its stored recipientEoa confirms this account.
+		switch BeamioChatPgpKeychain.plainLegacyRecordState(eoa: eoa) {
+		case .present: return .present
+		case .unreadable: unreadable = true
+		case .absent: break
+		}
 		// the migration copy, marker or a run that failed
 		if BeamioPgpMigrationImport.state(eoa: eoa) != .none { return .present }
 		// a new identity in progress, or a restore that did not finish
 		// (a prepared identity that holds no key yet is this very flow's own mark, not an old key)
 		if let pending = BeamioChatPgpKeychain.loadPending(eoa: eoa), !pending.privateArmor.isEmpty { return .present }
 		if BeamioChatPgpKeychain.restoreIncomplete(eoa: eoa) { return .present }
-		if unreadable { return .unreadable }
-		// items on the device that cannot be told apart from this account's: not "none"
-		switch BeamioChatPgpKeychain.devicePresenceState() {
-		case false?: return .absent
-		case true?, nil: return .unreadable
-		}
+		return unreadable ? .unreadable : .absent
 	}
 
 	public static func chain(eoa: String) -> AddressPGPChain.ChainStatus { chainProbe(eoa.lowercased()) }

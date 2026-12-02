@@ -36,6 +36,21 @@ final class FirstIdentitySafetyTests: XCTestCase {
 		XCTAssertEqual(world.posts.count, 0)
 	}
 
+	func testSwitchFromAWithAnOldKeyLetsUnregisteredBRegister() {
+		let accountA = "0x00000000000000000000000000000000000000a2"
+		XCTAssertTrue(BeamioChatPgpKeychain.save(.init(privateKeyArmor: FirstIdentityWorld.privateA,
+			publicKeyArmor: FirstIdentityWorld.publicA, pgpKeyId: "", routePublicKeyArmor: FirstIdentityWorld.routeArmor,
+			entryDomains: [], siNodes: [], mailboxIp: "", eoa: accountA)))
+		BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
+		world.nextKey = (FirstIdentityWorld.privateB, FirstIdentityWorld.publicB)
+		XCTAssertEqual(BeamioFirstIdentity.legacy(eoa: FirstIdentityWorld.eoa), .absent)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .activated(nil))
+		XCTAssertEqual(world.generated, 1)
+		XCTAssertEqual(world.posts.count, 1)
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: FirstIdentityWorld.eoa)?.privateKeyArmor, FirstIdentityWorld.privateB)
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: accountA)?.privateKeyArmor, FirstIdentityWorld.privateA)
+	}
+
 	func testActivationWriteFailureRestoresCompleteOldRecord() {
 		world.seedRecord(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA)
 		let old = world.record
