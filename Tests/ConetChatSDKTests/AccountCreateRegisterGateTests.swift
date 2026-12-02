@@ -26,9 +26,9 @@ final class AccountCreateRegisterGateTests: XCTestCase {
 
 	func testTheProductionGateIsOpenOnlyForTheCommand() throws {
 		let payload = try source("BeamioAccountRegisterPayload.swift")
-		// Release (no QA, no test hooks): the command's gate is true, the first-identity gate is false.
+		// Release (no QA, no test hooks): the command's gate and the first-identity gate are both true (0.1.15).
 		XCTAssertTrue(payload.contains("static var registerEnabled: Bool {\n\t\t#if BEAMIO_TEST_HOOKS\n\t\treturn enabledForTests\n\t\t#else\n\t\treturn true\n\t\t#endif"))
-		XCTAssertTrue(payload.contains("static var enabled: Bool {\n\t\t#if BEAMIO_QA_BUILD\n\t\treturn true\n\t\t#elseif BEAMIO_TEST_HOOKS\n\t\treturn enabledForTests\n\t\t#else\n\t\treturn false\n\t\t#endif"))
+		XCTAssertTrue(payload.contains("static var enabled: Bool {\n\t\t#if BEAMIO_TEST_HOOKS\n\t\treturn enabledForTests\n\t\t#else\n\t\treturn true\n\t\t#endif"))
 	}
 
 	func testATestBuildStillRefusesWhenTheGateIsClosed() {

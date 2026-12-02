@@ -80,6 +80,9 @@ final class AddressPGPChainTests: XCTestCase {
 		calls.append(object)
 		if !mock.readable { return .failure(AddressPGPChain.ReadError.transport("timeout")) }
 		switch method {
+		// 0.1.15: the read first asks the node for its chain id (224422 = 0x36ca6); any other id is an error
+		case "eth_chainId":
+			return rpcResult(object["id"], "0x36ca6")
 		case "eth_blockNumber":
 			return rpcResult(object["id"], "0x1f4")
 		case "eth_call":
@@ -107,12 +110,14 @@ final class AddressPGPChainTests: XCTestCase {
 		guard case .success(let snapshot) = AddressPGPChain.read(eoa: account) else { return XCTFail("read failed") }
 		XCTAssertEqual(snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic\n-----END PGP PUBLIC KEY BLOCK-----", backupBase64: "QUJD"))
 		let methods = calls.map { $0["method"] as? String ?? "" }
-		XCTAssertEqual(methods, ["eth_blockNumber", "eth_call", "eth_call"])
-		let keysCall = (calls[1]["params"] as? [Any])?.first as? [String: Any]
-		let backupCall = (calls[2]["params"] as? [Any])?.first as? [String: Any]
+		XCTAssertEqual(methods, ["eth_chainId", "eth_blockNumber", "eth_call", "eth_call"])
+		// the two view calls are the eth_call entries (by method, not by position)
+		let viewCalls = calls.filter { ($0["method"] as? String) == "eth_call" }
+		let keysCall = (viewCalls[0]["params"] as? [Any])?.first as? [String: Any]
+		let backupCall = (viewCalls[1]["params"] as? [Any])?.first as? [String: Any]
 		XCTAssertNil(keysCall?["from"], "_pgpKeys needs no sender")
 		XCTAssertEqual(backupCall?["from"] as? String, account, "getEncryptedPrivateKey reads msg.sender: from is the account")
-		let blockCalls = calls.dropFirst().map { ($0["params"] as? [Any])?.last as? String }
+		let blockCalls = viewCalls.map { ($0["params"] as? [Any])?.last as? String }
 		XCTAssertEqual(blockCalls, ["0x1f4", "0x1f4"], "both calls at the same block")
 	}
 

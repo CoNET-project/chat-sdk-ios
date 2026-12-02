@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// The shipped `hello` list of the iOS SDK (25.52Y.121 第 1 条): 18 names, the 14 implemented names and then `identity.kpresent.v1` and
-/// `identity.native-keys.v1` in that order. It is the same in a Release build (no BEAMIO_QA_BUILD); a QA build adds its own names after it.
+/// The shipped `hello` list of the iOS SDK (25.52Y.121 第 1 条): 19 names, the 14 implemented names, then `identity.kpresent.v1` and
+/// `identity.native-keys.v1`, `wallet.passcode.v1`, `receipt.delivery.v1` and (0.1.15) `identity.first.status.v1`, in that order. It is the same in a Release build (no BEAMIO_QA_BUILD); a QA build adds its own names after it.
 /// The shared vector file is `chat-daemon-vectors.v1.json`, sha256 13073ba4… (25.52Y.121 第 4 项).
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
@@ -26,11 +26,12 @@ final class HelloShippedListTests: XCTestCase {
 		"identity.native-keys.v1",
 		"wallet.passcode.v1",
 		"receipt.delivery.v1",
+		"identity.first.status.v1",
 	]
 
 	private static let registeredVectorSha = "ce5fad6366743c706d7213e83175e6b9fee9a2b1f327ddc177b9dc7797cee88f"
 
-	func testTheShippedIosListIsTheSeventeenNamesInOrder() throws {
+	func testTheShippedIosListIsTheNineteenNamesInOrder() throws {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)

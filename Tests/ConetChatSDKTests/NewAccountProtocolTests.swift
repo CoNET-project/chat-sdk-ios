@@ -212,9 +212,9 @@ final class NewAccountProtocolTests: XCTestCase {
 		XCTAssertEqual(send(request(["extra": 1]))["error"] as? String, "not_available", "judged before the request is read")
 	}
 
-	/// The Release hello list names neither the first-identity status nor the route registration (QA only until the acceptance).
+	/// The Release hello list names the first-identity status (0.1.15, shipped) and not the route registration (QA only).
 	func testTheShippedHelloListHasNoQANames() {
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("identity.first.status.v1"))
+		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("identity.first.status.v1"), "declared in every build since 0.1.15")
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("identity.route-register.native.v1"))
 	}
 
@@ -222,7 +222,10 @@ final class NewAccountProtocolTests: XCTestCase {
 
 	private let allowedKeys: Set<String> = ["type", "state", "reason", "attempt", "retryAfterMs"]
 	private let allowedStates: Set<String> = ["registering", "registered", "retry_later", "identity_pending", "failed"]
-	private let allowedReasons: Set<String> = ["no_record_confirmed", "read_unavailable", "submit_5xx", "submit_4xx", "conflict_other_key", "readback_timeout"]
+	private let allowedReasons: Set<String> = [
+		"no_record_confirmed", "read_unavailable", "submit_5xx", "submit_4xx", "conflict_other_key", "readback_timeout",
+		"local_key_missing", "local_key_unreadable", "recovery_required", "awaiting_unlock", "rotated",
+	]
 
 	private let publicA = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-a\n-----END PGP PUBLIC KEY BLOCK-----"
 	private let privateA = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsynthetic-a\n-----END PGP PRIVATE KEY BLOCK-----"
@@ -239,13 +242,15 @@ final class NewAccountProtocolTests: XCTestCase {
 	private func runSchedule(delays: [TimeInterval] = [0, 0, 0]) {
 		let savedConfiguration = AddressPGPChain.configuration, savedSecond = AddressPGPChain.shellEndpointSecond, savedApi = BeamioPGPRegistrar.apiBase
 		let savedGenerate = BeamioPGPIdentityCreate.generateKeyPair
+		// each run is a new account in this test: an earlier `registered` or `failed` of the same account does not silence it
+		BeamioFirstIdentityScheduler.forgetAccountsForTests()
 		AddressPGPChain.configuration = AddressPGPChain.Configuration(contract: "0x" + String(repeating: "1", count: 40), chainId: 224422, rpcURL: URL(string: "https://rpc1.test.invalid")!)
 		AddressPGPChain.shellEndpointSecond = URL(string: "https://rpc2.test.invalid")
 		BeamioPGPRegistrar.apiBase = URL(string: "https://api.test.invalid")
 		BeamioPGPRegistrar.pollDelays = [0, 0]
 		BeamioPGPRegistrar.sleep = { _ in }
-		BeamioPGPRegistrar.readAgreed = { [unowned self] _ in self.nextRead() }
-		BeamioFirstIdentityCoordinator.readAgreed = { [unowned self] _ in self.nextRead() }
+		BeamioPGPRegistrar.readChain = { [unowned self] _ in self.nextRead() }
+		BeamioFirstIdentityCoordinator.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
 		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
@@ -256,23 +261,25 @@ final class NewAccountProtocolTests: XCTestCase {
 		BeamioPGPIdentityCreate.generateKeyPair = { [unowned self] _ in self.generated += 1; return .success((self.privateA, self.publicA)) }
 		BeamioFirstIdentityScheduler.delays = delays
 		BeamioFirstIdentityScheduler.sleep = { _ in }
+		BeamioFirstIdentityScheduler.gate = { _ in true }
 		BeamioFirstIdentityScheduler.synchronous = true
 		BeamioPGPIdentityCreate.resetInFlightIdentities(); BeamioPGPIdentityCreate.resetCompletedIdentities()
 		defer {
 			BeamioFirstIdentityScheduler.synchronous = false
 			BeamioFirstIdentityScheduler.delays = [0, 30, 60, 120, 300]
 			BeamioFirstIdentityScheduler.sleep = { Thread.sleep(forTimeInterval: $0) }
+			BeamioFirstIdentityScheduler.gate = { _ in BeamioConetChatModule.nativeGate() == .g2 }
 			AddressPGPChain.configuration = savedConfiguration
 			AddressPGPChain.shellEndpointSecond = savedSecond
 			BeamioPGPRegistrar.apiBase = savedApi
 			BeamioPGPRegistrar.post = BeamioPGPRegistrar.defaultPost
 			BeamioPGPRegistrar.pollDelays = [2, 4, 8, 16, 32]
 			BeamioPGPRegistrar.sleep = { Thread.sleep(forTimeInterval: $0) }
-			BeamioPGPRegistrar.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
+			BeamioPGPRegistrar.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 			BeamioPGPRegistrar.identityOf = { BeamioPGPBackup.keyIdentity(armor: $0) }
 			BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
 			BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
-			BeamioFirstIdentityCoordinator.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
+			BeamioFirstIdentityCoordinator.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 			BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 			BeamioPGPIdentityCreate.generateKeyPair = savedGenerate
 			BeamioPGPIdentityCreate.resetInFlightIdentities(); BeamioPGPIdentityCreate.resetCompletedIdentities()
@@ -280,10 +287,10 @@ final class NewAccountProtocolTests: XCTestCase {
 		BeamioFirstIdentityScheduler.kick(eoa: eoa)
 	}
 
-	private func nextRead() -> Result<AddressPGPChain.Agreed, Error> {
+	private func nextRead() -> Result<AddressPGPChain.Single, Error> {
 		defer { reads += 1 }
 		if chainFails { return .failure(AddressPGPChain.ReadError.transport("down")) }
-		return .success(AddressPGPChain.Agreed(snapshot: chain[min(reads, chain.count - 1)], block: "0x10", blockHash: "0x" + String(repeating: "a", count: 64)))
+		return .success(AddressPGPChain.Single(snapshot: chain[min(reads, chain.count - 1)], block: "0x10"))
 	}
 
 	private var empty: AddressPGPChain.Snapshot { AddressPGPChain.Snapshot(exists: false, publicArmor: "", backupBase64: "") }
@@ -316,8 +323,10 @@ final class NewAccountProtocolTests: XCTestCase {
 		runSchedule()
 		XCTAssertEqual(generated, 0)
 		XCTAssertEqual(posts, 0)
-		XCTAssertEqual(states, ["registering", "retry_later", "registering", "retry_later", "registering", "retry_later"])
-		XCTAssertTrue(events.filter { $0["state"] as? String == "retry_later" }.allSatisfy { $0["reason"] as? String == "read_unavailable" })
+		// 0.1.15: nothing is made or sent before the chain is read, so no `registering`; the plan used up is identity_pending (read_unavailable)
+		XCTAssertEqual(states, ["retry_later", "retry_later", "retry_later", "identity_pending"])
+		XCTAssertTrue(events.dropLast().allSatisfy { $0["reason"] as? String == "read_unavailable" })
+		XCTAssertEqual(events.last?["reason"] as? String, "read_unavailable")
 		XCTAssertNotNil(events.first { $0["state"] as? String == "retry_later" }?["retryAfterMs"], "the wait of the next attempt")
 		assertEventsAreWhitelisted()
 	}
@@ -332,12 +341,16 @@ final class NewAccountProtocolTests: XCTestCase {
 		assertEventsAreWhitelisted()
 	}
 
-	func testAnotherKeyOnTheChainIsFailedWithConflictOtherKey() {
+	/// 0.1.15: another key on the chain after the submission is a recovery, not a failure. The account key is not held in this harness, so the recovery
+	/// cannot be decided: nothing is rotated, nothing is posted again, and the page is told `recovery_required`.
+	func testAnotherKeyOnTheChainIsRecoveredNotFailed() {
 		let other = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-other\n-----END PGP PUBLIC KEY BLOCK-----"
 		chain = [empty, empty, registered(other)]; reads = 0; posts = 0; generated = 0; postStatus = 200; chainFails = false
 		runSchedule()
-		XCTAssertEqual(states, ["registering", "failed"])
-		XCTAssertEqual(events.last?["reason"] as? String, "conflict_other_key")
+		XCTAssertFalse(states.contains("failed"), "a conflict is not a failed state any more")
+		let reasons = events.compactMap { $0["reason"] as? String }
+		XCTAssertTrue(reasons.contains("recovery_required"), "states \(states), reasons \(reasons)")
+		XCTAssertEqual(posts, 1, "submitted once; no rotation without a decision on the backup")
 		assertEventsAreWhitelisted()
 	}
 
@@ -352,12 +365,14 @@ final class NewAccountProtocolTests: XCTestCase {
 		assertEventsAreWhitelisted()
 	}
 
-	/// An account that is not in the first-identity flow (the chain holds a registration) gets no event.
-	func testARegistrationThatIsThereIsLeftToTheRestoreFlowWithoutAnEvent() {
+	/// 0.1.15: a registration on the chain with no local key waits for its recovery (the backup cannot be opened here): never registered, never failed.
+	func testARegistrationWithoutALocalKeyWaitsAndIsNeverFailed() {
 		chain = [registered("-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-other\n-----END PGP PUBLIC KEY BLOCK-----")]; reads = 0; posts = 0; generated = 0; chainFails = false
 		runSchedule()
-		XCTAssertEqual(states, ["registering"], "no registered, no failed: the restore flow owns it")
+		XCTAssertEqual(states, ["retry_later", "retry_later", "retry_later", "identity_pending"])
+		XCTAssertTrue(events.dropLast().allSatisfy { $0["reason"] as? String == "local_key_missing" })
 		XCTAssertEqual(generated, 0)
+		XCTAssertEqual(posts, 0)
 	}
 
 	/// The schedule does not start in a build that does not enable it.

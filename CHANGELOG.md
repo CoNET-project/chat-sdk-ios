@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.1.15 (planned tag `v0.1.15`)
+
+First identity in every build, aligned with the Android SDK 0.2.34 (project approval, 2026-12-02). A host only has to update the SDK version: the
+host's single RPC endpoint keeps working, and the SDK uses its own default node when the host gives none.
+
+### Version numbers
+
+- The Swift package is released by tag (`v0.1.x`). The protocol constant `BeamioConetChatProtocol.formalVersion` is a separate number: it stays `0.2.3`
+  and is reported as `sdkVersion` in `hello`. The tag series and that constant are not aligned yet. This release does not change the constant
+  (`HelloShippedListTests` and the hello vector depend on it); aligning them is a protocol decision for the project owner.
+
+### First identity (on in Release)
+
+- Enabled in every build. There is no emergency switch and no quiet period.
+- One CoNET public RPC node for the read: `https://rpc1.conet.network` (the node the Android SDK uses by default), unless the shell gives another.
+  The node must answer with chain id 224422. An RPC error, a timeout, an empty or malformed answer, or another chain id is unknown and the run retries;
+  it is never read as "not registered". The two-endpoint agreed read is not used by the first identity.
+- The Beamio API origin defaults to `https://beamio.ca`.
+- The chain already holds a registration for the account and the device does not hold that key: the backup is opened with the account key and checked
+  against the chain key, and the key is recovered (activated, no event). When that is not possible (the backup is missing, does not open, or the
+  fingerprint does not match), one new key replaces the registration (`rotated`). Messages sealed to the old key become unreadable; this is accepted.
+  A recovery that cannot be decided now (the read fails, the account key is not held) changes nothing and retries.
+- A prepared identity whose private key was lost is not used: the chain is read first, and nothing is generated before that read.
+- An unreadable local key is never overwritten.
+- The passcode lock does not stop the run (decision 15). An identity that exists (same key on the chain) is reconciled silently: no `registered`.
+
+### Status events (`firstIdentityStatus`)
+
+- `identity.first.status.v1` is declared in the shipped `hello` list, in every build.
+- `registering` is sent only before the first step that makes or sends a key.
+- `registered` and `failed` are terminal for the account in this process; nothing is reported for it afterwards. `failed` is only for a refused
+  request (4xx but 409). A conflict is no longer a failure: it is recovered or rotated.
+- `retry_later` for a step that did not finish. `identity_pending` is sent at most once per schedule: after three stuck windows (not ready, or submitted
+  and not visible), after four minutes without an event, when the plan is used up, when the account is not unlocked (`awaiting_unlock`), and for a chain
+  key this device does not hold.
+- The reason whitelist adds `local_key_missing`, `local_key_unreadable`, `recovery_required`, `awaiting_unlock` and `rotated`.
+
+### Known limits
+
+- The registered shared vector `chat-daemon-vectors.v1.json` (sha256 `ce5fad63…`) lists 18 iOS names; the shipped list now has 19. The conformance test
+  `HelloShippedListTests.testTheSharedVectorFileIsTheRegisteredOneAndItsIosListIsTheShippedList` fails until the spec publishes a new vector and its
+  sha is registered. The vector file was not edited.
+- The account registry read (`accountCreateRegister`, the tag check) still reads two endpoints. Without a second endpoint it answers `not_ready`, as before.
+- A local key with a route that the chain shows as absent is not touched (`record_unregistered`), as before.
+
 ## Unreleased (planned tag `v0.1.14`)
 
 Behaviour changes in this line, for the hosts and shells that integrate the SDK.

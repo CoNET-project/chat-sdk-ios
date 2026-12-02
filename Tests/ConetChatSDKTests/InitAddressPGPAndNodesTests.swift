@@ -64,11 +64,11 @@ final class InitAddressPGPAndNodesTests: XCTestCase {
 		XCTAssertEqual(AddressPGPChain.configuration?.chainId, 224422)
 	}
 
-	/// No shell endpoint: nothing is configured, whatever the payload says (fail closed).
-	func testWithoutTheShellEndpointNothingIsConfigured() {
+	/// No shell endpoint (0.1.15): the SDK's default CoNET node is used, and a node named in the payload is never used.
+	func testWithoutTheShellEndpointTheSDKDefaultNodeIsUsedNotThePayloadsNode() {
 		AddressPGPChain.shellEndpoint = nil
-		XCTAssertFalse(BeamioConetChatModule.configureAddressPGPChain(from: payload(contract: contract, chainId: 224422, rpc: shell)))
-		XCTAssertNil(AddressPGPChain.configuration)
+		XCTAssertTrue(BeamioConetChatModule.configureAddressPGPChain(from: payload(contract: contract, chainId: 224422, rpc: "https://payload-node.invalid")))
+		XCTAssertEqual(AddressPGPChain.configuration?.rpcURL, AddressPGPChain.defaultShellEndpoint)
 	}
 
 	/// An endpoint that is not https is not usable: the source stays as it was.

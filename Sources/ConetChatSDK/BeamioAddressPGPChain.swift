@@ -53,8 +53,13 @@ public enum AddressPGPChain {
 	/// native build configuration. It is never read from a PWA payload. Nil by default: nothing is configured from it, and every read fails closed.
 	public static var shellEndpoint: URL?
 
-	/// The second, independent CoNET RPC for the agreed read (the result of a first identity needs two endpoints that agree). The shell sets it once from its native build
-	/// configuration, never from a page payload. Nil by default: the agreed read fails closed as `unconfigured`.
+	/// The CoNET public RPC that the SDK uses when the shell gives none (0.1.15): the node the Android SDK uses by default (`conetRpcUrl`). It is an SDK
+	/// constant, never a page payload, so a host that does not configure an endpoint still gets a working first identity.
+	public static let defaultShellEndpoint = URL(string: "https://rpc1.conet.network")!
+
+	/// The second, independent CoNET RPC for the agreed read. The first identity no longer uses it (0.1.15: one node, the decision of 2026-12-02); the
+	/// account registry read (`registryOwnerAgreed`) still does. The shell sets it once from its native build configuration, never from a page payload.
+	/// Nil by default: the agreed read fails closed as `unconfigured`.
 	public static var shellEndpointSecond: URL?
 
 	/// The configured source. Nil by default (is open). The shell or the app sets it after the owner confirms.
@@ -185,14 +190,35 @@ public enum AddressPGPChain {
 		}
 	}
 
-	/// Reads the record and the backup of `eoa` at one block. Any failure is an error; nothing is guessed.
-	public static func read(eoa rawEoa: String) -> Result<Snapshot, Error> {
+	/// One read of the configured node: the snapshot and the block it was read at.
+	public struct Single: Equatable {
+		public var snapshot: Snapshot
+		/// The block the two calls were made at, as a JSON-RPC quantity.
+		public var block: String
+	}
+
+	/// Reads the record and the backup of `eoa` from the one configured node, at one block (0.1.15, the first identity). The node must answer with the
+	/// configured chain id first. Any failure (an RPC error, a timeout, an empty or malformed answer, another chain id) is an error: a read that failed is
+	/// never a snapshot that says "not registered".
+	public static func readSingle(eoa rawEoa: String) -> Result<Single, Error> {
 		guard let configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
+		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
+		      Int(text.dropFirst(2), radix: 16) == configuration.chainId
+		else { return .failure(ReadError.disagreement("chain_id")) }
 		// One block for both calls (step 3).
 		switch latestBlock(using: configuration) {
 		case .failure(let error): return .failure(error)
-		case .success(let block): return read(eoa: rawEoa, at: block, using: configuration)
+		case .success(let block):
+			switch read(eoa: rawEoa, at: block, using: configuration) {
+			case .failure(let error): return .failure(error)
+			case .success(let snapshot): return .success(Single(snapshot: snapshot, block: block))
+			}
 		}
+	}
+
+	/// Reads the record and the backup of `eoa` at one block. Any failure is an error; nothing is guessed.
+	public static func read(eoa rawEoa: String) -> Result<Snapshot, Error> {
+		readSingle(eoa: rawEoa).map { $0.snapshot }
 	}
 
 	/// The latest block of an endpoint, as a JSON-RPC quantity: 0x followed by hex digits, no leading zeros required, odd length allowed (0x1f4).

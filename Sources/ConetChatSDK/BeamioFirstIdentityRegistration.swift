@@ -1,18 +1,20 @@
 import Foundation
 
-/// The registration of a new chat identity on the chain: the signed eight-line message (`BeamioChatRouteRegister.signedRegistration`), the POST to the Beamio API
+/// The registration of a chat identity on the chain: the signed eight-line message (`BeamioChatRouteRegister.signedRegistration`), the POST to the Beamio API
 /// (`/api/regiestChatRoute`, which the Cluster verifies and the Master writes with addPublicPGPByAdmin), and the read back from the chain.
 ///
-/// The POST is not the proof: the server may answer before the chain write is final. The registration counts only when the agreed read of the two endpoints (one block, one
-/// hash, the same answers) shows this very key. A 4xx other than 409 is refused and not sent again at once; 409, 5xx and no answer go to the read back.
+/// The POST is not the proof: the server may answer before the chain write is final. The registration counts only when the read back of the one configured
+/// CoNET node (0.1.15: one node, not two) shows this very key with its backup. A 4xx other than 409 is refused and not sent again at once; 409, 5xx and no answer go to the read back.
 public enum BeamioPGPRegistrar {
-	/// The origin of the Beamio API (https), set once from the shell's native build configuration, never from a page payload. Nil: nothing is sent.
-	public static var apiBase: URL?
+	/// The origin of the Beamio API (https), set once from the shell's native build configuration, never from a page payload. The default is the public origin
+	/// (0.1.15). Nil: nothing is sent.
+	public static var apiBase: URL? = defaultApiBase
+	public static let defaultApiBase = URL(string: "https://beamio.ca")!
 
-	/// The product registration is available when the API origin and both chain endpoints and the chain configuration are set.
+	/// The first identity can run when it is enabled, the API origin is https, and the chain source is usable. One chain node is enough (0.1.15).
 	static var isConfigured: Bool {
-		guard BeamioNewAccountFeature.enabled, let apiBase, apiBase.scheme?.lowercased() == "https", let configuration = AddressPGPChain.configuration, configuration.isUsable,
-		      let second = AddressPGPChain.shellEndpointSecond, second.scheme?.lowercased() == "https" else { return false }
+		guard BeamioNewAccountFeature.enabled, let apiBase, apiBase.scheme?.lowercased() == "https", let configuration = AddressPGPChain.configuration,
+		      configuration.isUsable else { return false }
 		return true
 	}
 
@@ -54,12 +56,12 @@ public enum BeamioPGPRegistrar {
 		return .network
 	}
 
-	/// The read back schedule after a POST: seconds to wait before each agreed read (2, 4, 8, 16, 32: about a minute in all, plus the reads).
+	/// The read back schedule after a POST: seconds to wait before each read (2, 4, 8, 16, 32: about a minute in all, plus the reads).
 	static var pollDelays: [TimeInterval] = [2, 4, 8, 16, 32]
 	/// The wait. Replaced in tests.
 	static var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
-	/// The agreed read. Replaced in tests.
-	static var readAgreed: (String) -> Result<AddressPGPChain.Agreed, Error> = { AddressPGPChain.readAgreed(eoa: $0) }
+	/// The read of the one configured node. Replaced in tests.
+	static var readChain: (String) -> Result<AddressPGPChain.Single, Error> = { AddressPGPChain.readSingle(eoa: $0) }
 	/// The identity of an armored key: primary fingerprint and subkey key ID. Replaced in tests (the OpenPGP wrapper is linked on iOS builds only).
 	static var identityOf: (String) -> (fingerprint: String, subkeyKeyID: String)? = { BeamioPGPBackup.keyIdentity(armor: $0) }
 	/// The signing stage. Replaced in tests.
@@ -112,7 +114,9 @@ public enum BeamioPGPRegistrar {
 	}
 
 	/// Signs, posts and reads back the registration of `pending` (the private key is never sent: only the backup under the account key goes out). Single flight is the caller's.
-	static func submitAndVerify(eoa rawEoa: String, pending startPending: BeamioChatPgpKeychain.PendingIdentity, sendTransaction: Bool = true) -> Outcome {
+	/// `replacing` (0.1.15 rotation): another key on the chain is not a conflict; the read back waits for this key only.
+	static func submitAndVerify(eoa rawEoa: String, pending startPending: BeamioChatPgpKeychain.PendingIdentity, sendTransaction: Bool = true,
+	                            replacing: Bool = false) -> Outcome {
 		let eoa = rawEoa.lowercased()
 		var pending = startPending
 		// r3 (decision 15): a passcode lock does not stop the submission; the signature below needs the key, and that is the refusal
@@ -141,18 +145,22 @@ public enum BeamioPGPRegistrar {
 		case .server, .network: serverFailed = true
 		default: break
 		}
-		return readBack(eoa: eoa, pending: pending, route: route, reasonIfNotVisible: serverFailed ? "submit_5xx" : "readback_timeout")
+		return readBack(
+			eoa: eoa, pending: pending, route: route, reasonIfNotVisible: serverFailed ? "submit_5xx" : "readback_timeout", replacing: replacing
+		)
 	}
 
-	/// The read back: the agreed read at each step of the schedule. The key must be the pending key (primary fingerprint and subkey key ID), with a backup in place.
-	static func readBack(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, route: (routeKeyID: String, armor: String), reasonIfNotVisible: String = "readback_timeout") -> Outcome {
+	/// The read back: the single read at each step of the schedule. The key must be the pending key (primary fingerprint and subkey key ID), with a backup in place.
+	static func readBack(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, route: (routeKeyID: String, armor: String),
+	                     reasonIfNotVisible: String = "readback_timeout", replacing: Bool = false) -> Outcome {
 		for delay in pollDelays {
 			sleep(delay)
-			guard case .success(let agreed) = readAgreed(eoa) else { continue }
-			let chain = agreed.snapshot
-			if chain.exists, !chain.publicArmor.isEmpty {
-				return sameKey(chain.publicArmor, pending.publicArmor) && !chain.backupBase64.isEmpty ? .verified(routeArmor: route.armor) : .conflict
-			}
+			guard case .success(let read) = readChain(eoa) else { continue }
+			let chain = read.snapshot
+			guard chain.exists, !chain.publicArmor.isEmpty else { continue }
+			if sameKey(chain.publicArmor, pending.publicArmor), !chain.backupBase64.isEmpty { return .verified(routeArmor: route.armor) }
+			// another key is on the chain: a rotation waits for its own key, any other registration is a conflict
+			if !replacing { return .conflict }
 		}
 		return .retryLater(reasonIfNotVisible)
 	}
@@ -188,133 +196,229 @@ public enum BeamioPGPRegistrar {
 	enum RegisterError: Error, Equatable { case notPrepared, conflict, refused, notVerified }
 }
 
-/// The first identity of a new account, made by the SDK on its own once the account is unlocked (G2), when the agreed read of the chain shows nothing registered:
-/// S0 the local state, S1 the agreed read, S2 generate and keep the pending key, S3 read again before the submission, S4 sign and post, S5 read back, S6 activate.
-/// A pending key is never regenerated; every step can be run again. Single flight per account.
+/// The first identity of a new account, made by the SDK on its own once the account is unlocked and the chain shows no identity for it (0.1.15).
+///
+/// S0 the local state (an unreadable key is never overwritten); S1 one read of the chain: the same key is the identity already (no event); a registration of
+/// another key, or a local key that is not on the chain, is recovered from the chain backup under the account key, and when that cannot be done (the backup
+/// is missing, does not open, or is not this key) one new key replaces the registration (rotation, the old messages become unreadable; accepted by the
+/// project); a trusted absence makes one key; S2 the prepared key is kept, never regenerated while it is pending; S3 the chain is read again before the
+/// submission; S4 sign and post; S5 read back the key; S6 activate. A recovery that cannot be decided now (the read fails, the key is not available) rotates nothing.
+/// The lock of the passcode does not stop the run (r3, decision 15): the key of the account is the one the SDK holds.
 public enum BeamioFirstIdentityCoordinator {
-	/// The rule that allows the silent first identity: a confirmed absence on the chain, read by two endpoints that agree.
-	static let approval = "confirmed-no-record"
-
 	public enum Outcome: Equatable {
-		/// The account has its identity: registered on the chain with the local key.
+		/// The device holds the key that the chain shows: an identity that already exists. Nothing is made, sent or reported.
 		case active
-		/// The chain holds a registration of the account (or a backup): the restore flow owns that, nothing is made here.
-		case registeredElsewhere
+		/// The identity is registered now: a new one (nil), a recovered one (nil), or a rotated one (`rotated`).
+		case activated(String?)
 		/// The device holds an old chat key or something that cannot be assigned to this account: not a first identity.
 		case notFirst
-		case conflict
+		/// The server refused the request (4xx but 409): not sent again at once.
 		case refused(Int)
+		/// Not finished now: the reason is the step that did not finish (a read, a window, a recovery that cannot be decided).
 		case retryLater(String)
-		case locked
+		/// A step before the chain: no route, no API, the signature, the generation, a write.
 		case notReady(String)
 	}
 
-	/// The agreed read. Replaced in tests.
-	static var readAgreed: (String) -> Result<AddressPGPChain.Agreed, Error> = { AddressPGPChain.readAgreed(eoa: $0) }
+	/// The single read of the configured chain node. Replaced in tests.
+	static var readChain: (String) -> Result<AddressPGPChain.Single, Error> = { AddressPGPChain.readSingle(eoa: $0) }
 	/// Whether this device holds an old chat key. Replaced in tests.
 	static var legacy: (String) -> BeamioFirstIdentity.Legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
+	/// The recovery of the chain registration: its backup, opened with the account key, checked against the chain key. Replaced in tests.
+	static var recover: (String, AddressPGPChain.Snapshot) -> BeamioPGPRestoreCommands.Evaluation = { BeamioPGPRestoreCommands.evaluate(eoa: $0, snapshot: $1) }
 
 	private static func isRegistered(_ chain: AddressPGPChain.Snapshot) -> Bool {
 		chain.exists || !chain.backupBase64.isEmpty || !chain.publicArmor.isEmpty
 	}
 
+	/// The run. `onWork` is called once, before the first step that makes or sends a key: `no_record_confirmed` for a new identity made from nothing, nil otherwise.
 	@discardableResult
-	public static func run(eoa rawEoa: String) -> Outcome {
+	public static func run(eoa rawEoa: String, onWork: @escaping (String?) -> Void = { _ in }) -> Outcome {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty else { return .notReady("eoa") }
 		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return .retryLater("busy") }
 		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
-		// r3 (decision 15): no passcode lock stops the run
 		// an erase that was left behind comes first
 		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryLater("cleanup") }
+		var announced = false
+		let announce: (String?) -> Void = { reason in
+			guard !announced else { return }
+			announced = true
+			onWork(reason)
+		}
 
-		// S0: the local state
-		let record = BeamioChatPgpKeychain.load(eoa: eoa)
+		// S0: the local state. A key that cannot be read is neither used nor replaced.
+		if BeamioChatPgpKeychain.recordState(eoa: eoa) == .unreadable { return .retryLater("local_key_unreadable") }
+		let record = BeamioChatPgpKeychain.load(eoa: eoa).flatMap { $0.hasUserPrivate ? $0 : nil }
 		var pending = BeamioChatPgpKeychain.loadPending(eoa: eoa)
-		if let held = pending, held.privateArmor.isEmpty {
-			// a prepared identity of the confirmation flow with no key: not ours
-			pending = nil
-		}
-		if let record, record.hasUserPrivate {
-			guard case .success(let agreed) = readAgreed(eoa) else { return .retryLater("chain_read") }
-			let chain = agreed.snapshot
-			if chain.exists, !chain.publicArmor.isEmpty {
-				// registered: the same key keeps the identity; another key is the restore flow's
-				return BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) ? .active : .registeredElsewhere
+		// a prepared identity whose private key is lost: it is not used; the chain is read before anything is made (S1)
+		if let lost = pending, lost.privateArmor.isEmpty { pending = nil }
+
+		// S1: one read of the chain. A kept prepared key with no local record is not read here: its chain read is S3, before the submission (one read fewer).
+		var firstRead: AddressPGPChain.Single?
+		if record != nil || pending == nil {
+			guard case .success(let read) = readChain(eoa) else { return .retryLater("chain_read") }
+			firstRead = read
+			let chain = read.snapshot
+			if isRegistered(chain) {
+				if let record, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) { return .active }
+				if let held = pending, !held.privateArmor.isEmpty, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, held.publicArmor) {
+					// the very key that was submitted: its activation, with the route it was sent with (a route is never guessed)
+					return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil)
+				}
+				return recoverOrRotate(eoa: eoa, chain: chain, record: record, pending: pending, announce: announce)
 			}
-			if isRegistered(chain) { return .registeredElsewhere }
-			// a local key that was never registered: only a record without a route is discarded and made again (a record with a route is not touched)
-			guard !record.hasRoutePublic else { return .retryLater("record_unregistered") }
-			guard BeamioChatPgpKeychain.removeRecord(eoa: eoa) else { return .retryLater("record_remove") }
+			// a trusted absence on the chain: a local key that was never registered is discarded and made again only when it has no route (a record
+			// with a route is not touched)
+			if let record {
+				guard !record.hasRoutePublic else { return .retryLater("record_unregistered") }
+				guard BeamioChatPgpKeychain.removeRecord(eoa: eoa) else { return .retryLater("record_remove") }
+			}
 		}
 
-		if pending == nil {
-			// S1: the agreed read, and the device judgement
-			guard case .success(let agreed) = readAgreed(eoa) else { return .retryLater("chain_read") }
-			let chain = agreed.snapshot
-			if isRegistered(chain) { return .registeredElsewhere }
+		// S2: the prepared key is kept and submitted; without one, one key is made
+		let held: BeamioChatPgpKeychain.PendingIdentity
+		if let kept = pending {
+			held = kept
+		} else {
+			guard let firstRead else { return .notReady("chain") }
 			guard legacy(eoa) == .absent else { return .notFirst }
-			// S2: generate, keep as pending with its meta, read back
+			announce("no_record_confirmed")
 			guard case .success(let pair) = BeamioPGPIdentityCreate.generateKeyPair(eoa) else { return .notReady("generation") }
 			let created = BeamioChatPgpKeychain.PendingIdentity(
 				privateArmor: pair.privateArmor, publicArmor: pair.publicArmor, idempotencyKey: UUID().uuidString,
-				seen: BeamioPGPIdentityCreate.seenToken(chain) + "|block=" + agreed.block, mode: BeamioPGPIdentityCreate.Mode.first.rawValue
+				seen: BeamioPGPIdentityCreate.seenToken(firstRead.snapshot) + "|block=" + firstRead.block, mode: BeamioPGPIdentityCreate.Mode.first.rawValue
 			)
 			guard BeamioChatPgpKeychain.savePending(eoa: eoa, created), let back = BeamioChatPgpKeychain.loadPending(eoa: eoa), back == created else {
 				_ = BeamioChatPgpKeychain.clearPending(eoa: eoa)
 				return .notReady("pending_write")
 			}
-			pending = created
+			held = created
 		}
-		guard let held = pending else { return .notReady("pending") }
 
-		// S3: read again before the submission (r3, decision 15: a passcode lock is not a stop; the signature needs the key)
-		guard case .success(let again) = readAgreed(eoa) else { return .retryLater("chain_read") }
+		// S3: the chain again, before the submission
+		guard case .success(let again) = readChain(eoa) else { return .retryLater("chain_read") }
 		let before = again.snapshot
-		var route = (routeKeyID: held.routeKeyID, armor: held.routeArmor)
-		if before.exists || !before.publicArmor.isEmpty {
-			if BeamioPGPRegistrar.sameKey(before.publicArmor, held.publicArmor) {
-				// the registration of this very key is already there (an earlier submission): go to the activation
-				return activate(eoa: eoa, pending: held, routeArmor: route.armor)
+		if isRegistered(before) {
+			if before.exists, BeamioPGPRegistrar.sameKey(before.publicArmor, held.publicArmor) {
+				return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil)
 			}
-			return .conflict
+			return recoverOrRotate(eoa: eoa, chain: before, record: nil, pending: held, announce: announce)
 		}
-		if isRegistered(before) { return .conflict }
 
 		// S4 and S5: sign, post, read back
+		announce(nil)
 		switch BeamioPGPRegistrar.submitAndVerify(eoa: eoa, pending: held) {
 		case .verified(let armor):
-			route.armor = armor
-			return activate(eoa: eoa, pending: BeamioChatPgpKeychain.loadPending(eoa: eoa) ?? held, routeArmor: armor)
-		case .conflict: return .conflict
+			return activated(eoa: eoa, pending: BeamioChatPgpKeychain.loadPending(eoa: eoa) ?? held, routeArmor: armor, reason: nil)
+		case .conflict:
+			// another key is on the chain now: the recovery of that registration, or a rotation
+			guard case .success(let after) = readChain(eoa) else { return .retryLater("chain_read") }
+			return recoverOrRotate(eoa: eoa, chain: after.snapshot, record: nil, pending: held, announce: announce)
 		case .refused(let status): return .refused(status)
 		case .retryLater(let why): return .retryLater(why)
-		case .locked: return .locked
+		case .locked: return .notReady("locked")
 		case .notReady(let why): return .notReady(why)
 		}
 	}
 
+	/// The chain holds a registration that is not the local key (or the local key is missing). Its backup is opened with the account key and checked against
+	/// the chain key: that key is recovered. A backup that cannot be used rotates to one new key. An answer that cannot be decided now changes nothing.
+	private static func recoverOrRotate(eoa: String, chain: AddressPGPChain.Snapshot, record: BeamioChatPgpKeychain.Secrets?,
+	                                    pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void) -> Outcome {
+		let evaluation = recover(eoa, chain)
+		switch evaluation.state {
+		case "ok":
+			guard let armor = evaluation.armor, let chainPublic = evaluation.chainPublicArmor else { return .retryLater("recovery_required") }
+			// the route of the local record, else one chosen now (the chain holds no route; a choice is not a guess)
+			let route: String
+			if let record, record.hasRoutePublic {
+				route = record.routePublicKeyArmor
+			} else {
+				guard let chosen = BeamioPGPRegistrar.chooseRoute() else { return .notReady("route") }
+				route = chosen.armor
+			}
+			announce(nil)
+			let restored = BeamioChatPgpKeychain.PendingIdentity(privateArmor: armor, publicArmor: chainPublic, idempotencyKey: UUID().uuidString, seen: "recover", mode: "recover")
+			return activated(eoa: eoa, pending: restored, routeArmor: route, reason: nil)
+		case "undetermined":
+			// no local key at all (neither the record nor a kept key): `local_key_missing`; a local key that is not the chain's: `recovery_required`
+			let hasLocalKey = record != nil || (pending.map { !$0.privateArmor.isEmpty } ?? false)
+			return .retryLater(hasLocalKey ? "recovery_required" : "local_key_missing")
+		default:
+			// the backup is missing, does not open, or is not this key: one new key replaces the registration
+			return rotate(eoa: eoa, pending: pending, announce: announce)
+		}
+	}
+
+	/// Rotation: one key (the pending key when one is kept, else a new one) is posted with the replacement rule and read back for that key only.
+	private static func rotate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void) -> Outcome {
+		let fresh: BeamioChatPgpKeychain.PendingIdentity
+		if let kept = pending, !kept.privateArmor.isEmpty {
+			fresh = BeamioChatPgpKeychain.PendingIdentity(
+				privateArmor: kept.privateArmor, publicArmor: kept.publicArmor, idempotencyKey: kept.idempotencyKey, seen: kept.seen, mode: "rotate",
+				routeKeyID: kept.routeKeyID, routeArmor: kept.routeArmor
+			)
+		} else {
+			announce(nil)
+			guard case .success(let pair) = BeamioPGPIdentityCreate.generateKeyPair(eoa) else { return .notReady("generation") }
+			fresh = BeamioChatPgpKeychain.PendingIdentity(
+				privateArmor: pair.privateArmor, publicArmor: pair.publicArmor, idempotencyKey: UUID().uuidString, seen: "rotate", mode: "rotate"
+			)
+		}
+		guard BeamioChatPgpKeychain.savePending(eoa: eoa, fresh), let back = BeamioChatPgpKeychain.loadPending(eoa: eoa), back == fresh else {
+			return .notReady("pending_write")
+		}
+		announce(nil)
+		switch BeamioPGPRegistrar.submitAndVerify(eoa: eoa, pending: fresh, replacing: true) {
+		case .verified(let armor):
+			return activated(eoa: eoa, pending: BeamioChatPgpKeychain.loadPending(eoa: eoa) ?? fresh, routeArmor: armor, reason: "rotated")
+		case .refused(let status): return .refused(status)
+		case .retryLater(let why): return .retryLater(why)
+		case .notReady(let why): return .notReady(why)
+		case .conflict: return .retryLater("readback_timeout")
+		case .locked: return .notReady("locked")
+		}
+	}
+
 	/// S6: the registered key becomes the local record with the route it was registered with.
-	private static func activate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String) -> Outcome {
+	private static func activated(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String, reason: String?) -> Outcome {
 		// a route that was never chosen (the key was found on the chain after a restart without it) is not guessed
 		guard !routeArmor.isEmpty else { return .retryLater("route_unknown") }
 		switch BeamioPGPIdentityCreate.activate(eoa: eoa, pending: pending, routeArmor: routeArmor) {
-		case .ok: return .active
+		case .ok: return .activated(reason)
 		default: return .retryLater("activate")
 		}
 	}
 }
 
-/// Runs the first identity in the background after an init: the first run at once, then again after 30 s, 60 s, 120 s and 300 s while the run says `retry_later`. One schedule per account.
-/// It does nothing unless the registration is configured (the Beamio API origin and the two chain endpoints from the shell's build configuration).
+/// Runs the first identity in the background after an init: the first run at once, then again after 30 s, 60 s, 120 s and 300 s while the run says it is not
+/// finished. One schedule per account. It does nothing unless the registration is configured (the API origin and the chain node).
+///
+/// The events (0.1.15, the Android 0.2.34 alignment): `registering` before the first step that makes or sends a key; `registered` once an identity is
+/// activated (terminal for the account in this process); `failed` only for a refusal or a conflict (terminal); `retry_later` for a step that did not finish;
+/// `identity_pending` at most once per schedule: after three windows that are stuck (not ready, or submitted and not visible), after four minutes without
+/// an event, when the plan is used up, when the account is not unlocked, and for a chain key the device does not hold (not a first identity).
 enum BeamioFirstIdentityScheduler {
-	static var delays: [TimeInterval] = [0, 30, 60, 120, 300]
+	static let defaultDelays: [TimeInterval] = [0, 30, 60, 120, 300]
+	static var delays: [TimeInterval] = defaultDelays
+	/// Four minutes without an event: `identity_pending` (Android 0.2.34).
+	static let silenceLimit: TimeInterval = 240
+	/// The windows that are stuck before `identity_pending` (Android IDENTITY_PENDING_AFTER).
+	static let identityPendingAfter = 3
 	static var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+	static var now: () -> Date = { Date() }
+	/// Whether the account is ready in this session (G2). Replaced in tests.
+	static var gate: (String) -> Bool = { _ in BeamioConetChatModule.nativeGate() == .g2 }
+	/// One run of the coordinator. Replaced in tests.
+	static var run: (String, @escaping (String?) -> Void) -> BeamioFirstIdentityCoordinator.Outcome = { BeamioFirstIdentityCoordinator.run(eoa: $0, onWork: $1) }
 	/// Runs the schedule where it is called, instead of on a queue. Tests only.
 	static var synchronous = false
 
 	private static let lock = NSLock()
 	private static var running: Set<String> = []
+	/// The accounts whose `registered` or `failed` was reported in this process: nothing is reported for them again.
+	private static var terminal: Set<String> = []
 	private static let queue = DispatchQueue(label: "beamio.first-identity", qos: .utility)
 
 	static func kick(eoa rawEoa: String) {
@@ -328,34 +432,143 @@ enum BeamioFirstIdentityScheduler {
 		if synchronous { work() } else { queue.async(execute: work) }
 	}
 
+	/// The reasons that the page may see (the whitelist of the event; any other value is not sent).
+	static let reasons: Set<String> = [
+		"no_record_confirmed", "read_unavailable", "submit_5xx", "submit_4xx", "conflict_other_key", "readback_timeout",
+		"local_key_missing", "local_key_unreadable", "recovery_required", "awaiting_unlock", "rotated",
+	]
+
+	/// The reason that a step which did not finish shows the page (nil: no reason).
+	static func reason(forRetry why: String) -> String? {
+		switch why {
+		case "chain_read", "recovery_read": return "read_unavailable"
+		case "submit_5xx": return "submit_5xx"
+		case "readback_timeout": return "readback_timeout"
+		case "local_key_missing", "local_key_unreadable", "recovery_required": return why
+		default: return nil
+		}
+	}
+
+	private static func isTerminal(_ eoa: String) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		return terminal.contains(eoa)
+	}
+
+	private static func markTerminal(_ eoa: String) {
+		lock.lock(); terminal.insert(eoa); lock.unlock()
+	}
+
+	/// One schedule: what it reported, and when it last reported.
+	private final class Schedule {
+		let eoa: String
+		var pendingReported = false
+		var submitted = false
+		/// The windows that did not finish (a retry, a stuck run): the count to `identityPendingAfter`.
+		var windows = 0
+		var lastReason: String?
+		var lastEventAt: Date
+
+		init(eoa: String) {
+			self.eoa = eoa
+			lastEventAt = now()
+		}
+
+		/// Reports one event, bounded: a terminal state once per account in this process; `identity_pending` once per schedule, and nothing else after it
+		/// (a page is never moved back from it), except a terminal state.
+		func report(_ state: String, reason: String? = nil, attempt: Int? = nil, retryAfterMs: Int? = nil) {
+			if isTerminal(eoa) { return }
+			let terminalState = state == "registered" || state == "failed"
+			if pendingReported, !terminalState { return }
+			if state == "identity_pending" { pendingReported = true }
+			if terminalState { markTerminal(eoa) }
+			BeamioConetChatModule.emitFirstIdentityStatus(state: state, reason: reason, attempt: attempt, retryAfterMs: retryAfterMs)
+			lastEventAt = now()
+		}
+
+		/// The wait before the next window. Four minutes of silence during the wait are reported as `identity_pending` before the window runs.
+		func wait(_ delay: TimeInterval) {
+			let remaining = silenceLimit - now().timeIntervalSince(lastEventAt)
+			if delay <= remaining {
+				sleep(delay)
+				return
+			}
+			let until = max(0, remaining)
+			sleep(until)
+			report("identity_pending", reason: lastReason)
+			sleep(delay - until)
+		}
+	}
+
 	static func runSchedule(eoa: String) {
 		defer { lock.lock(); running.remove(eoa); lock.unlock() }
-		var submitted = false
+		let schedule = Schedule(eoa: eoa)
 		for (index, delay) in delays.enumerated() {
-			if delay > 0 { sleep(delay) }
+			if delay > 0 { schedule.wait(delay) }
+			let attempt = index + 1
+			let next: Int? = index + 1 < delays.count ? Int(delays[index + 1] * 1000) : nil
 			// the account must still be the ready session of the account (r3, decision 15: a passcode lock is not a stop)
-			guard BeamioConetChatModule.nativeGate() == .g2 else { return }
-			BeamioConetChatModule.emitFirstIdentityStatus(state: "registering", reason: index == 0 ? "no_record_confirmed" : nil, attempt: index + 1)
-			switch BeamioFirstIdentityCoordinator.run(eoa: eoa) {
-			case .active:
-				BeamioConetChatModule.emitFirstIdentityStatus(state: "registered"); return
-			case .registeredElsewhere, .notFirst, .locked:
-				// not this flow's: the restore flow owns a registration that is there, and a locked account is left alone (no event)
+			guard gate(eoa) else {
+				schedule.report("identity_pending", reason: "awaiting_unlock")
 				return
-			case .conflict:
-				BeamioConetChatModule.emitFirstIdentityStatus(state: "failed", reason: "conflict_other_key"); return
+			}
+			let outcome = run(eoa) { reason in
+				schedule.report("registering", reason: reason, attempt: attempt)
+			}
+			switch outcome {
+			case .active:
+				// an identity that already exists: nothing is reported
+				return
+			case .activated(let reason):
+				schedule.report("registered", reason: reason)
+				return
+			case .notFirst:
+				schedule.report("identity_pending")
+				return
 			case .refused:
-				BeamioConetChatModule.emitFirstIdentityStatus(state: "failed", reason: "submit_4xx"); return
+				schedule.report("failed", reason: "submit_4xx")
+				return
 			case .notReady:
-				BeamioConetChatModule.emitFirstIdentityStatus(state: "failed"); return
+				// a route, a key or a write that is not ready yet: a window, and identity_pending once it is stuck
+				schedule.windows += 1
+				if schedule.windows >= identityPendingAfter {
+					schedule.report("identity_pending", attempt: attempt)
+				} else {
+					schedule.report("retry_later", attempt: attempt, retryAfterMs: next)
+				}
 			case .retryLater(let why):
-				submitted = why == "submit_5xx" || why == "readback_timeout"
-				let reason = why == "chain_read" ? "read_unavailable" : (submitted ? why : nil)
-				let next = index + 1 < delays.count ? Int(delays[index + 1] * 1000) : nil
-				BeamioConetChatModule.emitFirstIdentityStatus(state: "retry_later", reason: reason, attempt: index + 1, retryAfterMs: next)
+				// another run of this account is in flight: nothing to report, the schedule goes on
+				if why == "busy" { break }
+				if why == "submit_5xx" || why == "readback_timeout" { schedule.submitted = true }
+				let reason = reason(forRetry: why)
+				schedule.lastReason = reason ?? schedule.lastReason
+				schedule.windows += 1
+				if why == "readback_timeout", schedule.windows >= identityPendingAfter {
+					schedule.report("identity_pending", reason: reason, attempt: attempt)
+				} else {
+					schedule.report("retry_later", reason: reason, attempt: attempt, retryAfterMs: next)
+				}
 			}
 		}
-		// the schedule is used up: a registration that was submitted and is not read back yet stays pending; nothing is made again
-		if submitted { BeamioConetChatModule.emitFirstIdentityStatus(state: "identity_pending", reason: "readback_timeout") }
+		// the plan is used up without a registration: the page is told that the identity is pending (nothing is made again by this schedule)
+		schedule.report("identity_pending", reason: schedule.submitted ? "readback_timeout" : "read_unavailable")
+	}
+
+	/// Forgets the accounts of this process (the running set and the terminal latch), so that one test's `registered` does not silence the next (tests only).
+	static func forgetAccountsForTests() {
+		lock.lock()
+		running = []
+		terminal = []
+		lock.unlock()
+	}
+
+	/// Puts the seams and the per-process state back to the production values (tests only).
+	static func resetForTests() {
+		forgetAccountsForTests()
+		delays = defaultDelays
+		sleep = { Thread.sleep(forTimeInterval: $0) }
+		now = { Date() }
+		gate = { _ in BeamioConetChatModule.nativeGate() == .g2 }
+		run = { BeamioFirstIdentityCoordinator.run(eoa: $0, onWork: $1) }
+		synchronous = false
 	}
 }

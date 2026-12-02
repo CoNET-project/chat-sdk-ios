@@ -44,8 +44,8 @@ final class NewAccountRegistrationTests: XCTestCase {
 		chain = [empty]; chainFails = false; reads = 0; posts = []; postStatus = 200; generated = 0; legacyState = .absent; locked = false; signCount = 0
 		BeamioPGPRegistrar.pollDelays = [0, 0, 0]
 		BeamioPGPRegistrar.sleep = { _ in }
-		BeamioPGPRegistrar.readAgreed = { [unowned self] _ in self.nextRead() }
-		BeamioFirstIdentityCoordinator.readAgreed = { [unowned self] _ in self.nextRead() }
+		BeamioPGPRegistrar.readChain = { [unowned self] _ in self.nextRead() }
+		BeamioFirstIdentityCoordinator.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.legacy = { [unowned self] _ in self.legacyState }
 		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
@@ -72,11 +72,11 @@ final class NewAccountRegistrationTests: XCTestCase {
 		BeamioPGPRegistrar.post = BeamioPGPRegistrar.defaultPost
 		BeamioPGPRegistrar.pollDelays = [2, 4, 8, 16, 32]
 		BeamioPGPRegistrar.sleep = { Thread.sleep(forTimeInterval: $0) }
-		BeamioPGPRegistrar.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
+		BeamioPGPRegistrar.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		BeamioPGPRegistrar.identityOf = { BeamioPGPBackup.keyIdentity(armor: $0) }
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
 		BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
-		BeamioFirstIdentityCoordinator.readAgreed = { AddressPGPChain.readAgreed(eoa: $0) }
+		BeamioFirstIdentityCoordinator.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		BeamioFirstIdentityCoordinator.legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 		BeamioPGPIdentityCreate.resetInFlightIdentities()
 		BeamioPGPIdentityCreate.resetCompletedIdentities()
@@ -86,11 +86,11 @@ final class NewAccountRegistrationTests: XCTestCase {
 	private var empty: AddressPGPChain.Snapshot { AddressPGPChain.Snapshot(exists: false, publicArmor: "", backupBase64: "") }
 	private func registered(_ armor: String) -> AddressPGPChain.Snapshot { AddressPGPChain.Snapshot(exists: true, publicArmor: armor, backupBase64: "QUJD") }
 
-	private func nextRead() -> Result<AddressPGPChain.Agreed, Error> {
+	private func nextRead() -> Result<AddressPGPChain.Single, Error> {
 		defer { reads += 1 }
 		if chainFails { return .failure(AddressPGPChain.ReadError.transport("down")) }
 		let snapshot = chain[min(reads, chain.count - 1)]
-		return .success(AddressPGPChain.Agreed(snapshot: snapshot, block: "0x10", blockHash: "0x" + String(repeating: "a", count: 64)))
+		return .success(AddressPGPChain.Single(snapshot: snapshot, block: "0x10"))
 	}
 
 	private var pendingNow: BeamioChatPgpKeychain.PendingIdentity? { BeamioChatPgpKeychain.loadPending(eoa: eoa) }
@@ -100,7 +100,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 	/// Nothing registered on both endpoints: the key is made once, signed, posted once, found on the chain, and saved with the route it was registered with. The pending key is gone.
 	func testAFirstIdentityIsMadeRegisteredAndSavedWithItsRoute() throws {
 		chain = [empty, empty, empty, registered(publicA)]   // S1, S3, first read back, second read back
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		XCTAssertEqual(generated, 1)
 		XCTAssertEqual(posts.count, 1)
 		XCTAssertEqual(posts.first?["routeKeyID"] as? String, "node1.test")
@@ -112,18 +112,22 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertNotNil(BeamioChatPgpKeychain.publicRecord(eoa: eoa).flatMap { $0.routePublicKeyArmor.isEmpty ? nil : $0 }, "identityPublic has the three parts")
 	}
 
-	/// The chain already holds a registration at S1: the restore flow owns it, nothing is made, nothing is sent.
-	func testARegisteredAccountIsLeftToTheRestoreFlow() {
+	/// The chain already holds a registration at S1 and no local key: its backup is the recovery; the backup cannot be read here, so nothing is made or sent.
+	func testARegisteredAccountWithoutALocalKeyWaitsForARecovery() {
 		chain = [registered(publicB)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .registeredElsewhere)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("local_key_missing"))
 		XCTAssertEqual(generated, 0); XCTAssertTrue(posts.isEmpty); XCTAssertNil(pendingNow)
 	}
 
-	/// A backup alone (no record) is a registration too.
-	func testABackupAloneIsNotAFirstIdentity() {
+	/// A backup alone (no record, no public key) is a registration that cannot be opened: 0.1.15 rotates to one new key (its registration is posted once),
+	/// and the chain does not show that key in the window, so the new key stays pending and no record is saved.
+	func testABackupAloneIsARegistrationThatCannotBeOpenedAndRotates() {
 		chain = [AddressPGPChain.Snapshot(exists: false, publicArmor: "", backupBase64: "QUJD")]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .registeredElsewhere)
-		XCTAssertEqual(generated, 0)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
+		XCTAssertEqual(generated, 1)
+		XCTAssertEqual(posts.count, 1)
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		XCTAssertNotNil(pendingNow, "the new key waits for its read back")
 	}
 
 	/// A read that fails or disagrees is never "nothing registered": nothing is made.
@@ -146,7 +150,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 	func testALockedAccountIsNotRefusedAndRegistersWithItsKey() throws {
 		locked = true
 		chain = [empty, empty, empty, registered(publicA)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active, "decision 15: the lock does not refuse")
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil), "decision 15: the lock does not refuse")
 		XCTAssertEqual(generated, 1)
 		XCTAssertEqual(posts.count, 1)
 	}
@@ -155,17 +159,17 @@ final class NewAccountRegistrationTests: XCTestCase {
 	func testAPendingKeyIsNeverRegeneratedAndTheRunGoesOnFromTheSecondRead() throws {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first")))
 		chain = [empty, registered(publicA)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		XCTAssertEqual(generated, 0, "the pending key is used, not replaced")
 		XCTAssertEqual(posts.count, 1)
 		XCTAssertEqual(try XCTUnwrap(BeamioChatPgpKeychain.load(eoa: eoa)).publicKeyArmor, publicA)
 	}
 
 	/// Before the submission the chain shows another key: a conflict. Nothing is sent, the pending key stays.
-	func testAnotherKeyBeforeTheSubmissionIsAConflictAndSendsNothing() {
+	func testAnotherKeyBeforeTheSubmissionIsRecoveredNotSubmitted() {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first")))
 		chain = [registered(publicB)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .conflict)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("recovery_required"))
 		XCTAssertTrue(posts.isEmpty)
 		XCTAssertNotNil(pendingNow, "the pending key is kept")
 	}
@@ -174,7 +178,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 	func testThisKeyAlreadyOnTheChainIsActivatedWithoutASecondPost() throws {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first", routeKeyID: "node9.test", routeArmor: routeArmor)))
 		chain = [registered(publicA)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		XCTAssertTrue(posts.isEmpty)
 		XCTAssertEqual(try XCTUnwrap(BeamioChatPgpKeychain.load(eoa: eoa)).routePublicKeyArmor, routeArmor)
 	}
@@ -216,7 +220,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 		let keyBefore = try XCTUnwrap(pendingNow).publicArmor
 		let firstNonce = posts.first?["nonce"] as? String
 		reads = 0; chain = [empty, empty, registered(publicA)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		XCTAssertEqual(generated, 1, "no second key was made")
 		XCTAssertEqual(posts.count, 2)
 		XCTAssertNotEqual(posts.last?["nonce"] as? String, firstNonce, "a new signature, a new nonce")
@@ -224,9 +228,9 @@ final class NewAccountRegistrationTests: XCTestCase {
 	}
 
 	/// After the post the chain shows another key: a conflict, not a registration.
-	func testAnotherKeyInTheReadBackWindowIsAConflict() {
+	func testAnotherKeyInTheReadBackWindowIsRecoveredNotRegistered() {
 		chain = [empty, empty, registered(publicB)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .conflict)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("recovery_required"))
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
 		XCTAssertNotNil(pendingNow)
 	}
@@ -237,7 +241,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(bare))
 		chain = [empty, empty, empty, empty, registered(publicA)]
 		BeamioPGPIdentityCreate.generateKeyPair = { [unowned self] _ in self.generated += 1; return .success((self.privateA, self.publicB.replacingOccurrences(of: "synthetic-b", with: "synthetic-a"))) }
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		XCTAssertEqual(generated, 1, "made again")
 		// with a route the record stays
 		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
@@ -270,7 +274,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 	func testALockBeforeTheSignatureSendsNothing() {
 		chain = [empty]
 		BeamioPGPRegistrar.sign = { [unowned self] _, _, _, _, _, _ in self.locked = true; return .failure(.init(code: "locked")) }
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .locked)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .notReady("locked"))
 		XCTAssertTrue(posts.isEmpty)
 		XCTAssertNotNil(pendingNow)
 	}
@@ -283,7 +287,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 			posts = []; reads = 0; generated = 0; signCount = 0
 			locked = flag
 			chain = [empty, empty, empty, registered(publicA)]
-			XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active, "locked = \(flag)")
+			XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil), "locked = \(flag)")
 			XCTAssertEqual(posts.count, 1, "locked = \(flag): one registration is posted")
 			XCTAssertEqual(generated, 1, "locked = \(flag)")
 		}
@@ -314,7 +318,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 
 	func testThePostBodyHasExactlyTheEightFieldsAndNoPrivateKey() throws {
 		chain = [empty, empty, registered(publicA)]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .active)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
 		let body = try XCTUnwrap(posts.first)
 		XCTAssertEqual(Set(body.keys), ["wallet", "keyID", "publicKeyArmored", "encrypKeyArmored", "routeKeyID", "timestamp", "nonce", "signature"])
 		XCTAssertFalse("\(body)".contains("PRIVATE KEY"), "no private armor in the request")

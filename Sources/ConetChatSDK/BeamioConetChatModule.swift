@@ -659,16 +659,16 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The state of the first-identity registration (`firstIdentityStatus`, new-account registration protocol v1): `state` of registering, registered, retry_later, identity_pending,
-	/// failed; the optional `reason` of no_record_confirmed, read_unavailable, submit_5xx, submit_4xx, conflict_other_key, readback_timeout; the optional `attempt` and `retryAfterMs`.
-	/// Only these five keys, and nothing about a key, an armor, a fingerprint, a signature, a tag or a password. QA build only.
+	/// failed; the optional `reason` of the whitelist (`BeamioFirstIdentityScheduler.reasons`: no_record_confirmed, read_unavailable, submit_5xx, submit_4xx,
+	/// conflict_other_key, readback_timeout, local_key_missing, local_key_unreadable, recovery_required, awaiting_unlock, rotated); the optional `attempt` and
+	/// `retryAfterMs`. Any other reason is not sent. Only these keys, and nothing about a key, an armor, a fingerprint, a signature, a tag or a password.
+	/// In every build since 0.1.15 (the project's approval, 2026-12-02).
 	static func emitFirstIdentityStatus(state: String, reason: String? = nil, attempt: Int? = nil, retryAfterMs: Int? = nil) {
 		var event: [String: Any] = ["type": "firstIdentityStatus", "state": state]
-		if let reason { event["reason"] = reason }
+		if let reason, BeamioFirstIdentityScheduler.reasons.contains(reason) { event["reason"] = reason }
 		if let attempt { event["attempt"] = attempt }
 		if let retryAfterMs { event["retryAfterMs"] = retryAfterMs }
-		#if BEAMIO_QA_BUILD
 		emitEvent(event)
-		#endif
 		#if BEAMIO_TEST_HOOKS
 		firstIdentityStatusForTests.append(event)
 		#endif
@@ -5706,15 +5706,15 @@ public enum BeamioConetChatModule {
 	}
 
 	/// (option B(1)): the AddressPGP source. The contract (`addressPgpContractAddress`) and the chain (`chainId`) come from the init payload; the RPC
-	/// comes only from the shell's native build configuration (`AddressPGPChain.shellEndpoint`), never from the payload.
-	/// Without the shell endpoint, or with an unusable configuration, the source is left as it was. Keeping an earlier source is intentional: a later init
+	/// comes from the shell's native build configuration (`AddressPGPChain.shellEndpoint`) when the host gives one, else from the SDK's default CoNET public node
+	/// (`AddressPGPChain.defaultShellEndpoint`, 0.1.15), never from the payload. With an unusable configuration the source is left as it was. Keeping an earlier source is intentional: a later init
 	/// that lacks the fields does not clear a source already set from the same shell configuration (N-3, confirmed 2026-11-16). Returns whether it was set.
 	@discardableResult
 	static func configureAddressPGPChain(from payload: [String: Any]) -> Bool {
 		guard let contract = payload["addressPgpContractAddress"] as? String,
-		      let chainId = (payload["chainId"] as? Int) ?? (payload["chainId"] as? NSNumber)?.intValue,
-		      let rpc = AddressPGPChain.shellEndpoint
+		      let chainId = (payload["chainId"] as? Int) ?? (payload["chainId"] as? NSNumber)?.intValue
 		else { return false }
+		let rpc = AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		let candidate = AddressPGPChain.Configuration(contract: contract, chainId: chainId, rpcURL: rpc)
 		guard candidate.isUsable else { return false }
 		// the account registry (the owner of a BeamioTag), when the page's init declares it: an unusable value does not replace an earlier one

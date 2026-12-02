@@ -49,6 +49,8 @@ public enum BeamioConetChatProtocol {
 		// the whitelist, the (from, sendId) and armorHash dedupe, the two in-flight places, the 128 / 10-minute queue, the locks and the clear
 		// are all implemented and tested (DeliveryReceiptTests, DR-01..18). Never remove one of them without removing this name.
 		BeamioConetChatProtocol.deliveryReceiptCapability,
+		// 0.1.15: the first-identity status events are on in every build (the project's approval, 2026-12-02), so the name is declared in every build.
+		"identity.first.status.v1",
 	] + qaCapabilities
 
 	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.
@@ -64,7 +66,7 @@ public enum BeamioConetChatProtocol {
 	/// The static declaration of the QA candidate. Compiled only in the QA configuration, which defines
 	/// BEAMIO_QA_BUILD. Release and Store builds do not contain these names in the hello list. Not a runtime switch.
 #if BEAMIO_QA_BUILD
-	static let qaCapabilities: [String] = ["identity.route-register.native.v1", "wallet.credential.v1", "identity.first.status.v1"]
+	static let qaCapabilities: [String] = ["identity.route-register.native.v1", "wallet.credential.v1"]
 #else
 	static let qaCapabilities: [String] = []
 #endif

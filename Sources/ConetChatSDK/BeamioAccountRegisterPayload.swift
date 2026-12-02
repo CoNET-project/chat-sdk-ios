@@ -19,15 +19,13 @@ enum BeamioNewAccountFeature {
 		return true
 		#endif
 	}
-	/// The first-identity registration (and its status events) is enabled in a QA build only, until its acceptance (the production build starts nothing).
-	/// Not the gate of `accountCreateRegister`: that is `registerEnabled`.
+	/// The first-identity registration and its status events are on in every build (0.1.15, the project's approval of 2026-12-02). There is no close
+	/// switch. Not the gate of `accountCreateRegister`: that is `registerEnabled`.
 	static var enabled: Bool {
-		#if BEAMIO_QA_BUILD
-		return true
-		#elseif BEAMIO_TEST_HOOKS
+		#if BEAMIO_TEST_HOOKS
 		return enabledForTests
 		#else
-		return false
+		return true
 		#endif
 	}
 	#if BEAMIO_TEST_HOOKS
