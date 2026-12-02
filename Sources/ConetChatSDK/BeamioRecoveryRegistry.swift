@@ -79,14 +79,21 @@ public struct BeamioRecoveryRegistry: BeamioRecoveryRegistryReading {
 		guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
 			return .failure(AddressPGPChain.ReadError.malformed)
 		}
+		guard object["jsonrpc"] as? String == "2.0", object["id"] as? Int == 1,
+		      (object["result"] != nil) != (object["error"] != nil) else {
+			return .failure(AddressPGPChain.ReadError.malformed)
+		}
 		if let error = object["error"] as? [String: Any] {
+			guard error["code"] is Int, error["message"] is String else {
+				return .failure(AddressPGPChain.ReadError.malformed)
+			}
 			return .failure(AddressPGPChain.ReadError.rpc((error["message"] as? String) ?? "error"))
 		}
-		guard let hexText = object["result"] as? String, let bytes = AddressPGPChain.bytes(fromHex: hexText) else {
+		guard let hexText = object["result"] as? String, let bytes = AddressPGPChain.rpcBytes(fromHex: hexText) else {
 			return .failure(AddressPGPChain.ReadError.malformed)
 		}
 		// An empty result (`0x`) is unknown, an error, never "no record" (C-1): the string decoder refuses it.
-		guard let value = AddressPGPChain.string(bytes, headOffset: 0) else {
+		guard let value = AddressPGPChain.singleString(bytes) else {
 			return .failure(AddressPGPChain.ReadError.malformed)
 		}
 		return .success(value)

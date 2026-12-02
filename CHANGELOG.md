@@ -19,6 +19,11 @@ host's single RPC endpoint keeps working, and the SDK uses its own default node 
   it is never read as "not registered". The two-endpoint agreed read is not used by the first identity.
 - The account registry tag check in `accountCreateRegister` also uses that one checked node at one fixed block. A missing second endpoint no longer
   returns `not_ready`; an RPC failure or invalid answer still returns `not_ready` and cannot mean an unoccupied tag.
+- Every RPC in these reads has a unique request ID. Responses must echo that ID, declare JSON-RPC 2.0, and contain exactly one of `result` or `error`.
+  Chain quantities, the pinned block response, and ABI strings and booleans are checked for shape, bounds and field consistency. An invalid answer
+  remains unknown, so first identity retries without making or posting a key and an account name is not treated as free.
+- The strict RPC data and standalone ABI string checks stay on chain read results. Shared decoding still accepts bare hex key material and strings
+  inside larger ABI tuples; existing account binding and recovery reads verify the JSON-RPC version and response ID before decoding.
 - The Beamio API origin defaults to `https://beamio.ca`.
 - The chain already holds a registration for the account and the device does not hold that key: the backup is opened with the account key and checked
   against the chain key. Rotation is allowed only for an explicit missing backup, authenticated decryption failure, invalid recovered private key, or

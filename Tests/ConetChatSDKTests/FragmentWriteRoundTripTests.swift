@@ -128,7 +128,7 @@ final class StubChatBackend: URLProtocol {
 		} else {
 			result = "0x" + String(repeating: "0", count: 64)
 		}
-		let body: [String: Any] = ["jsonrpc": "2.0", "id": 1, "result": result]
+		let body: [String: Any] = ["jsonrpc": "2.0", "id": json["id"] ?? NSNull(), "result": result]
 		return (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
 	}
 }

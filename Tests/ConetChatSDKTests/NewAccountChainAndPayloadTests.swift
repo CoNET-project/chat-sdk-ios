@@ -75,11 +75,16 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 			let call = ((object["params"] as? [Any])?.first as? [String: Any]) ?? [:]
 			let data = (call["data"] as? String) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
-				let s1 = encodedString(""), s2 = encodedString(node.keysArmor), s3 = encodedString("")
+				let s1 = encodedString(node.exists ? "A1B2C3D4E5F60708" : ""), s2 = encodedString(node.keysArmor), s3 = encodedString("")
 				result = hex(word(128) + word(128 + s1.count) + word(128 + s1.count + s2.count) + word(node.exists ? 1 : 0) + s1 + s2 + s3)
 			} else if data.hasPrefix(hex(AddressPGPChain.selector("getOwnerByAccountName(string)"))) {
-				if node.registryRPCError { return .success(Data(#"{"jsonrpc":"2.0","id":1,"error":{"message":"reverted"}}"#.utf8)) }
-				if node.registryEmpty { return .success(Data(#"{"jsonrpc":"2.0","id":1}"#.utf8)) }
+				if node.registryRPCError {
+					return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": object["id"]!,
+						"error": ["code": 3, "message": "reverted"]]))
+				}
+				if node.registryEmpty {
+					return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": object["id"]!]))
+				}
 				registryBlocks.append((object["params"] as? [Any])?.last as? String ?? "")
 				result = hex(node.registryOwner)
 			} else {
@@ -87,7 +92,7 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 			}
 		default: return .failure(AddressPGPChain.ReadError.rpc("unsupported"))
 		}
-		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "result": result]))
+		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": object["id"]!, "result": result]))
 	}
 
 	private func setBoth(_ change: (inout Node) -> Void) { for key in nodes.keys { change(&nodes[key]!) } }
@@ -210,6 +215,33 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 			XCTAssertEqual(failure.code, "not_ready", mode)
 		}
 		XCTAssertNil(calls["rpc2.test.invalid"])
+	}
+
+	func testRegistryRejectsUncorrelatedAndAmbiguousRepliesBeforeCreatingPayload() throws {
+		let savedOwner = BeamioAccountRegisterPayload.registryOwner
+		BeamioAccountRegisterPayload.registryOwner = { AddressPGPChain.registryOwnerAgreed(accountName: $0) }
+		defer { BeamioAccountRegisterPayload.registryOwner = savedOwner }
+		let normalTransport = AddressPGPChain.transport
+		for scenario in ["wrong_id", "missing_version", "wrong_version", "both"] {
+			AddressPGPChain.transport = { url, body in
+				guard let request = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+				      request["method"] as? String == "eth_call" else { return normalTransport(url, body) }
+				var response: [String: Any] = ["jsonrpc": "2.0", "id": request["id"]!, "result": self.hex([UInt8](repeating: 0, count: 32))]
+				switch scenario {
+				case "wrong_id": response["id"] = "unrelated"
+				case "missing_version": response.removeValue(forKey: "jsonrpc")
+				case "wrong_version": response["jsonrpc"] = "1.0"
+				default: response["error"] = ["code": -1, "message": "bad"]
+				}
+				return .success(try! JSONSerialization.data(withJSONObject: response))
+			}
+			guard case .failure = AddressPGPChain.registryOwnerAgreed(accountName: "alice") else { XCTFail(scenario); continue }
+			guard case .failure(let error) = BeamioAccountRegisterPayload.make(tag: "alice", password: "pw", eoa: derived.eoa,
+				store: store(phrase: phrase, for: derived.eoa), random: random) else { XCTFail(scenario); continue }
+			XCTAssertEqual(error.code, "not_ready", scenario)
+		}
+		AddressPGPChain.transport = normalTransport
+		XCTAssertEqual(try AddressPGPChain.registryOwnerAgreed(accountName: "alice").get(), .free)
 	}
 
 	func testAccountPayloadCanBeMadeWithNoSecondEndpointWhenRegistryIsFree() throws {

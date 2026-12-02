@@ -100,19 +100,19 @@ final class NewAccountX19Tests: XCTestCase {
 		switch method {
 		case "eth_chainId": result = "0x" + String(224422, radix: 16)
 		case "eth_blockNumber": result = "0x20"
-		case "eth_getBlockByNumber": result = ["hash": "0x" + String(repeating: "c", count: 64)]
+		case "eth_getBlockByNumber": result = ["hash": "0x" + String(repeating: "c", count: 64), "number": "0x20"]
 		case "eth_call":
 			let call = ((object["params"] as? [Any])?.first as? [String: Any]) ?? [:]
 			let data = (call["data"] as? String) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
-				let s1 = encodedString(""), s2 = encodedString(chainArmor), s3 = encodedString("")
+				let s1 = encodedString(chainArmor.isEmpty ? "" : "A1B2C3D4E5F60708"), s2 = encodedString(chainArmor), s3 = encodedString("")
 				result = hex(word(128) + word(128 + s1.count) + word(128 + s1.count + s2.count) + word(chainArmor.isEmpty ? 0 : 1) + s1 + s2 + s3)
 			} else {
 				result = hex(word(32) + encodedString(chainBackup))
 			}
 		default: return .failure(AddressPGPChain.ReadError.rpc("unsupported"))
 		}
-		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "result": result]))
+		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": object["id"]!, "result": result]))
 	}
 
 	func testTheFirstIdentityIsGeneratedSignedRegisteredAndSavedWithTheRealWrapper() throws {

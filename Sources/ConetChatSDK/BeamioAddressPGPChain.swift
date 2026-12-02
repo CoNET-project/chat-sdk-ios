@@ -127,32 +127,64 @@ public enum AddressPGPChain {
 		return out
 	}
 
+	/// JSON-RPC DATA values require the 0x prefix; other callers also decode bare key material.
+	static func rpcBytes(fromHex text: String) -> [UInt8]? {
+		guard text.hasPrefix("0x") else { return nil }
+		return bytes(fromHex: text)
+	}
+
 	/// Reads a 32-byte word at `offset`, as an unsigned integer that must fit in Int.
 	static func word(_ data: [UInt8], at offset: Int) -> Int? {
-		guard offset >= 0, offset + 32 <= data.count else { return nil }
+		guard offset >= 0, offset <= data.count, data.count - offset >= 32 else { return nil }
 		let slice = data[offset ..< offset + 32]
 		guard slice.prefix(24).allSatisfy({ $0 == 0 }) else { return nil }
-		var value = 0
-		for b in slice.suffix(8) { value = (value << 8) | Int(b) }
-		return value
+		var value: UInt64 = 0
+		for b in slice.suffix(8) { value = (value << 8) | UInt64(b) }
+		return Int(exactly: value)
 	}
 
 	/// An ABI `string` whose head word is at `headOffset` (relative to `data`).
 	static func string(_ data: [UInt8], headOffset: Int) -> String? {
-		guard let start = word(data, at: headOffset), let length = word(data, at: start) else { return nil }
+		guard headOffset >= 0, headOffset <= Int.max - 32,
+		      let (value, _) = decodedString(data, headOffset: headOffset, minimumOffset: headOffset + 32) else { return nil }
+		return value
+	}
+
+	/// A standalone ABI string has one head word and exactly one padded tail.
+	static func singleString(_ data: [UInt8]) -> String? {
+		guard word(data, at: 0) == 32,
+		      let (value, end) = decodedString(data, headOffset: 0, minimumOffset: 32), end == data.count else { return nil }
+		return value
+	}
+
+	/// The dynamic tail must start after the head, be word aligned, and include its zero padding in the answer.
+	static func decodedString(_ data: [UInt8], headOffset: Int, minimumOffset: Int) -> (String, Int)? {
+		guard data.count % 32 == 0, let start = word(data, at: headOffset), start >= minimumOffset,
+		      start % 32 == 0, start <= data.count, data.count - start >= 32,
+		      let length = word(data, at: start), length <= data.count - start - 32 else { return nil }
 		let from = start + 32
-		guard from >= 0, length >= 0, from + length <= data.count else { return nil }
-		return String(bytes: data[from ..< from + length], encoding: .utf8)
+		let padding = (32 - length % 32) % 32
+		guard padding <= data.count - from - length,
+		      data[(from + length) ..< (from + length + padding)].allSatisfy({ $0 == 0 }),
+		      let value = String(bytes: data[from ..< from + length], encoding: .utf8) else { return nil }
+		return (value, from + length + padding)
 	}
 
 	/// The result of `_pgpKeys(address)`: (string, string, string, bool).
 	static func decodePGPKeys(_ data: [UInt8]) -> (publicArmor: String, exists: Bool)? {
-		guard data.count >= 128 else { return nil }
-		guard let stored = string(data, headOffset: 32),
-		      let existsWord = word(data, at: 96),
+		guard data.count >= 128, data.count % 32 == 0,
+		      let keyOffset = word(data, at: 0), keyOffset == 128,
+		      let (keyID, keyEnd) = decodedString(data, headOffset: 0, minimumOffset: 128),
+		      let publicOffset = word(data, at: 32), publicOffset == keyEnd,
+		      let (stored, publicEnd) = decodedString(data, headOffset: 32, minimumOffset: 128),
+		      let encryptedOffset = word(data, at: 64), encryptedOffset == publicEnd,
+		      let (encrypted, encryptedEnd) = decodedString(data, headOffset: 64, minimumOffset: 128), encryptedEnd == data.count,
+		      let existsWord = word(data, at: 96), existsWord == 0 || existsWord == 1,
+		      (existsWord == 0 && keyID.isEmpty && stored.isEmpty && encrypted.isEmpty) ||
+		      (existsWord == 1 && !keyID.isEmpty && !stored.isEmpty),
 		      let publicArmor = bareArmor(fromStored: stored)
 		else { return nil }
-		return (publicArmor, existsWord != 0)
+		return (publicArmor, existsWord == 1)
 	}
 
 	/// The registered public key as bare armor. The contract holds the armor either as it is or as the base64 text of the armor (the PWA registers the base64 form, which starts with
@@ -170,7 +202,8 @@ public enum AddressPGPChain {
 
 	static func rpc(_ method: String, _ params: [Any], using config: Configuration? = nil) -> Result<Any, Error> {
 		guard let configuration = config ?? Self.configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
-		let body: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+		let requestID = UUID().uuidString
+		let body: [String: Any] = ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]
 		guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return .failure(ReadError.malformed) }
 		switch transport(configuration.rpcURL, payload) {
 		case .failure(let error): return .failure(error)
@@ -178,10 +211,14 @@ public enum AddressPGPChain {
 			guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
 				return .failure(ReadError.malformed)
 			}
-			if let error = object["error"] as? [String: Any] {
+			guard object["jsonrpc"] as? String == "2.0", object["id"] as? String == requestID,
+			      (object["result"] != nil) != (object["error"] != nil) else { return .failure(ReadError.malformed) }
+			if let errorValue = object["error"] {
+				guard let error = errorValue as? [String: Any], error["code"] is Int,
+				      error["message"] is String else { return .failure(ReadError.malformed) }
 				return .failure(ReadError.rpc((error["message"] as? String) ?? "error"))
 			}
-			guard let result = object["result"] else { return .failure(ReadError.malformed) }
+			guard let result = object["result"], !(result is NSNull) else { return .failure(ReadError.malformed) }
 			return .success(result)
 		}
 	}
@@ -211,8 +248,8 @@ public enum AddressPGPChain {
 	/// The same chain-id and fixed-block preflight shared by the PGP and registry reads.
 	static func validatedBlock(using configuration: Configuration) -> Result<String, Error> {
 		guard configuration.chainId == 224422 else { return .failure(ReadError.disagreement("chain_id")) }
-		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
-		      Int(text.dropFirst(2), radix: 16) == configuration.chainId
+		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String,
+		      quantity(text) == configuration.chainId
 		else { return .failure(ReadError.disagreement("chain_id")) }
 		return latestBlock(using: configuration)
 	}
@@ -227,10 +264,17 @@ public enum AddressPGPChain {
 		switch rpc("eth_blockNumber", [], using: configuration) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
-			guard let text = value as? String, text.hasPrefix("0x"), text.count > 2, text.dropFirst(2).allSatisfy({ $0.isHexDigit })
+			guard let text = value as? String, quantity(text) != nil
 			else { return .failure(ReadError.malformed) }
 			return .success(text)
 		}
+	}
+
+	static func quantity(_ text: String) -> Int? {
+		guard text.hasPrefix("0x"), text.count > 2 else { return nil }
+		let digits = text.dropFirst(2)
+		guard digits.count == 1 || digits.first != "0", digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+		return Int(digits, radix: 16)
 	}
 
 	/// Reads the record and the backup of `eoa` at the given block, on the given endpoint.
@@ -243,7 +287,7 @@ public enum AddressPGPChain {
 		switch rpc("eth_call", [["to": configuration.contract, "data": hex(keysData)], block], using: configuration) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
-			guard let text = value as? String, let raw = bytes(fromHex: text), let decoded = decodePGPKeys(raw) else {
+			guard let text = value as? String, let raw = rpcBytes(fromHex: text), let decoded = decodePGPKeys(raw) else {
 				return .failure(ReadError.malformed)
 			}
 			keys = decoded
@@ -254,7 +298,7 @@ public enum AddressPGPChain {
 		switch rpc("eth_call", [["from": eoa, "to": configuration.contract, "data": hex(backupData)], block], using: configuration) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
-			guard let text = value as? String, let raw = bytes(fromHex: text), let decoded = string(raw, headOffset: 0) else {
+			guard let text = value as? String, let raw = rpcBytes(fromHex: text), let decoded = singleString(raw) else {
 				return .failure(ReadError.malformed)
 			}
 			backup = decoded
@@ -281,7 +325,8 @@ public enum AddressPGPChain {
 			case .failure(let error): return .failure(error)
 			case .success(let value):
 				guard let object = value as? [String: Any], let hash = (object["hash"] as? String)?.lowercased(),
-				      hash.hasPrefix("0x"), hash.count == 66, hash.dropFirst(2).allSatisfy({ $0.isHexDigit })
+				      let number = object["number"] as? String, number == single.block,
+				      hash.hasPrefix("0x"), hash.count == 66, hash.dropFirst(2).allSatisfy({ $0.isASCII && $0.isHexDigit })
 				else { return .failure(ReadError.malformed) }
 				return .success(Agreed(snapshot: single.snapshot, block: single.block, blockHash: hash))
 			}
@@ -320,7 +365,7 @@ public enum AddressPGPChain {
 			switch rpc("eth_call", [["to": registry, "data": hex(data)], block], using: registryConfiguration) {
 			case .failure(let error): return .failure(error)
 			case .success(let value):
-				guard let text = value as? String, let raw = bytes(fromHex: text), raw.count == 32,
+				guard let text = value as? String, let raw = rpcBytes(fromHex: text), raw.count == 32,
 				      raw.prefix(12).allSatisfy({ $0 == 0 }) else { return .failure(ReadError.malformed) }
 				let address = raw[12 ..< 32]
 				if address.allSatisfy({ $0 == 0 }) { return .success(.free) }
@@ -358,8 +403,8 @@ public enum AddressPGPChain {
 	/// The chain id is asked here; a chain id that is not the configured one is `unknown`.
 	public static func chainStatus(from snapshot: Snapshot) -> ChainStatus {
 		guard let configuration, configuration.isUsable, configuration.chainId == 224422 else { return .unknown }
-		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
-		      Int(text.dropFirst(2), radix: 16) == configuration.chainId else { return .unknown }
+		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String,
+		      quantity(text) == configuration.chainId else { return .unknown }
 		return snapshot.exists || !snapshot.backupBase64.isEmpty ? .registered : .unregistered
 	}
 

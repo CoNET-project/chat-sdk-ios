@@ -181,7 +181,7 @@ final class BeamioAccountBindingVectorTests: XCTestCase {
 			? AddressPGPChain.selector("getAccount(address)")
 			: AddressPGPChain.selector("getOwnerByAccountName(string)")
 		guard Array(data.prefix(4)) == expected else { return .failure(BeamioAccountBindingLookup.TransportFailure.other) }
-		return render(reply(for: current))
+		return render(reply(for: current), id: object["id"] ?? NSNull())
 	}
 
 	/// The registry answer the case describes. Raw revert data is passed through unchanged; otherwise the outcome names the answer.
@@ -248,14 +248,14 @@ final class BeamioAccountBindingVectorTests: XCTestCase {
 		.result(AddressPGPChain.hex(bindingAccountAnswer(name: name, exists: exists)))
 	}
 
-	private func render(_ reply: Reply) -> Result<Data, Error> {
+	private func render(_ reply: Reply, id: Any) -> Result<Data, Error> {
 		switch reply {
 		case .result(let hex):
-			return .success(json(["jsonrpc": "2.0", "id": 1, "result": hex]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "result": hex]))
 		case .revert(let data):
-			return .success(json(["jsonrpc": "2.0", "id": 1, "error": ["code": 3, "message": "execution reverted", "data": data]]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "error": ["code": 3, "message": "execution reverted", "data": data]]))
 		case .rpcError:
-			return .success(json(["jsonrpc": "2.0", "id": 1, "error": ["code": -32000, "message": "header not found"]]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "header not found"]]))
 		case .raw(let bytes):
 			return .success(bytes)
 		case .transport(let error):

@@ -94,7 +94,7 @@ final class PGPIdentityCreateTests: XCTestCase {
 			let call = ((object["params"] as? [Any])?.first as? [String: Any]) ?? [:]
 			let data = (call["data"] as? String) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
-				let s1 = encodedString(""), s2 = encodedString(chain.publicArmor), s3 = encodedString("")
+				let s1 = encodedString(chain.exists ? "A1B2C3D4E5F60708" : ""), s2 = encodedString(chain.publicArmor), s3 = encodedString("")
 				let head = 128
 				let raw = word(head) + word(head + s1.count) + word(head + s1.count + s2.count) + word(chain.exists ? 1 : 0)
 				result = hex(raw + s1 + s2 + s3)
@@ -104,7 +104,7 @@ final class PGPIdentityCreateTests: XCTestCase {
 		default:
 			return .failure(AddressPGPChain.ReadError.rpc("unsupported"))
 		}
-		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "result": result]))
+		return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": object["id"]!, "result": result]))
 	}
 
 	private func requireFramework() throws {

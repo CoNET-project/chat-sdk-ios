@@ -221,12 +221,17 @@ enum BeamioAccountBindingLookup {
 		guard let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
 			return .failure(.failed("malformed"))
 		}
+		guard object["jsonrpc"] as? String == "2.0", object["id"] as? Int == 1,
+		      (object["result"] != nil) != (object["error"] != nil) else {
+			return .failure(.failed("malformed"))
+		}
 		if let error = object["error"] as? [String: Any] {
+			guard error["code"] is Int, error["message"] is String else { return .failure(.failed("malformed")) }
 			// A revert carries its data. A JSON-RPC error without data is a failure of the call itself, not a revert.
 			guard let data = error["data"] as? String else { return .failure(.failed("rpc")) }
 			return .failure(.revert(data: data.lowercased()))
 		}
-		guard let text = object["result"] as? String, let bytes = AddressPGPChain.bytes(fromHex: text) else {
+		guard let text = object["result"] as? String, let bytes = AddressPGPChain.rpcBytes(fromHex: text) else {
 			return .failure(.failed("malformed"))
 		}
 		return .success(bytes)

@@ -50,7 +50,7 @@ final class AddressPGPChainTests: XCTestCase {
 	/// `(string, string, string, bool)` as `_pgpKeys` returns it.
 	private func encodedKeys(publicArmor: String, exists: Bool) -> [UInt8] {
 		let head = 4 * 32
-		let s1 = encodedString("")
+		let s1 = encodedString(exists ? "A1B2C3D4E5F60708" : "")
 		let s2 = encodedString(publicArmor)
 		let s3 = encodedString("")
 		let offset1 = head
@@ -85,6 +85,8 @@ final class AddressPGPChainTests: XCTestCase {
 			return rpcResult(object["id"], "0x36ca6")
 		case "eth_blockNumber":
 			return rpcResult(object["id"], "0x1f4")
+		case "eth_getBlockByNumber":
+			return rpcResult(object["id"], ["hash": "0x" + String(repeating: "a", count: 64), "number": "0x1f4"])
 		case "eth_call":
 			let params = object["params"] as? [Any] ?? []
 			let call = (params.first as? [String: Any]) ?? [:]
@@ -119,6 +121,9 @@ final class AddressPGPChainTests: XCTestCase {
 		XCTAssertEqual(backupCall?["from"] as? String, account, "getEncryptedPrivateKey reads msg.sender: from is the account")
 		let blockCalls = viewCalls.map { ($0["params"] as? [Any])?.last as? String }
 		XCTAssertEqual(blockCalls, ["0x1f4", "0x1f4"], "both calls at the same block")
+		let ids = calls.compactMap { $0["id"] as? String }
+		XCTAssertEqual(ids.count, calls.count)
+		XCTAssertEqual(Set(ids).count, ids.count, "every request has a unique correlation id")
 	}
 
 	func testNoWriteSelectorIsEverSent() {
@@ -132,6 +137,19 @@ final class AddressPGPChainTests: XCTestCase {
 			}
 		}
 		XCTAssertEqual(calls.map { $0["method"] as? String ?? "" }.filter { $0 == "eth_sendRawTransaction" }.count, 0)
+	}
+
+	func testBlockAnswerMustIdentifyThePinnedBlock() throws {
+		let normal = try AddressPGPChain.readAgreed(eoa: account).get()
+		XCTAssertEqual(normal.block, "0x1f4")
+		let answer = AddressPGPChain.transport
+		AddressPGPChain.transport = { url, body in
+			guard let request = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+			      request["method"] as? String == "eth_getBlockByNumber" else { return answer(url, body) }
+			return .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": request["id"]!,
+				"result": ["hash": "0x" + String(repeating: "a", count: 64), "number": "0x1f5"]]))
+		}
+		if case .success = AddressPGPChain.readAgreed(eoa: account) { XCTFail("a block with another number is unknown") }
 	}
 
 	func testAnEmptyBackupAndNoRecordAreReadAsSuch() {
@@ -181,6 +199,12 @@ final class AddressPGPChainTests: XCTestCase {
 		XCTAssertEqual(AddressPGPChain.string(raw, headOffset: 0), "synthetic-backup")
 	}
 
+	func testBareKeyHexAndRpcDataHaveDifferentPrefixRules() {
+		XCTAssertEqual(AddressPGPChain.bytes(fromHex: "1ab42c"), [0x1a, 0xb4, 0x2c])
+		XCTAssertNil(AddressPGPChain.rpcBytes(fromHex: "1ab42c"))
+		XCTAssertEqual(AddressPGPChain.rpcBytes(fromHex: "0x1ab42c"), [0x1a, 0xb4, 0x2c])
+	}
+
 	func testTheKeysTupleDecodesTheArmorAndTheFlag() {
 		let raw = encodedKeys(publicArmor: "-----BEGIN PGP PUBLIC KEY BLOCK-----", exists: true)
 		let decoded = AddressPGPChain.decodePGPKeys(raw)
@@ -191,6 +215,26 @@ final class AddressPGPChainTests: XCTestCase {
 	func testATruncatedAnswerIsMalformed() {
 		XCTAssertNil(AddressPGPChain.decodePGPKeys([0, 1, 2]))
 		XCTAssertNil(AddressPGPChain.string([0, 0, 0], headOffset: 0))
+		var shortBool = encodedKeys(publicArmor: syntheticArmor, exists: true)
+		shortBool.removeSubrange(127...)
+		XCTAssertNil(AddressPGPChain.decodePGPKeys(shortBool))
+	}
+
+	func testMalformedDynamicTailsAndRegistrationFieldsAreRejected() {
+		var badOffset = encodedKeys(publicArmor: syntheticArmor, exists: true)
+		badOffset.replaceSubrange(32 ..< 64, with: word(4096))
+		XCTAssertNil(AddressPGPChain.decodePGPKeys(badOffset))
+		var falseWithKey = encodedKeys(publicArmor: syntheticArmor, exists: true)
+		falseWithKey.replaceSubrange(96 ..< 128, with: word(0))
+		XCTAssertNil(AddressPGPChain.decodePGPKeys(falseWithKey))
+		var trueWithoutKey = encodedKeys(publicArmor: "", exists: false)
+		trueWithoutKey.replaceSubrange(96 ..< 128, with: word(1))
+		XCTAssertNil(AddressPGPChain.decodePGPKeys(trueWithoutKey))
+		for value in [word(2), [UInt8](repeating: 255, count: 32)] {
+			var invalid = encodedKeys(publicArmor: syntheticArmor, exists: true)
+			invalid.replaceSubrange(96 ..< 128, with: value)
+			XCTAssertNil(AddressPGPChain.decodePGPKeys(invalid))
+		}
 	}
 	// MARK: - publicKeyArmored as bare armor or as its base64 text
 

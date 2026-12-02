@@ -28,7 +28,7 @@ final class IdentityCreateConfirmationTests: XCTestCase {
 		AddressPGPChain.configuration = .init(contract: "0x1111111111111111111111111111111111111111", chainId: 224422, rpcURL: url)
 		AddressPGPChain.transport = { [unowned self] _, body in
 			guard let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let method = o["method"] as? String else { return .failure(AddressPGPChain.ReadError.malformed) }
-			func ok(_ r: Any) -> Result<Data, Error> { .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "result": r])) }
+			func ok(_ r: Any) -> Result<Data, Error> { .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": o["id"]!, "result": r])) }
 			if method == "eth_chainId" { return ok("0x36ca6") }
 			if method == "eth_blockNumber" { return ok("0x1f4") }
 			let data = (((o["params"] as? [Any])?.first as? [String: Any])?["data"] as? String) ?? ""

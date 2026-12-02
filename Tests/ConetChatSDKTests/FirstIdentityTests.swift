@@ -30,7 +30,7 @@ final class FirstIdentityTests: XCTestCase {
 		return word(d.count) + d + [UInt8](repeating: 0, count: (32 - d.count % 32) % 32)
 	}
 	private func encodedKeys(_ armor: String, _ exists: Bool) -> [UInt8] {
-		let s1 = encodedString(""), s2 = encodedString(armor), s3 = encodedString("")
+		let s1 = encodedString(exists ? "A1B2C3D4E5F60708" : ""), s2 = encodedString(armor), s3 = encodedString("")
 		return word(128) + word(128 + s1.count) + word(128 + s1.count + s2.count) + word(exists ? 1 : 0) + s1 + s2 + s3
 	}
 	private func hex(_ bytes: [UInt8]) -> String { "0x" + bytes.map { String(format: "%02x", $0) }.joined() }
@@ -45,7 +45,7 @@ final class FirstIdentityTests: XCTestCase {
 			guard node.up, let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let method = o["method"] as? String else {
 				return .failure(AddressPGPChain.ReadError.transport("down"))
 			}
-			func ok(_ r: Any) -> Result<Data, Error> { .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": 1, "result": r])) }
+			func ok(_ r: Any) -> Result<Data, Error> { .success(try! JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": o["id"]!, "result": r])) }
 			if node.malformed { return .success(Data("not json".utf8)) }
 			if method == "eth_chainId" { return ok(node.chainId) }
 			if method == "eth_blockNumber" { return ok(node.height) }

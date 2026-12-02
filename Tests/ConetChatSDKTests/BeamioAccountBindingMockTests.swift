@@ -119,7 +119,7 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 			} else {
 				reply = .revert("0x08c379a0")
 			}
-			return self?.render(reply) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
+			return self?.render(reply, id: object["id"] ?? NSNull()) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
 		}
 	}
 
@@ -130,21 +130,25 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 		return String(decoding: data[start ..< start + length], as: UTF8.self)
 	}
 
-	private func render(_ reply: Reply) -> Result<Data, Error> {
+	private func render(_ reply: Reply, id: Any) -> Result<Data, Error> {
 		switch reply {
 		case .result(let hex):
-			return .success(json(["jsonrpc": "2.0", "id": 1, "result": hex]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "result": hex]))
 		case .revert(let data):
 			var error: [String: Any] = ["code": 3, "message": "execution reverted"]
 			if let data { error["data"] = data }
-			return .success(json(["jsonrpc": "2.0", "id": 1, "error": error]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "error": error]))
 		case .rpcError:
-			return .success(json(["jsonrpc": "2.0", "id": 1, "error": ["code": -32000, "message": "header not found"]]))
+			return .success(json(["jsonrpc": "2.0", "id": id, "error": ["code": -32000, "message": "header not found"]]))
 		case .raw(let bytes):
 			return .success(bytes)
 		case .transport(let error):
 			return .failure(error)
 		}
+	}
+
+	private func requestID(_ payload: Data) -> Any? {
+		((try? JSONSerialization.jsonObject(with: payload)) as? [String: Any])?["id"]
 	}
 
 	private func json(_ object: [String: Any]) -> Data {
@@ -205,6 +209,26 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 		mockRegistry(account: { _ in self.accountResult(name: "qa-existing", exists: true) })
 		XCTAssertEqual(lookup(.eoa(eoa)), .alreadyBound)
 		XCTAssertEqual(transportCalls, 1)
+	}
+
+	func testMismatchedRpcEnvelopeIsUnavailable() {
+		mockRegistry(account: { _ in self.accountResult(name: "qa-existing", exists: true) })
+		let normal = BeamioAccountBindingLookup.transport
+		for invalid in ["wrong_id", "missing_version", "both_result_and_error"] {
+			BeamioAccountBindingLookup.transport = { url, payload, remaining in
+				guard case .success(let raw) = normal(url, payload, remaining),
+				      var reply = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else {
+					return .failure(BeamioAccountBindingLookup.TransportFailure.other)
+				}
+				switch invalid {
+				case "wrong_id": reply["id"] = 2
+				case "missing_version": reply.removeValue(forKey: "jsonrpc")
+				default: reply["error"] = ["code": -32000, "message": "conflict"]
+				}
+				return .success(self.json(reply))
+			}
+			XCTAssertEqual(lookup(.eoa(eoa)), .unavailable("malformed"), invalid)
+		}
 	}
 
 	/// BL-13: `exists` true with an empty name is a semantic mismatch: unavailable.
@@ -384,9 +408,9 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 	func testAnAnswerAfterTheBudgetIsUnavailableEvenWhenPositive() {
 		let clock = Clock()
 		let eoa = self.eoa
-		BeamioAccountBindingLookup.transport = { [weak self] _, _, _ in
+		BeamioAccountBindingLookup.transport = { [weak self] _, payload, _ in
 			clock.now = clock.now.addingTimeInterval(11)
-			return self?.render(self?.ownerResult(eoa) ?? .revert(nil)) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
+			return self?.render(self?.ownerResult(eoa) ?? .revert(nil), id: self?.requestID(payload) ?? NSNull()) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
 		}
 		XCTAssertEqual(lookup(.tag(tag), now: { clock.now }), .unavailable("timeout"))
 	}
@@ -394,9 +418,9 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 	/// BL-19: an answer at exactly the budget is still judged by its result (the cap is not exceeded).
 	func testAnAnswerAtExactlyTheBudgetIsJudgedByItsResult() {
 		let clock = Clock()
-		BeamioAccountBindingLookup.transport = { [weak self] _, _, _ in
+		BeamioAccountBindingLookup.transport = { [weak self] _, payload, _ in
 			clock.now = clock.now.addingTimeInterval(10)
-			return self?.render(.revert(self?.notFoundData)) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
+			return self?.render(.revert(self?.notFoundData), id: self?.requestID(payload) ?? NSNull()) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
 		}
 		XCTAssertEqual(lookup(.eoa(eoa), now: { clock.now }), .noBinding)
 	}
@@ -404,9 +428,9 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 	/// The local reads count toward the budget too: a zero owner that is only confirmed after the budget is unavailable.
 	func testTheLocalReadsCountTowardTheBudget() {
 		let clock = Clock()
-		BeamioAccountBindingLookup.transport = { [weak self] _, _, _ in
+		BeamioAccountBindingLookup.transport = { [weak self] _, payload, _ in
 			clock.now = clock.now.addingTimeInterval(9.5)
-			return self?.render(self?.ownerResult(nil) ?? .revert(nil)) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
+			return self?.render(self?.ownerResult(nil) ?? .revert(nil), id: self?.requestID(payload) ?? NSNull()) ?? .failure(BeamioAccountBindingLookup.TransportFailure.other)
 		}
 		BeamioNativeAccountPointer.set(eoa)
 		BeamioAccountBindingLookup.localState = { _ in
