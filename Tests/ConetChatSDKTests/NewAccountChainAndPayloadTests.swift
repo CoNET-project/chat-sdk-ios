@@ -3,12 +3,12 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// The agreed read of the two chain endpoints, the registry owner read and the account registration payload. Synthetic data only; no network.
+/// Single-node chain and registry reads, plus the account registration payload. Synthetic data only; no network.
 final class NewAccountChainAndPayloadTests: XCTestCase {
 	private let eoaA = "0x00000000000000000000000000000000000000a1"
 	private let armor = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nsynthetic-armor-text\n-----END PGP PUBLIC KEY BLOCK-----\n"
 
-	// MARK: - a mock of two endpoints
+	// MARK: - mock nodes (the second must never be used)
 
 	private struct Node {
 		var chainId = 224422
@@ -19,6 +19,8 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		var backup = ""
 		var registryOwner = [UInt8](repeating: 0, count: 32)
 		var down = false
+		var registryRPCError = false
+		var registryEmpty = false
 	}
 
 	private var nodes: [String: Node] = [:]
@@ -27,6 +29,7 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 	private var savedRegistry: String?
 	private var savedTransport: ((URL, Data) -> Result<Data, Error>)!
 	private var calls: [String: [String]] = [:]
+	private var registryBlocks: [String] = []
 
 	private func word(_ n: Int) -> [UInt8] { [UInt8](repeating: 0, count: 24) + withUnsafeBytes(of: UInt64(n).bigEndian) { Array($0) } }
 	private func encodedString(_ s: String) -> [UInt8] {
@@ -46,6 +49,7 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		AddressPGPChain.registryContract = "0x" + String(repeating: "2", count: 40)
 		nodes = ["rpc1.test.invalid": Node(), "rpc2.test.invalid": Node()]
 		calls = [:]
+		registryBlocks = []
 		AddressPGPChain.transport = { [unowned self] url, body in self.answer(url, body) }
 	}
 
@@ -74,6 +78,9 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 				let s1 = encodedString(""), s2 = encodedString(node.keysArmor), s3 = encodedString("")
 				result = hex(word(128) + word(128 + s1.count) + word(128 + s1.count + s2.count) + word(node.exists ? 1 : 0) + s1 + s2 + s3)
 			} else if data.hasPrefix(hex(AddressPGPChain.selector("getOwnerByAccountName(string)"))) {
+				if node.registryRPCError { return .success(Data(#"{"jsonrpc":"2.0","id":1,"error":{"message":"reverted"}}"#.utf8)) }
+				if node.registryEmpty { return .success(Data(#"{"jsonrpc":"2.0","id":1}"#.utf8)) }
+				registryBlocks.append((object["params"] as? [Any])?.last as? String ?? "")
 				result = hex(node.registryOwner)
 			} else {
 				result = hex(word(32) + encodedString(node.backup))
@@ -85,16 +92,17 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 
 	private func setBoth(_ change: (inout Node) -> Void) { for key in nodes.keys { change(&nodes[key]!) } }
 
-	// MARK: - the agreed read
+	// MARK: - the source-compatible readAgreed entry point now using one node
 
-	func testTwoAgreeingEndpointsGiveOneSnapshotAtTheLowerBlock() throws {
+	func testTheConfiguredNodeGivesOneSnapshotAtItsBlock() throws {
 		setBoth { $0.exists = true; $0.keysArmor = armor; $0.backup = "QUJD" }
 		nodes["rpc2.test.invalid"]!.latest = 0x1f
 		let agreed = try AddressPGPChain.readAgreed(eoa: eoaA).get()
-		XCTAssertEqual(agreed.block, "0x1f", "the lower of the two latest blocks")
+		XCTAssertEqual(agreed.block, "0x20", "the configured node's fixed block")
 		XCTAssertEqual(agreed.snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: armor, backupBase64: "QUJD"))
 		XCTAssertEqual(agreed.blockHash, "0x" + String(repeating: "a", count: 64))
-		for host in nodes.keys { XCTAssertEqual(calls[host]?.filter { $0 == "eth_call" }.count, 2, "both view calls on both endpoints") }
+		XCTAssertEqual(calls["rpc1.test.invalid"]?.filter { $0 == "eth_call" }.count, 2)
+		XCTAssertNil(calls["rpc2.test.invalid"])
 	}
 
 	func testABase64RegistrationIsReadAsBareArmorByTheAgreedRead() throws {
@@ -107,34 +115,33 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		XCTAssertEqual(agreed.snapshot, AddressPGPChain.Snapshot(exists: false, publicArmor: "", backupBase64: ""))
 	}
 
-	func testAChainIdThatIsNotTheConfiguredOneOnEitherEndpointIsRefused() {
-		nodes["rpc2.test.invalid"]!.chainId = 1
-		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .disagreement("chain_id"))
-		nodes["rpc2.test.invalid"]!.chainId = 224422
+	func testAChainIdThatIsNotTheConfiguredOneIsRefused() {
 		nodes["rpc1.test.invalid"]!.chainId = 8453
 		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .disagreement("chain_id"))
 	}
 
-	func testDifferentBlockHashesAtTheSameBlockAreRefused() {
-		nodes["rpc2.test.invalid"]!.hash = "0x" + String(repeating: "b", count: 64)
-		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .disagreement("block_hash"))
+	func testMalformedBlockHashIsRefused() {
+		nodes["rpc1.test.invalid"]!.hash = "0xnot-a-hash"
+		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .malformed)
 	}
 
-	func testDifferentAnswersAtTheSameBlockAreRefused() {
-		nodes["rpc1.test.invalid"]!.exists = true; nodes["rpc1.test.invalid"]!.keysArmor = armor
-		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .disagreement("answer"))
+	func testSecondNodeCannotOverrideTheConfiguredNodesAnswer() throws {
+		nodes["rpc2.test.invalid"]!.exists = true; nodes["rpc2.test.invalid"]!.keysArmor = armor
+		XCTAssertFalse(try AddressPGPChain.readAgreed(eoa: eoaA).get().snapshot.exists)
+		XCTAssertNil(calls["rpc2.test.invalid"])
 	}
 
-	func testAnEndpointThatIsDownIsAFailureNotAnEmptyChain() {
-		nodes["rpc2.test.invalid"]!.down = true
+	func testAConfiguredNodeThatIsDownIsAFailureNotAnEmptyChain() {
+		nodes["rpc1.test.invalid"]!.down = true
 		guard case .failure = AddressPGPChain.readAgreed(eoa: eoaA) else { return XCTFail("a down endpoint must fail the read") }
 	}
 
-	func testWithoutTheSecondEndpointTheAgreedReadIsUnconfigured() {
+	func testWithoutTheSecondEndpointTheCompatibilityReadStillWorks() throws {
 		AddressPGPChain.shellEndpointSecond = nil
-		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .unconfigured)
+		XCTAssertFalse(try AddressPGPChain.readAgreed(eoa: eoaA).get().snapshot.exists)
 		AddressPGPChain.shellEndpointSecond = URL(string: "http://rpc2.test.invalid")
-		assertFails(AddressPGPChain.readAgreed(eoa: eoaA), .unconfigured)
+		XCTAssertFalse(try AddressPGPChain.readAgreed(eoa: eoaA).get().snapshot.exists)
+		XCTAssertNil(calls["rpc2.test.invalid"])
 	}
 
 	func testAMalformedRegisteredKeyFailsTheAgreedRead() {
@@ -156,17 +163,80 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		XCTAssertEqual(try AddressPGPChain.registryOwnerAgreed(accountName: "alice").get(), .owner("0x" + String(repeating: "ab", count: 20)))
 	}
 
-	func testTheRegistryReadNeedsTheContractAndAgreement() {
+	func testTheRegistryReadNeedsTheContractAndUsesTheConfiguredNode() throws {
 		AddressPGPChain.registryContract = nil
 		assertFails(AddressPGPChain.registryOwnerAgreed(accountName: "alice"), .unconfigured)
 		AddressPGPChain.registryContract = "0x" + String(repeating: "2", count: 40)
 		nodes["rpc1.test.invalid"]!.registryOwner = [UInt8](repeating: 0, count: 12) + [UInt8](repeating: 1, count: 20)
-		assertFails(AddressPGPChain.registryOwnerAgreed(accountName: "alice"), .disagreement("answer"))
+		XCTAssertEqual(try AddressPGPChain.registryOwnerAgreed(accountName: "alice").get(), .owner("0x" + String(repeating: "01", count: 20)))
+		XCTAssertNil(calls["rpc2.test.invalid"])
+	}
+
+	func testRegistryDoesNotAcceptAnotherChainEvenWhenTheHostConfiguresThatId() {
+		AddressPGPChain.configuration?.chainId = 1
+		nodes["rpc1.test.invalid"]!.chainId = 1
+		assertFails(AddressPGPChain.registryOwnerAgreed(accountName: "alice"), .disagreement("chain_id"))
 	}
 
 	func testAMalformedRegistryAnswerIsAReadFailure() {
 		setBoth { $0.registryOwner = [UInt8](repeating: 0xff, count: 32) }
 		assertFails(AddressPGPChain.registryOwnerAgreed(accountName: "alice"), .malformed)
+	}
+
+	func testRegistryReadWithNoSecondEndpointCompletesOnOneNodeAtOneBlock() throws {
+		AddressPGPChain.shellEndpointSecond = nil
+		let owner = [UInt8](repeating: 0, count: 12) + [UInt8](repeating: 0xab, count: 20)
+		nodes["rpc1.test.invalid"]!.registryOwner = owner
+		XCTAssertEqual(try AddressPGPChain.registryOwnerAgreed(accountName: "alice").get(), .owner("0x" + String(repeating: "ab", count: 20)))
+		XCTAssertEqual(calls["rpc1.test.invalid"], ["eth_chainId", "eth_blockNumber", "eth_call"])
+		XCTAssertEqual(registryBlocks, ["0x20"], "the registry call uses the block returned by the same node")
+		XCTAssertNil(calls["rpc2.test.invalid"])
+	}
+
+	func testRegistryRPCFailureIsUnknownAndCannotProduceAnAccountPayload() {
+		AddressPGPChain.shellEndpointSecond = nil
+		let saved = BeamioAccountRegisterPayload.registryOwner
+		BeamioAccountRegisterPayload.registryOwner = { AddressPGPChain.registryOwnerAgreed(accountName: $0) }
+		defer { BeamioAccountRegisterPayload.registryOwner = saved }
+		for mode in ["down", "rpc_error", "empty", "wrong_chain"] {
+			nodes["rpc1.test.invalid"]!.down = mode == "down"
+			nodes["rpc1.test.invalid"]!.registryRPCError = mode == "rpc_error"
+			nodes["rpc1.test.invalid"]!.registryEmpty = mode == "empty"
+			nodes["rpc1.test.invalid"]!.chainId = mode == "wrong_chain" ? 1 : 224422
+			guard case .failure = AddressPGPChain.registryOwnerAgreed(accountName: "alice") else { XCTFail("\(mode) cannot mean free"); continue }
+			guard case .failure(let failure) = BeamioAccountRegisterPayload.make(tag: "alice", password: "pw", eoa: derived.eoa, store: store(phrase: phrase, for: derived.eoa), random: random) else {
+				XCTFail("\(mode) cannot create a payload"); continue
+			}
+			XCTAssertEqual(failure.code, "not_ready", mode)
+		}
+		XCTAssertNil(calls["rpc2.test.invalid"])
+	}
+
+	func testAccountPayloadCanBeMadeWithNoSecondEndpointWhenRegistryIsFree() throws {
+		AddressPGPChain.shellEndpointSecond = nil
+		let saved = BeamioAccountRegisterPayload.registryOwner
+		BeamioAccountRegisterPayload.registryOwner = { AddressPGPChain.registryOwnerAgreed(accountName: $0) }
+		defer { BeamioAccountRegisterPayload.registryOwner = saved }
+		let payload = try BeamioAccountRegisterPayload.make(tag: "alice", password: "pw", eoa: derived.eoa, store: store(phrase: phrase, for: derived.eoa), random: random).get()
+		XCTAssertEqual(payload["accountName"] as? String, "alice")
+		XCTAssertEqual(registryBlocks, ["0x20"])
+		XCTAssertNil(calls["rpc2.test.invalid"])
+	}
+
+	func testUnknownRegistryCanBeRetriedAfterTheNodeRecovers() throws {
+		AddressPGPChain.shellEndpointSecond = nil
+		let saved = BeamioAccountRegisterPayload.registryOwner
+		BeamioAccountRegisterPayload.registryOwner = { AddressPGPChain.registryOwnerAgreed(accountName: $0) }
+		defer { BeamioAccountRegisterPayload.registryOwner = saved }
+		nodes["rpc1.test.invalid"]!.registryRPCError = true
+		let mnemonicStore = store(phrase: phrase, for: derived.eoa)
+		guard case .failure(let failure) = BeamioAccountRegisterPayload.make(tag: "alice", password: "pw", eoa: derived.eoa, store: mnemonicStore, random: random) else {
+			return XCTFail("an unknown registry must defer registration")
+		}
+		XCTAssertEqual(failure.code, "not_ready")
+		nodes["rpc1.test.invalid"]!.registryRPCError = false
+		let payload = try BeamioAccountRegisterPayload.make(tag: "alice", password: "pw", eoa: derived.eoa, store: mnemonicStore, random: random).get()
+		XCTAssertEqual(payload["accountName"] as? String, "alice")
 	}
 
 	// MARK: - the account registration payload

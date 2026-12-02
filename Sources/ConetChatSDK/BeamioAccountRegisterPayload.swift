@@ -6,7 +6,7 @@ import Foundation
 /// code and one by the password, each `base64(JSON{stored, img})` with `img = base64(iv ‖ AES-256-GCM(base64(phrase)))` and the key from argon2id(password or code, the salt of `stored`).
 ///
 /// The password and the phrase stay in memory for this call only: nothing is stored, logged or returned except the records that hide them. The recover code is returned once, for
-/// the user to keep. The registry is read first (both endpoints, one block): a name that another account holds is `tag_taken`; a registry that cannot be read is `not_ready`, never
+/// the user to keep. The registry is read first (one checked CoNET node, one fixed block): a name that another account holds is `tag_taken`; a registry that cannot be read is `not_ready`, never
 /// `tag_taken`, and nothing is made. The signature is over the exact `wallet` string that is returned (the Cluster checks the signature against the wallet text it receives).
 /// The command is enabled in every build (`registerEnabled`); the first-identity registration keeps its own gate (`enabled`) and stays QA-only.
 enum BeamioNewAccountFeature {
@@ -38,7 +38,7 @@ public enum BeamioAccountRegisterPayload {
 		public let code: String
 	}
 
-	/// The agreed registry read. Replaced in tests.
+	/// The checked single-node registry read. Replaced in tests.
 	static var registryOwner: (String) -> Result<AddressPGPChain.RegistryOwner, Error> = { AddressPGPChain.registryOwnerAgreed(accountName: $0) }
 
 	static let argonMemoryKiB = 32 * 1024

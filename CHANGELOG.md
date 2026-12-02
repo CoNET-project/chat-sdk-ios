@@ -17,6 +17,8 @@ host's single RPC endpoint keeps working, and the SDK uses its own default node 
 - One CoNET public RPC node for the read: `https://rpc1.conet.network` (the node the Android SDK uses by default), unless the shell gives another.
   The node must answer with chain id 224422. An RPC error, a timeout, an empty or malformed answer, or another chain id is unknown and the run retries;
   it is never read as "not registered". The two-endpoint agreed read is not used by the first identity.
+- The account registry tag check in `accountCreateRegister` also uses that one checked node at one fixed block. A missing second endpoint no longer
+  returns `not_ready`; an RPC failure or invalid answer still returns `not_ready` and cannot mean an unoccupied tag.
 - The Beamio API origin defaults to `https://beamio.ca`.
 - The chain already holds a registration for the account and the device does not hold that key: the backup is opened with the account key and checked
   against the chain key, and the key is recovered (activated, no event). When that is not possible (the backup is missing, does not open, or the
@@ -42,7 +44,6 @@ host's single RPC endpoint keeps working, and the SDK uses its own default node 
 - The registered shared vector `chat-daemon-vectors.v1.json` (sha256 `ce5fad63…`) lists 18 iOS names; the shipped list now has 19. The conformance test
   `HelloShippedListTests.testTheSharedVectorFileIsTheRegisteredOneAndItsIosListIsTheShippedList` fails until the spec publishes a new vector and its
   sha is registered. The vector file was not edited.
-- The account registry read (`accountCreateRegister`, the tag check) still reads two endpoints. Without a second endpoint it answers `not_ready`, as before.
 - A local key with a route that the chain shows as absent is not touched (`record_unregistered`), as before.
 
 ## Unreleased (planned tag `v0.1.14`)

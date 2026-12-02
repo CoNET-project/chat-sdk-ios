@@ -3,10 +3,8 @@ import Foundation
 /// The read-only chain source of P-IMP-PGP. Two view calls on AddressPGP, at one block:
 /// `_pgpKeys(address)` → (pgpKeyID, publicKeyArmored, encrypKeyArmored, exists) no sender needed. `publicKeyArmored` is the armor or its base64 text; the snapshot always holds bare armor.
 /// `getEncryptedPrivateKey` → the encrypted backup, read from msg.sender, so `from` must be the account
-/// Only `eth_blockNumber` and `eth_call` are sent, over https. No write method exists in this file. The contract address,
-/// the chain and the RPC are configuration: the recommendation (`0x684b…`, RPC rpc1) is pending the
-/// project confirmation, so nothing is configured by default. Without a configuration every read fails
-/// as `unconfigured`, which the restore flow reports as `undetermined` (retry), never as "no record".
+/// Reads use one HTTPS RPC after checking `eth_chainId`, then pin calls to one block. No write method exists in this file.
+/// Without a usable configuration every read fails as `unconfigured`, never as "no record".
 /// Tests inject `transport`; no test reaches a real chain.
 public enum AddressPGPChain {
 	public struct Configuration: Equatable {
@@ -35,7 +33,7 @@ public enum AddressPGPChain {
 		case transport(String)
 		case rpc(String)
 		case malformed
-		/// The two endpoints do not agree (a chain id that is not the configured one, different blocks hashes, or different answers at the same block): never a basis for a write.
+		/// The configured node reports a chain id other than the expected one: never a basis for a write.
 		case disagreement(String)
 	}
 
@@ -57,9 +55,7 @@ public enum AddressPGPChain {
 	/// constant, never a page payload, so a host that does not configure an endpoint still gets a working first identity.
 	public static let defaultShellEndpoint = URL(string: "https://rpc1.conet.network")!
 
-	/// The second, independent CoNET RPC for the agreed read. The first identity no longer uses it (0.1.15: one node, the decision of 2026-12-02); the
-	/// account registry read (`registryOwnerAgreed`) still does. The shell sets it once from its native build configuration, never from a page payload.
-	/// Nil by default: the agreed read fails closed as `unconfigured`.
+	/// Kept for source compatibility with hosts that set it. All SDK chain reads use `configuration.rpcURL` only.
 	public static var shellEndpointSecond: URL?
 
 	/// The configured source. Nil by default (is open). The shell or the app sets it after the owner confirms.
@@ -193,7 +189,7 @@ public enum AddressPGPChain {
 	/// One read of the configured node: the snapshot and the block it was read at.
 	public struct Single: Equatable {
 		public var snapshot: Snapshot
-		/// The block the two calls were made at, as a JSON-RPC quantity.
+		/// The block the calls were made at, as a JSON-RPC quantity.
 		public var block: String
 	}
 
@@ -202,11 +198,7 @@ public enum AddressPGPChain {
 	/// never a snapshot that says "not registered".
 	public static func readSingle(eoa rawEoa: String) -> Result<Single, Error> {
 		guard let configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
-		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
-		      Int(text.dropFirst(2), radix: 16) == configuration.chainId
-		else { return .failure(ReadError.disagreement("chain_id")) }
-		// One block for both calls (step 3).
-		switch latestBlock(using: configuration) {
+		switch validatedBlock(using: configuration) {
 		case .failure(let error): return .failure(error)
 		case .success(let block):
 			switch read(eoa: rawEoa, at: block, using: configuration) {
@@ -214,6 +206,15 @@ public enum AddressPGPChain {
 			case .success(let snapshot): return .success(Single(snapshot: snapshot, block: block))
 			}
 		}
+	}
+
+	/// The same chain-id and fixed-block preflight shared by the PGP and registry reads.
+	static func validatedBlock(using configuration: Configuration) -> Result<String, Error> {
+		guard configuration.chainId == 224422 else { return .failure(ReadError.disagreement("chain_id")) }
+		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
+		      Int(text.dropFirst(2), radix: 16) == configuration.chainId
+		else { return .failure(ReadError.disagreement("chain_id")) }
+		return latestBlock(using: configuration)
 	}
 
 	/// Reads the record and the backup of `eoa` at one block. Any failure is an error; nothing is guessed.
@@ -261,96 +262,30 @@ public enum AddressPGPChain {
 		return .success(Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup))
 	}
 
-	// MARK: - The agreed read (two endpoints, one block)
+	// MARK: - Compatibility shape for the former agreed read
 
-	/// What two endpoints agree on at one block.
+	/// The former agreed-read result. `blockHash` now comes from the configured node only.
 	public struct Agreed: Equatable {
 		public var snapshot: Snapshot
-		/// The block both endpoints read, as a JSON-RPC quantity.
 		public var block: String
-		/// Its hash, equal on both endpoints.
 		public var blockHash: String
 	}
 
-	/// The agreed read of the PGP record and the backup of `eoa`: both configured endpoints must name the configured chain id, report the same hash for one block (the lower of their
-	/// latest blocks), and answer both view calls identically at that block. Anything else is an error, and the result of a first identity (nothing registered) is taken from this read only.
+	/// Source-compatible entry point. Uses the same checked single-node snapshot and block as `readSingle`.
 	public static func readAgreed(eoa rawEoa: String) -> Result<Agreed, Error> {
-		guard let configuration, configuration.isUsable, let second = shellEndpointSecond, second.scheme?.lowercased() == "https" else {
-			return .failure(ReadError.unconfigured)
-		}
-		return readAgreed(eoa: rawEoa, configuration: configuration, second: second)
-	}
-
-	static func readAgreed(eoa rawEoa: String, configuration: Configuration, second: URL) -> Result<Agreed, Error> {
-		let eoa = rawEoa.lowercased()
-		let keysData = selector("_pgpKeys(address)") + addressWord(eoa)
-		let backupData = selector("getEncryptedPrivateKey()")
-		switch agreedCalls(
-			configuration: configuration, second: second,
-			calls: [(data: keysData, from: nil), (data: backupData, from: eoa)]
-		) {
+		guard let configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
+		switch readSingle(eoa: rawEoa) {
 		case .failure(let error): return .failure(error)
-		case .success(let agreed):
-			guard let keys = decodePGPKeys(agreed.results[0]), let backup = string(agreed.results[1], headOffset: 0) else {
-				return .failure(ReadError.malformed)
-			}
-			return .success(Agreed(snapshot: Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup), block: agreed.block, blockHash: agreed.blockHash))
-		}
-	}
-
-	/// The agreed eth_call of any contract (the PGP record, the account registry): the rules above, for a list of calls.
-	static func agreedCalls(
-		configuration: Configuration, second: URL, calls: [(data: [UInt8], from: String?)]
-	) -> Result<(block: String, blockHash: String, results: [[UInt8]]), Error> {
-		let endpoints = [configuration, Configuration(contract: configuration.contract, chainId: configuration.chainId, rpcURL: second)]
-		guard endpoints.allSatisfy({ $0.isUsable }) else { return .failure(ReadError.unconfigured) }
-		// the chain id of both
-		for endpoint in endpoints {
-			guard case .success(let id) = rpc("eth_chainId", [], using: endpoint), let text = id as? String, text.hasPrefix("0x"),
-			      Int(text.dropFirst(2), radix: 16) == endpoint.chainId else { return .failure(ReadError.disagreement("chain_id")) }
-		}
-		// one block: the lower of the two latest blocks
-		var numbers: [Int] = []
-		for endpoint in endpoints {
-			switch latestBlock(using: endpoint) {
+		case .success(let single):
+			switch rpc("eth_getBlockByNumber", [single.block, false], using: configuration) {
 			case .failure(let error): return .failure(error)
 			case .success(let value):
-				guard let n = Int(value.dropFirst(2), radix: 16) else { return .failure(ReadError.malformed) }
-				numbers.append(n)
+				guard let object = value as? [String: Any], let hash = (object["hash"] as? String)?.lowercased(),
+				      hash.hasPrefix("0x"), hash.count == 66, hash.dropFirst(2).allSatisfy({ $0.isHexDigit })
+				else { return .failure(ReadError.malformed) }
+				return .success(Agreed(snapshot: single.snapshot, block: single.block, blockHash: hash))
 			}
 		}
-		let block = "0x" + String(numbers.min() ?? 0, radix: 16)
-		// the same block hash
-		var hashes: [String] = []
-		for endpoint in endpoints {
-			switch rpc("eth_getBlockByNumber", [block, false], using: endpoint) {
-			case .failure(let error): return .failure(error)
-			case .success(let value):
-				guard let object = value as? [String: Any], let hash = (object["hash"] as? String)?.lowercased(), hash.hasPrefix("0x"), hash.count == 66 else {
-					return .failure(ReadError.malformed)
-				}
-				hashes.append(hash)
-			}
-		}
-		guard hashes[0] == hashes[1] else { return .failure(ReadError.disagreement("block_hash")) }
-		// the same answers at that block
-		var results: [[UInt8]] = []
-		for call in calls {
-			var answers: [[UInt8]] = []
-			for endpoint in endpoints {
-				var object: [String: Any] = ["to": endpoint.contract, "data": hex(call.data)]
-				if let from = call.from { object["from"] = from }
-				switch rpc("eth_call", [object, block], using: endpoint) {
-				case .failure(let error): return .failure(error)
-				case .success(let value):
-					guard let text = value as? String, let raw = bytes(fromHex: text) else { return .failure(ReadError.malformed) }
-					answers.append(raw)
-				}
-			}
-			guard answers[0] == answers[1] else { return .failure(ReadError.disagreement("answer")) }
-			results.append(answers[0])
-		}
-		return .success((block, hashes[0], results))
 	}
 
 	// MARK: - The account registry (the owner of a BeamioTag)
@@ -365,28 +300,32 @@ public enum AddressPGPChain {
 		case owner(String)
 	}
 
-	/// `getOwnerByAccountName(string)`: the owner of a BeamioTag, read by both endpoints at one block (the same rules as the agreed PGP read). The zero address is `free`.
+	/// `getOwnerByAccountName(string)`: one checked CoNET node at one fixed block. Only a valid zero address means `free`.
 	public static func registryOwnerAgreed(accountName: String) -> Result<RegistryOwner, Error> {
-		guard let configuration, configuration.isUsable, let second = shellEndpointSecond, second.scheme?.lowercased() == "https",
+		guard let configuration, configuration.isUsable,
 		      let registry = registryContract, registry.hasPrefix("0x"), registry.count == 42, registry.dropFirst(2).allSatisfy({ $0.isHexDigit }) else {
 			return .failure(ReadError.unconfigured)
 		}
-		return registryOwnerAgreed(accountName: accountName, registry: registry, configuration: configuration, second: second)
+		return registryOwnerAgreed(accountName: accountName, registry: registry, configuration: configuration)
 	}
 
-	static func registryOwnerAgreed(accountName: String, registry: String, configuration: Configuration, second: URL) -> Result<RegistryOwner, Error> {
+	static func registryOwnerAgreed(accountName: String, registry: String, configuration: Configuration) -> Result<RegistryOwner, Error> {
 		let name = Array(accountName.utf8)
 		let padded = [UInt8](repeating: 0, count: (32 - name.count % 32) % 32)
 		let data = selector("getOwnerByAccountName(string)") + word(32) + word(name.count) + name + padded
 		let registryConfiguration = Configuration(contract: registry, chainId: configuration.chainId, rpcURL: configuration.rpcURL)
-		switch agreedCalls(configuration: registryConfiguration, second: second, calls: [(data: data, from: nil)]) {
+		switch validatedBlock(using: registryConfiguration) {
 		case .failure(let error): return .failure(error)
-		case .success(let agreed):
-			let raw = agreed.results[0]
-			guard raw.count >= 32, raw.prefix(12).allSatisfy({ $0 == 0 }) else { return .failure(ReadError.malformed) }
-			let address = raw[12 ..< 32]
-			if address.allSatisfy({ $0 == 0 }) { return .success(.free) }
-			return .success(.owner(hex(Array(address))))
+		case .success(let block):
+			switch rpc("eth_call", [["to": registry, "data": hex(data)], block], using: registryConfiguration) {
+			case .failure(let error): return .failure(error)
+			case .success(let value):
+				guard let text = value as? String, let raw = bytes(fromHex: text), raw.count == 32,
+				      raw.prefix(12).allSatisfy({ $0 == 0 }) else { return .failure(ReadError.malformed) }
+				let address = raw[12 ..< 32]
+				if address.allSatisfy({ $0 == 0 }) { return .success(.free) }
+				return .success(.owner(hex(Array(address))))
+			}
 		}
 	}
 
@@ -418,7 +357,7 @@ public enum AddressPGPChain {
 	/// The same judgement from a snapshot that was just read from the configured endpoint (one read serves the restore evaluation and the field).
 	/// The chain id is asked here; a chain id that is not the configured one is `unknown`.
 	public static func chainStatus(from snapshot: Snapshot) -> ChainStatus {
-		guard let configuration, configuration.isUsable else { return .unknown }
+		guard let configuration, configuration.isUsable, configuration.chainId == 224422 else { return .unknown }
 		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String, text.hasPrefix("0x"),
 		      Int(text.dropFirst(2), radix: 16) == configuration.chainId else { return .unknown }
 		return snapshot.exists || !snapshot.backupBase64.isEmpty ? .registered : .unregistered
