@@ -1,5 +1,5 @@
 {
- "$comment": "ChatDaemon protocol v1 shared conformance vectors. Source: @conet.project/chat-sdk spec/. Keys are throwaway test keys. iOS local V4 extension 2026-12-02: preserves the existing order and adds identity.first.status.v1 (already shipped at the parent commit) and voiceCallV4 (CONTRACT-V4 section 6) to the iOS and top-level capability lists. Android and ts-worker lists are unchanged; upstream sync remains pending.",
+ "$comment": "ChatDaemon protocol v1 shared conformance vectors. Source: @conet.project/chat-sdk spec/. Keys are throwaway test keys. Copy, do not edit, in chat-sdk-ios / chat-sdk-android. | pub1 (2026-11-24): based on registered da2f86b6; appends receipt.delivery.v1 to the top-level set and to the ios and android lists (end of list). Not declared by ts-worker. | pub2 (2026-11-24): the android list does NOT contain wallet.passcode.v1 (the Android build lists 15 + receipt.delivery.v1, ending identity.native-keys.v1, receipt.delivery.v1); the top-level set and the ios list keep wallet.passcode.v1. If Android later declares wallet.passcode.v1 a new vector version adds it.",
  "vectorsVersion": 1,
  "protocolVersion": 1,
  "keys": {
@@ -396,9 +396,7 @@
    "identity.kpresent.v1",
    "identity.native-keys.v1",
    "wallet.passcode.v1",
-   "receipt.delivery.v1",
-   "identity.first.status.v1",
-   "voiceCallV4"
+   "receipt.delivery.v1"
   ],
   "implementations": {
    "ts-worker": {
@@ -437,9 +435,7 @@
      "identity.kpresent.v1",
      "identity.native-keys.v1",
      "wallet.passcode.v1",
-     "receipt.delivery.v1",
-     "identity.first.status.v1",
-     "voiceCallV4"
+     "receipt.delivery.v1"
     ]
    },
    "android": {

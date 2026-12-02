@@ -1,5 +1,7 @@
 # Voice V4 cross-package Task Packet for Astra
 
+> Historical r1 packet. The r2 authority at `beamio-chat-sdk` commit `f7bbfedd020e968efba7cbdb3d0bbbf3bf68e399` resolved both open parameters below: signed `at` is inclusive 60/5 seconds, and the only media sequence is in the decrypted 24-byte header at offset 4. The SDK implementation and tests now use r2. Keep this packet only as the record of the earlier ambiguity; its provisional numbers are superseded.
+
 ## Objective and evidence
 
 Package I is the iOS SDK in `chat-sdk-ios`, branch `feat/call-v4-ios-sdk`, based on `a42c915604c3d880b288fe09c1b9d6a6b65854bc`. The authority is `beamio-chat-sdk/spec/voice-v4/CONTRACT-V4.md` at `7ba4d8f8913a1b3962e7fa879a9af63888e735aa`; its `SHA256SUMS` file hashes to `a1d91ac34647cf9c8240858d316490e0b17f8a5417a0f7de934436607c1c1807`. The copied vectors in `Tests/ConetChatSDKTests/Resources/voice-v4/` verify 11/11. The owner's 2026-12-02 ruling supersedes older wording: an authenticated connected hangup ends the peer immediately; about 25 seconds of bidirectional link loss is only a fallback when control is lost.

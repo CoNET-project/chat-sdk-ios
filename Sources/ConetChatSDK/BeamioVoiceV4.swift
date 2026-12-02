@@ -5,8 +5,8 @@ import CoreFoundation
 /// Strict V4 call material. All methods are local: the host owns transport, UI and call lifecycle.
 public enum BeamioVoiceV4 {
     public static let maxChatBytes = 16_384
-    public static let framePastToleranceMs: Int64 = 30_000 // provisional until T_sys is frozen
-    public static let frameFutureToleranceMs: Int64 = 5_000 // provisional until T_sys is frozen
+    public static let framePastToleranceMs: Int64 = 60_000 // r2 §8, inclusive
+    public static let frameFutureToleranceMs: Int64 = 5_000 // r2 §8, inclusive
     public static let cvc2SeqOffset = 4 // 24-byte plaintext header, not an outer field
     private static let safeMax: Int64 = 9_007_199_254_740_991
     private static let offerKeys: Set<String> = ["type","proto","callId","sessionId","from","to","codec","createdAt","expiresAt","timestamp","cv","cV","sig"]
@@ -203,10 +203,71 @@ public enum BeamioVoiceV4 {
               let from = string(frame,"from"), let at = number(frame,"at"), let seq = number(frame,"seq") else { return nil }
         return ["CoNET voice_frame_v2",line("type",type),line("callId",call),line("sessionId",session),line("from",from),line("at",String(at)),line("seq",String(seq))].joined(separator:"\n")
     }
-    /// Reads only the decrypted 24-byte media header. The CVC2 outer chunk has no sequence field.
+    public struct DecodedCVC2 {
+        public let sid: String
+        public let channel: String
+        public let kind: UInt8
+        public let role: UInt8
+        public let sequence: UInt32
+        public let payload: Data
+    }
+    private static func hexBytes(_ text: String) -> Data? {
+        guard hex(text, count: 32) else { return nil }
+        var output = Data()
+        for offset in stride(from: 0, to: 32, by: 2) {
+            let first = text.index(text.startIndex, offsetBy: offset)
+            guard let byte = UInt8(text[first..<text.index(first, offsetBy: 2)], radix: 16) else { return nil }
+            output.append(byte)
+        }
+        return output
+    }
+    /// Decode the relay literal after the caller has bound this sid/key/wk to a verified offer or accept.
+    /// L and MAC are checked before AES-GCM; no replay state advances on a failed decode.
+    public static func decodeCVC2(literal: Data, sid: String, keyBase64: String, wkBase64: String,
+                                  channel: String) -> DecodedCVC2? {
+        guard ["cv", "cV", "ev", "eV"].contains(channel) else { return nil }
+        let expectedRole: UInt8 = channel.hasPrefix("c") ? 1 : 0
+        let expectedMediaKind: UInt8 = channel.hasSuffix("V") ? 1 : 0
+        guard literal.count >= 292, literal.count <= 8996,
+              literal.count >= 36, (literal.count - 36).isMultiple(of: 256),
+              literal.prefix(4) == Data("CVC2".utf8),
+              let locator = hexBytes(sid), literal.subdata(in: 4..<20) == locator,
+              let key = Data(base64Encoded: keyBase64), key.count == 32, key.base64EncodedString() == keyBase64,
+              let wk = Data(base64Encoded: wkBase64), wk.count == 32, wk.base64EncodedString() == wkBase64,
+              expectedRole <= 1 else { return nil }
+        let blob = literal.subdata(in: 36..<literal.count)
+        let actualMac = Data(HMAC<SHA256>.authenticationCode(for: locator + blob,
+            using: SymmetricKey(data: wk)).prefix(16))
+        let suppliedMac = literal.subdata(in: 20..<36)
+        var mismatch: UInt8 = 0
+        for index in 0..<16 { mismatch |= actualMac[index] ^ suppliedMac[index] }
+        guard mismatch == 0 else { return nil }
+        guard let nonce = try? AES.GCM.Nonce(data: blob.prefix(12)),
+              let box = try? AES.GCM.SealedBox(nonce: nonce,
+                ciphertext: blob.subdata(in: 12..<(blob.count - 16)), tag: blob.suffix(16)),
+              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: key),
+                authenticating: Data("CVC2".utf8) + locator),
+              plain.count >= 28,
+              plain[0] == 2, plain[1] <= 2, (plain[1] == 2 || plain[1] == expectedMediaKind),
+              plain[2] == expectedRole,
+              plain[3] == 0, plain[20] == 0, plain[21] == 0,
+              plain[22] == 0, plain[23] == 1 else { return nil }
+        let seq = plain[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard seq < UInt32.max else { return nil }
+        let payloadLength = plain[24..<28].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard payloadLength <= 8904, Int(payloadLength) <= plain.count - 28 else { return nil }
+        let end = 28 + Int(payloadLength)
+        guard plain[end...].allSatisfy({ $0 == 0 }) else { return nil }
+        return DecodedCVC2(sid: sid, channel: channel, kind: plain[1], role: plain[2], sequence: seq,
+                           payload: plain.subdata(in: 28..<end))
+    }
+    /// Reads only a valid decrypted 24-byte media header. The CVC2 outer chunk has no sequence field.
     public static func mediaSequence(decrypted: [UInt8]) -> UInt32? {
-        guard decrypted.count >= 24, decrypted[0] == 2 else { return nil }
-        return decrypted[cvc2SeqOffset..<(cvc2SeqOffset + 4)].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        guard decrypted.count >= 24, decrypted[0] == 2, decrypted[1] <= 2, decrypted[2] <= 1,
+              decrypted[3] == 0, decrypted[20] == 0, decrypted[21] == 0,
+              decrypted[22] == 0, decrypted[23] == 1 else { return nil }
+        let seq = decrypted[cvc2SeqOffset..<(cvc2SeqOffset + 4)].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+        return seq == UInt32.max ? nil : seq
     }
     public final class MediaReplayWindow {
         private let lock = NSLock()
@@ -216,6 +277,7 @@ public enum BeamioVoiceV4 {
         /// Allows bounded reordering; never treats a wrapped sequence as a fresh frame.
         public func admit(_ sequence: UInt32) -> Bool {
             lock.lock(); defer { lock.unlock() }
+            if sequence == UInt32.max { return false }
             if let highest, sequence < highest, highest - sequence >= 64 { return false }
             guard seen.insert(sequence).inserted else { return false }
             if highest == nil || sequence > highest! { highest = sequence }
@@ -224,7 +286,11 @@ public enum BeamioVoiceV4 {
         }
     }
     public final class FrameSequence {
+        public enum ControlKind: Equatable { case ready, end }
         private var accepted: Int64 = 0
+        private var ended = false
+        private var highestHeader: UInt32?
+        private var seenHeaders: Set<UInt32> = []
         private let lock = NSLock()
         private let callId: String
         private let sessionId: String
@@ -239,18 +305,62 @@ public enum BeamioVoiceV4 {
             self.channelSid = channelSid
             self.direction = direction
         }
-        /// A verified end returns true exactly once; the caller ends media and forgets local keys immediately.
-        public func admit(_ frame: [String: Any], channelSid observedSid: String, direction observedDirection: String, nowMs: Int64) -> Bool {
+        private func headerAdmissible(_ sequence: UInt32) -> Bool {
+            guard sequence < UInt32.max, !seenHeaders.contains(sequence) else { return false }
+            if let highestHeader, sequence < highestHeader, highestHeader - sequence >= 64 { return false }
+            return true
+        }
+        private func commitHeader(_ sequence: UInt32) {
+            seenHeaders.insert(sequence)
+            if highestHeader == nil || sequence > highestHeader! { highestHeader = sequence }
+            if let highestHeader { seenHeaders = seenHeaders.filter { highestHeader - $0 < 64 } }
+        }
+        /// Admit authenticated media into the same per-channel header replay window used by controls.
+        public func admitDecodedMedia(_ decoded: DecodedCVC2) -> Bool {
             lock.lock(); defer { lock.unlock() }
-            guard keys(frame,["type","callId","sessionId","from","at","seq","sig"]), string(frame,"type") == "voice_end_v1",
+            guard !ended, decoded.sid == channelSid, decoded.kind <= 1,
+                  headerAdmissible(decoded.sequence) else { return false }
+            commitHeader(decoded.sequence)
+            return true
+        }
+        /// Atomic r2 entry: the decoder has verified L/MAC/GCM/header, and the signed JSON in its
+        /// payload must pass before either the header or control sequence is committed.
+        public func admitDecodedControl(_ decoded: DecodedCVC2, channelSid observedSid: String,
+                                        direction observedDirection: String, nowMs: Int64) -> ControlKind? {
+            lock.lock(); defer { lock.unlock() }
+            guard !ended, decoded.sid == channelSid, decoded.kind == 2,
+                  headerAdmissible(decoded.sequence),
+                  let frame = try? JSONSerialization.jsonObject(with: decoded.payload) as? [String: Any],
+                  let result = admitSignedLocked(frame, channelSid: observedSid,
+                    direction: observedDirection, nowMs: nowMs) else { return nil }
+            commitHeader(decoded.sequence)
+            return result
+        }
+        /// Body-only compatibility entry. Hosts must use admitDecodedControl for r2 CVC2 frames.
+        public func admitControl(_ frame: [String: Any], channelSid observedSid: String,
+                                 direction observedDirection: String, nowMs: Int64) -> ControlKind? {
+            lock.lock(); defer { lock.unlock() }
+            return admitSignedLocked(frame, channelSid: observedSid, direction: observedDirection, nowMs: nowMs)
+        }
+        private func admitSignedLocked(_ frame: [String: Any], channelSid observedSid: String,
+                                      direction observedDirection: String, nowMs: Int64) -> ControlKind? {
+            guard !ended, keys(frame,["type","callId","sessionId","from","at","seq","sig"]),
+                  let type = string(frame,"type"), ["voice_channel_ready_v3","voice_end_v1"].contains(type),
                   string(frame,"callId") == callId, string(frame,"sessionId") == sessionId, string(frame,"from") == peer,
                   observedSid == channelSid, observedDirection == direction, direction == "incoming",
                   hex(callId,count:32), hex(sessionId,count:32), hex(channelSid,count:32), address(peer),
+                  nowMs >= 0, nowMs <= safeMax,
                   let at = number(frame,"at"), at >= nowMs - framePastToleranceMs, at <= nowMs + frameFutureToleranceMs,
                   let seq = number(frame,"seq"), seq > accepted,
-                  signed(frameCanonical(frame),signature:string(frame,"sig"),expected:peer) else { return false }
+                  signed(frameCanonical(frame),signature:string(frame,"sig"),expected:peer) else { return nil }
             accepted = seq
-            return true
+            if type == "voice_end_v1" { ended = true; return .end }
+            return .ready
+        }
+        /// Compatibility entry for callers only interested in a verified end.
+        public func admit(_ frame: [String: Any], channelSid observedSid: String,
+                          direction observedDirection: String, nowMs: Int64) -> Bool {
+            admitControl(frame, channelSid: observedSid, direction: observedDirection, nowMs: nowMs) == .end
         }
     }
 }

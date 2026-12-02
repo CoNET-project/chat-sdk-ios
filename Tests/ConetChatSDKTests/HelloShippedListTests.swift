@@ -28,7 +28,7 @@ final class HelloShippedListTests: XCTestCase {
 		"voiceCallV4",
 	]
 
-	private static let registeredVectorSha = "6b025a2f74bff0bc35d7e468af607a0eab640684327542e8670cc23fa0dbcf91"
+	private static let registeredVectorSha = "ce5fad6366743c706d7213e83175e6b9fee9a2b1f327ddc177b9dc7797cee88f"
 
 	func testTheShippedIosListPreservesParentOrderAndAddsV4() throws {
 		#if !BEAMIO_QA_BUILD
@@ -43,11 +43,11 @@ final class HelloShippedListTests: XCTestCase {
 		let url = try XCTUnwrap(Bundle.module.url(forResource: "chat-daemon-vectors.v1", withExtension: "json"))
 		let data = try Data(contentsOf: url)
 		let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-		XCTAssertEqual(digest, Self.registeredVectorSha, "the bundled V4 iOS hello vector has the registered digest")
+		XCTAssertEqual(digest, Self.registeredVectorSha, "the original chat daemon vector has the registered digest")
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
-		XCTAssertEqual(ios["capabilities"] as? [String], Self.shippedIosList, "the iOS list of the vector is the shipped list")
+		XCTAssertEqual(ios["capabilities"] as? [String], Array(Self.shippedIosList.prefix(18)), "the chat daemon vector stays at its own baseline")
 	}
 
 	/// A Release build reports the formal version and no qa suffix; a QA build keeps its qa suffix.

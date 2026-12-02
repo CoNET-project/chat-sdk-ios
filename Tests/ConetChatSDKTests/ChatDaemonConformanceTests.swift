@@ -55,18 +55,25 @@ final class ChatDaemonConformanceTests: XCTestCase {
 		let hello = try XCTUnwrap(try vectors["hello"] as? [String: Any])
 		let all = try XCTUnwrap(hello["capabilities"] as? [String])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
+		let v4URL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+			.appendingPathComponent("Resources/voice-v4/vectors/hello/capability.json")
+		let v4 = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: v4URL)) as? [String: Any])
+		let v4Ios = try XCTUnwrap((v4["platforms"] as? [String: Any])?["ios"] as? [String: Any])
+		let v4Release = try XCTUnwrap(v4Ios["release"] as? [String])
+		let v4Qa = try XCTUnwrap(v4Ios["qa"] as? [String])
 		let result = BeamioConetChatProtocol.helloResult()
 		XCTAssertEqual(try vectors["protocolVersion"] as? Int, BeamioConetChatProtocol.protocolVersion)
 		XCTAssertEqual(result["protocolVersion"] as? Int, ios["protocolVersion"] as? Int)
 		XCTAssertEqual(result["minProtocolVersion"] as? Int, ios["minProtocolVersion"] as? Int)
 		XCTAssertEqual(result["implementation"] as? String, "ios")
-		// (QA only): the QA candidate declares exactly the approved QA capabilities on top of the spec list (BEAMIO_QA_BUILD, for
-			// identity.route-register.native.v1). Outside QA the extra list is empty, so the comparison is the spec list as before.
-			let qaExtra = BeamioConetChatProtocol.qaCapabilities
-			XCTAssertEqual(result["capabilities"] as? [String], (ios["capabilities"] as? [String] ?? []) + qaExtra)
-		for cap in BeamioConetChatProtocol.capabilities where !qaExtra.contains(cap) {
-			XCTAssertTrue(all.contains(cap), "\(cap) is not a spec capability")
-		}
+		let oldIos = try XCTUnwrap(ios["capabilities"] as? [String])
+		XCTAssertEqual(Array(v4Release.prefix(oldIos.count)), oldIos)
+		XCTAssertTrue(oldIos.allSatisfy { all.contains($0) })
+		#if BEAMIO_QA_BUILD
+		XCTAssertEqual(result["capabilities"] as? [String], v4Qa)
+		#else
+		XCTAssertEqual(result["capabilities"] as? [String], v4Release)
+		#endif
 		let version = try XCTUnwrap(result["sdkVersion"] as? String)
 		XCTAssertNotNil(version.range(of: #"^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$"#, options: .regularExpression), "X.Y.Z with an optional release suffix")
 	}
