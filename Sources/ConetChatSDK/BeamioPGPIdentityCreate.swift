@@ -109,13 +109,13 @@ public enum BeamioPGPIdentityCreate {
 	static func beginWrite(eoa: String) -> Bool {
 		completedLock.lock()
 		defer { completedLock.unlock() }
-		return writingAccounts.insert(eoa).inserted
+		return writingAccounts.insert(eoa.lowercased()).inserted
 	}
 
 	static func endWrite(eoa: String) {
 		completedLock.lock()
 		defer { completedLock.unlock() }
-		writingAccounts.remove(eoa)
+		writingAccounts.remove(eoa.lowercased())
 	}
 
 	/// The answer of the window for a repeat of its key, or nil when no window matches. Nothing is read or written.
@@ -169,6 +169,9 @@ public enum BeamioPGPIdentityCreate {
 	@discardableResult
 	public static func retryCleanupAtStart() -> Bool {
 		guard case .value(let eoa) = BeamioNativeAccountPointer.read(), !eoa.isEmpty else { return true }
+		guard beginWrite(eoa: eoa) else { return false }
+		defer { endWrite(eoa: eoa) }
+		guard recoverActivation(eoa: eoa) else { return false }
 		return BeamioChatPgpKeychain.retryCleanup(eoa: eoa)
 	}
 
@@ -176,6 +179,9 @@ public enum BeamioPGPIdentityCreate {
 	public static func prepare(eoa rawEoa: String, idempotencyKey: String) -> PrepareOutcome {
 		let eoa = rawEoa.lowercased()
 		guard !idempotencyKey.isEmpty else { return .failed("bad_request") }
+		guard beginWrite(eoa: eoa) else { return .failed("retry_write") }
+		defer { endWrite(eoa: eoa) }
+		guard recoverActivation(eoa: eoa) else { return .failed("retry_write") }
 		// an erase that was left behind (a flag) is tried again before anything new starts; while it is still owed, nothing starts (r2x s3: retry_write)
 		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .failed("retry_write") }
 		// the write path is not approved (no registration). The whole command answers waiting_registration, and it does not
@@ -221,6 +227,9 @@ public enum BeamioPGPIdentityCreate {
 	/// The native confirmation. Synchronous; the shell calls it off the main queue.
 	public static func confirm(eoa rawEoa: String, idempotencyKey: String) -> ConfirmOutcome {
 		let eoa = rawEoa.lowercased()
+		guard beginWrite(eoa: eoa) else { return .idempotent }
+		defer { endWrite(eoa: eoa) }
+		guard recoverActivation(eoa: eoa) else { return .retryWrite }
 		// the temporary key of an erase that is owed is used for nothing; the erase is tried at once, and while it fails the answer is retry_write (r2x s2, s3)
 		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryWrite }
 		guard let start = BeamioChatPgpKeychain.loadPending(eoa: eoa), start.idempotencyKey == idempotencyKey else {
@@ -282,8 +291,6 @@ public enum BeamioPGPIdentityCreate {
 		// The window closes before the chain write starts: a repeat after this point is a retry, not an in-flight repeat.
 		setInFlightIdentity(eoa: eoa, nil)
 		// One chain write at a time: a confirmation that arrives during a running write does not write again.
-		guard beginWrite(eoa: eoa) else { return .idempotent }
-		defer { endWrite(eoa: eoa) }
 		// the lock is judged once more right before the chain write
 		guard !BeamioPasscodeSession.shared.isLocked(eoa: eoa) else { return .cancelledLocked }
 		switch registration.register(eoa: eoa, publicArmor: pending.publicArmor, idempotencyKey: idempotencyKey, seen: pending.seen) {
@@ -295,26 +302,72 @@ public enum BeamioPGPIdentityCreate {
 	}
 
 	/// The registered identity becomes the local record: the pending key, its public key and the route it was registered with, written and read back. Then the pending key is erased.
+	/// Completes or rolls back a durable activation before any ordinary startup cleanup.
+	static func recoverActivation(eoa: String) -> Bool {
+		guard !BeamioChatPgpKeychain.activationTransactionUnreadable(eoa: eoa) else { return false }
+		guard let transaction = BeamioChatPgpKeychain.activationTransaction(eoa: eoa) else { return true }
+		if transaction.committed {
+			guard let active = BeamioChatPgpKeychain.loadDuringActivation(eoa: eoa),
+			      let identity = BeamioPGPRegistrar.identityOf(transaction.candidate.publicArmor),
+			      active.privateKeyArmor == transaction.candidate.privateArmor,
+			      active.publicKeyArmor == transaction.candidate.publicArmor,
+			      active.routePublicKeyArmor == transaction.routeArmor,
+			      active.eoa == eoa,
+			      active.pgpKeyId == identity.subkeyKeyID
+			else { return false }
+			guard BeamioChatPgpKeychain.clearPending(eoa: eoa) else { return false }
+			return BeamioChatPgpKeychain.clearActivationTransaction(eoa: eoa)
+		}
+		guard BeamioChatPgpKeychain.restoreRecordImage(eoa: eoa, transaction.old) else { return false }
+		return BeamioChatPgpKeychain.clearActivationTransaction(eoa: eoa)
+	}
+
 	static func activate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String) -> ConfirmOutcome {
-		guard let keyId = BeamioPGPRegistrar.identityOf(pending.publicArmor)?.subkeyKeyID else {
+		guard recoverActivation(eoa: eoa) else { return .failed("rollback_pending") }
+		guard !pending.privateArmor.isEmpty, !pending.publicArmor.isEmpty, !routeArmor.isEmpty,
+		      let publicIdentity = BeamioPGPRegistrar.identityOf(pending.publicArmor),
+		      let privateIdentity = BeamioPGPRegistrar.identityOf(pending.privateArmor),
+		      publicIdentity.fingerprint == privateIdentity.fingerprint,
+		      publicIdentity.subkeyKeyID == privateIdentity.subkeyKeyID,
+		      !publicIdentity.subkeyKeyID.isEmpty else {
 			return .failed("write_failed")
 		}
+		let keyId = publicIdentity.subkeyKeyID
+		var candidate = pending
+		candidate.routeArmor = routeArmor
+		let oldDomains = BeamioChatPgpKeychain.load(eoa: eoa)?.entryDomains ?? []
+		guard BeamioChatPgpKeychain.savePending(eoa: eoa, candidate),
+		      BeamioChatPgpKeychain.loadPending(eoa: eoa) == candidate,
+		      let old = BeamioChatPgpKeychain.recordImage(eoa: eoa) else { return .failed("write_failed") }
+		var transaction = BeamioChatPgpKeychain.ActivationTransaction(old: old, candidate: candidate, routeArmor: routeArmor)
+		guard BeamioChatPgpKeychain.saveActivationTransaction(eoa: eoa, transaction) else { return .failed("write_failed") }
 		let record = BeamioChatPgpKeychain.Secrets(
-			privateKeyArmor: pending.privateArmor, publicKeyArmor: pending.publicArmor, pgpKeyId: keyId,
-			routePublicKeyArmor: routeArmor, entryDomains: [], siNodes: [], mailboxIp: "", eoa: eoa
+			privateKeyArmor: candidate.privateArmor, publicKeyArmor: candidate.publicArmor, pgpKeyId: keyId,
+			routePublicKeyArmor: routeArmor,
+			entryDomains: oldDomains, siNodes: [], mailboxIp: "", eoa: eoa
 		)
 		guard BeamioChatPgpKeychain.save(record) else {
-			BeamioChatPgpKeychain.removeRecord(eoa: eoa)
-			return .failed("write_reverted")
+			return recoverActivation(eoa: eoa) ? .failed("write_reverted") : .failed("rollback_pending")
 		}
-		guard let back = BeamioChatPgpKeychain.load(eoa: eoa),
-		      back.privateKeyArmor == pending.privateArmor, back.publicKeyArmor == pending.publicArmor
+		guard let back = BeamioChatPgpKeychain.loadDuringActivation(eoa: eoa),
+		      back.privateKeyArmor == candidate.privateArmor, back.publicKeyArmor == candidate.publicArmor,
+		      back.pgpKeyId == keyId, back.eoa == eoa, back.routePublicKeyArmor == routeArmor,
+		      back.entryDomains == record.entryDomains,
+		      BeamioPGPRegistrar.identityOf(back.publicKeyArmor)?.fingerprint == BeamioPGPRegistrar.identityOf(candidate.publicArmor)?.fingerprint
 		else {
-			BeamioChatPgpKeychain.removeRecord(eoa: eoa)
-			return .failed("readback_failed")
+			return recoverActivation(eoa: eoa) ? .failed("readback_failed") : .failed("rollback_pending")
 		}
-		// The identity is registered and kept. An erase of the pending key that fails does not undo that: a flag is left, and the next start erases again.
-		if !BeamioChatPgpKeychain.clearPending(eoa: eoa) { BeamioChatPgpKeychain.markCleanupPending(eoa: eoa) }
+		transaction.committed = true
+		guard BeamioChatPgpKeychain.saveActivationTransaction(eoa: eoa, transaction) else {
+			if BeamioChatPgpKeychain.activationTransaction(eoa: eoa)?.committed == true {
+				_ = recoverActivation(eoa: eoa)
+				setCompletedIdentity(eoa: eoa, CompletedIdentity(idempotencyKey: pending.idempotencyKey, mode: Mode(rawValue: pending.mode) ?? .replace))
+				return .ok
+			}
+			return recoverActivation(eoa: eoa) ? .failed("write_reverted") : .failed("rollback_pending")
+		}
+		// A committed identity remains active if cleanup fails; the transaction drives a retry on the next start.
+		_ = recoverActivation(eoa: eoa)
 		setCompletedIdentity(eoa: eoa, CompletedIdentity(idempotencyKey: pending.idempotencyKey, mode: Mode(rawValue: pending.mode) ?? .replace))
 		return .ok
 	}
@@ -338,8 +391,10 @@ public enum BeamioPGPIdentityCreate {
 	/// a key that is already pending stays for the registration. Returns true when something was dropped.
 	@discardableResult
 	public static func cancel(eoa rawEoa: String) -> Bool {
-		setInFlightIdentity(eoa: rawEoa.lowercased(), nil)
 		let eoa = rawEoa.lowercased()
+		guard beginWrite(eoa: eoa) else { return false }
+		defer { endWrite(eoa: eoa) }
+		setInFlightIdentity(eoa: eoa, nil)
 		guard let pending = BeamioChatPgpKeychain.loadPending(eoa: eoa), pending.privateArmor.isEmpty else { return false }
 		// outside the create flow: a failed erase leaves a flag (nothing secret), and the next start erases again
 		if !BeamioChatPgpKeychain.clearPending(eoa: eoa) { BeamioChatPgpKeychain.markCleanupPending(eoa: eoa) }

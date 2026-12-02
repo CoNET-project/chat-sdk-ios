@@ -30,9 +30,10 @@ final class FirstIdentityReleaseEnabledTests: XCTestCase {
 	func testTheStatusEventsAreNotBehindTheQABuildFlag() throws {
 		let module = try source("BeamioConetChatModule.swift")
 		let start = try XCTUnwrap(module.range(of: "static func emitFirstIdentityStatus("))
-		let body = String(module[start.lowerBound...].prefix(700))
+		let body = String(module[start.lowerBound...].prefix(1800))
 		XCTAssertFalse(body.contains("BEAMIO_QA_BUILD"), "the status events are emitted in every build")
 		XCTAssertTrue(body.contains("emitEvent(event)"))
+		XCTAssertTrue(body.contains("pendingFirstIdentityTerminal"), "a terminal state is retained until the account sink reconnects")
 	}
 }
 #endif

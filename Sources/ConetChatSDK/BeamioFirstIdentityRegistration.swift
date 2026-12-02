@@ -104,13 +104,17 @@ public enum BeamioPGPRegistrar {
 	}
 
 	/// The route chosen for the pending identity: the one it already has, else a new choice, kept with the pending identity.
-	static func routeFor(eoa: String, pending: inout BeamioChatPgpKeychain.PendingIdentity) -> (routeKeyID: String, armor: String)? {
-		if !pending.routeKeyID.isEmpty, !pending.routeArmor.isEmpty { return (pending.routeKeyID, pending.routeArmor) }
-		guard let route = chooseRoute() else { return nil }
+	enum RouteFailure: Error { case unavailable, write }
+	static func routeFor(eoa: String, pending: inout BeamioChatPgpKeychain.PendingIdentity) -> Result<(routeKeyID: String, armor: String), RouteFailure> {
+		if !pending.routeKeyID.isEmpty, !pending.routeArmor.isEmpty {
+			guard BeamioChatPgpKeychain.loadPending(eoa: eoa) == pending else { return .failure(.write) }
+			return .success((pending.routeKeyID, pending.routeArmor))
+		}
+		guard let route = chooseRoute(), !route.routeKeyID.isEmpty, !route.armor.isEmpty else { return .failure(.unavailable) }
 		pending.routeKeyID = route.routeKeyID
 		pending.routeArmor = route.armor
-		_ = BeamioChatPgpKeychain.savePending(eoa: eoa, pending)
-		return route
+		guard BeamioChatPgpKeychain.savePending(eoa: eoa, pending), BeamioChatPgpKeychain.loadPending(eoa: eoa) == pending else { return .failure(.write) }
+		return .success(route)
 	}
 
 	/// Signs, posts and reads back the registration of `pending` (the private key is never sent: only the backup under the account key goes out). Single flight is the caller's.
@@ -121,7 +125,12 @@ public enum BeamioPGPRegistrar {
 		var pending = startPending
 		// r3 (decision 15): a passcode lock does not stop the submission; the signature below needs the key, and that is the refusal
 		guard let apiBase, apiBase.scheme?.lowercased() == "https" else { return .notReady("api") }
-		guard let route = routeFor(eoa: eoa, pending: &pending) else { return .notReady("route") }
+		let route: (routeKeyID: String, armor: String)
+		switch routeFor(eoa: eoa, pending: &pending) {
+		case .success(let value): route = value
+		case .failure(.unavailable): return .notReady("route")
+		case .failure(.write): return .notReady("route_write")
+		}
 		guard let identity = identityOf(pending.publicArmor) else { return .notReady("openpgp") }
 		let request = BeamioChatRouteRegister.Request(
 			keyID: identity.subkeyKeyID.uppercased(), publicKeyArmored: Data(pending.publicArmor.utf8).base64EncodedString(), routeKeyID: route.routeKeyID
@@ -199,9 +208,9 @@ public enum BeamioPGPRegistrar {
 /// The first identity of a new account, made by the SDK on its own once the account is unlocked and the chain shows no identity for it (0.1.15).
 ///
 /// S0 the local state (an unreadable key is never overwritten); S1 one read of the chain: the same key is the identity already (no event); a registration of
-/// another key, or a local key that is not on the chain, is recovered from the chain backup under the account key, and when that cannot be done (the backup
-/// is missing, does not open, or is not this key) one new key replaces the registration (rotation, the old messages become unreadable; accepted by the
-/// project); a trusted absence makes one key; S2 the prepared key is kept, never regenerated while it is pending; S3 the chain is read again before the
+/// another key is recovered from the chain backup under the account key when its original route is known. Explicit missing backup, authenticated
+/// decryption failure, invalid private key or fingerprint mismatch may authorize one replacement after a fresh chain read. A local key is retained
+/// even if the chain says unregistered. A trusted absence with no local key makes one key; S2 the prepared key is kept; S3 the chain is read again before the
 /// submission; S4 sign and post; S5 read back the key; S6 activate. A recovery that cannot be decided now (the read fails, the key is not available) rotates nothing.
 /// The lock of the passcode does not stop the run (r3, decision 15): the key of the account is the one the SDK holds.
 public enum BeamioFirstIdentityCoordinator {
@@ -238,8 +247,10 @@ public enum BeamioFirstIdentityCoordinator {
 		guard !eoa.isEmpty else { return .notReady("eoa") }
 		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return .retryLater("busy") }
 		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
+		guard BeamioPGPIdentityCreate.recoverActivation(eoa: eoa) else { return .retryLater("activation_recovery") }
 		// an erase that was left behind comes first
 		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryLater("cleanup") }
+		guard !BeamioChatPgpKeychain.pendingUnreadable(eoa: eoa) else { return .retryLater("pending_unreadable") }
 		var announced = false
 		let announce: (String?) -> Void = { reason in
 			guard !announced else { return }
@@ -261,19 +272,21 @@ public enum BeamioFirstIdentityCoordinator {
 			firstRead = read
 			let chain = read.snapshot
 			if isRegistered(chain) {
-				if let record, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) { return .active }
+				if let record, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) {
+					if record.hasRoutePublic { return .active }
+					if let held = pending, BeamioPGPRegistrar.sameKey(chain.publicArmor, held.publicArmor), !held.routeArmor.isEmpty {
+						return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil)
+					}
+					return .retryLater("route_unknown")
+				}
 				if let held = pending, !held.privateArmor.isEmpty, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, held.publicArmor) {
 					// the very key that was submitted: its activation, with the route it was sent with (a route is never guessed)
 					return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil)
 				}
 				return recoverOrRotate(eoa: eoa, chain: chain, record: record, pending: pending, announce: announce)
 			}
-			// a trusted absence on the chain: a local key that was never registered is discarded and made again only when it has no route (a record
-			// with a route is not touched)
-			if let record {
-				guard !record.hasRoutePublic else { return .retryLater("record_unregistered") }
-				guard BeamioChatPgpKeychain.removeRecord(eoa: eoa) else { return .retryLater("record_remove") }
-			}
+			// A local private key remains useful for historical ciphertext even without a mailbox route.
+			if record != nil { return .retryLater("record_unregistered") }
 		}
 
 		// S2: the prepared key is kept and submitted; without one, one key is made
@@ -303,7 +316,7 @@ public enum BeamioFirstIdentityCoordinator {
 			if before.exists, BeamioPGPRegistrar.sameKey(before.publicArmor, held.publicArmor) {
 				return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil)
 			}
-			return recoverOrRotate(eoa: eoa, chain: before, record: nil, pending: held, announce: announce)
+			return recoverOrRotate(eoa: eoa, chain: before, record: record, pending: held, announce: announce)
 		}
 
 		// S4 and S5: sign, post, read back
@@ -314,7 +327,7 @@ public enum BeamioFirstIdentityCoordinator {
 		case .conflict:
 			// another key is on the chain now: the recovery of that registration, or a rotation
 			guard case .success(let after) = readChain(eoa) else { return .retryLater("chain_read") }
-			return recoverOrRotate(eoa: eoa, chain: after.snapshot, record: nil, pending: held, announce: announce)
+			return recoverOrRotate(eoa: eoa, chain: after.snapshot, record: record, pending: held, announce: announce)
 		case .refused(let status): return .refused(status)
 		case .retryLater(let why): return .retryLater(why)
 		case .locked: return .notReady("locked")
@@ -325,50 +338,73 @@ public enum BeamioFirstIdentityCoordinator {
 	/// The chain holds a registration that is not the local key (or the local key is missing). Its backup is opened with the account key and checked against
 	/// the chain key: that key is recovered. A backup that cannot be used rotates to one new key. An answer that cannot be decided now changes nothing.
 	private static func recoverOrRotate(eoa: String, chain: AddressPGPChain.Snapshot, record: BeamioChatPgpKeychain.Secrets?,
-	                                    pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void) -> Outcome {
+	                                    pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void, depth: Int = 0) -> Outcome {
+		guard depth < 3 else { return .retryLater("chain_changed") }
+		guard chain.exists, !chain.publicArmor.isEmpty,
+		      let onChainIdentity = BeamioPGPRegistrar.identityOf(chain.publicArmor),
+		      !onChainIdentity.fingerprint.isEmpty, !onChainIdentity.subkeyKeyID.isEmpty
+		else { return .retryLater("recovery_required") }
 		let evaluation = recover(eoa, chain)
 		switch evaluation.state {
 		case "ok":
-			guard let armor = evaluation.armor, let chainPublic = evaluation.chainPublicArmor else { return .retryLater("recovery_required") }
-			// the route of the local record, else one chosen now (the chain holds no route; a choice is not a guess)
+			guard let armor = evaluation.armor, let chainPublic = evaluation.chainPublicArmor,
+			      BeamioPGPRegistrar.sameKey(chainPublic, chain.publicArmor),
+			      let restoredIdentity = BeamioPGPRegistrar.identityOf(armor),
+			      let chainIdentity = BeamioPGPRegistrar.identityOf(chainPublic),
+			      restoredIdentity.fingerprint == chainIdentity.fingerprint,
+			      restoredIdentity.subkeyKeyID == chainIdentity.subkeyKeyID else { return .retryLater("recovery_required") }
+			// Only a route known for this identity may be restored. The chain does not prove a newly chosen route is registered.
 			let route: String
-			if let record, record.hasRoutePublic {
+			if let record, record.hasRoutePublic, BeamioPGPRegistrar.sameKey(record.publicKeyArmor, chainPublic) {
 				route = record.routePublicKeyArmor
-			} else {
-				guard let chosen = BeamioPGPRegistrar.chooseRoute() else { return .notReady("route") }
-				route = chosen.armor
-			}
+			} else if let pending, BeamioPGPRegistrar.sameKey(pending.publicArmor, chainPublic) {
+				route = pending.routeArmor
+			} else { route = "" }
+			guard !route.isEmpty else { return .retryLater("route_unknown") }
+			guard case .success(let latest) = readChain(eoa) else { return .retryLater("chain_read") }
+			if latest.snapshot != chain { return recoverOrRotate(eoa: eoa, chain: latest.snapshot, record: record, pending: pending, announce: announce, depth: depth + 1) }
 			announce(nil)
-			let restored = BeamioChatPgpKeychain.PendingIdentity(privateArmor: armor, publicArmor: chainPublic, idempotencyKey: UUID().uuidString, seen: "recover", mode: "recover")
+			let restored = BeamioChatPgpKeychain.PendingIdentity(privateArmor: armor, publicArmor: chainPublic, idempotencyKey: UUID().uuidString,
+				seen: BeamioPGPIdentityCreate.seenToken(chain), mode: "recover", routeKeyID: pending?.routeKeyID ?? "", routeArmor: route)
+			guard BeamioChatPgpKeychain.savePending(eoa: eoa, restored), BeamioChatPgpKeychain.loadPending(eoa: eoa) == restored else { return .notReady("pending_write") }
 			return activated(eoa: eoa, pending: restored, routeArmor: route, reason: nil)
 		case "undetermined":
 			// no local key at all (neither the record nor a kept key): `local_key_missing`; a local key that is not the chain's: `recovery_required`
 			let hasLocalKey = record != nil || (pending.map { !$0.privateArmor.isEmpty } ?? false)
 			return .retryLater(hasLocalKey ? "recovery_required" : "local_key_missing")
-		default:
-			// the backup is missing, does not open, or is not this key: one new key replaces the registration
-			return rotate(eoa: eoa, pending: pending, announce: announce)
+		case "failed":
+			guard let failure = evaluation.failureClass,
+			      ["backup_missing", "authentication_failed", "invalid_private", "fingerprint_mismatch"].contains(failure) else {
+				return .retryLater("recovery_required")
+			}
+			return rotate(eoa: eoa, chain: chain, record: record, pending: pending, announce: announce, depth: depth)
+		default: return .retryLater("recovery_required")
 		}
 	}
 
 	/// Rotation: one key (the pending key when one is kept, else a new one) is posted with the replacement rule and read back for that key only.
-	private static func rotate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void) -> Outcome {
+	private static func rotate(eoa: String, chain: AddressPGPChain.Snapshot, record: BeamioChatPgpKeychain.Secrets?,
+	                           pending: BeamioChatPgpKeychain.PendingIdentity?, announce: (String?) -> Void, depth: Int) -> Outcome {
+		let seen = BeamioPGPIdentityCreate.seenToken(chain)
+		if let pending, pending.mode == "rotate", pending.seen != seen { return .retryLater("chain_changed") }
 		let fresh: BeamioChatPgpKeychain.PendingIdentity
 		if let kept = pending, !kept.privateArmor.isEmpty {
 			fresh = BeamioChatPgpKeychain.PendingIdentity(
-				privateArmor: kept.privateArmor, publicArmor: kept.publicArmor, idempotencyKey: kept.idempotencyKey, seen: kept.seen, mode: "rotate",
+				privateArmor: kept.privateArmor, publicArmor: kept.publicArmor, idempotencyKey: kept.idempotencyKey, seen: seen, mode: "rotate",
 				routeKeyID: kept.routeKeyID, routeArmor: kept.routeArmor
 			)
 		} else {
 			announce(nil)
 			guard case .success(let pair) = BeamioPGPIdentityCreate.generateKeyPair(eoa) else { return .notReady("generation") }
 			fresh = BeamioChatPgpKeychain.PendingIdentity(
-				privateArmor: pair.privateArmor, publicArmor: pair.publicArmor, idempotencyKey: UUID().uuidString, seen: "rotate", mode: "rotate"
+				privateArmor: pair.privateArmor, publicArmor: pair.publicArmor, idempotencyKey: UUID().uuidString, seen: seen, mode: "rotate"
 			)
 		}
 		guard BeamioChatPgpKeychain.savePending(eoa: eoa, fresh), let back = BeamioChatPgpKeychain.loadPending(eoa: eoa), back == fresh else {
 			return .notReady("pending_write")
 		}
+		guard case .success(let latest) = readChain(eoa) else { return .retryLater("chain_read") }
+		if latest.snapshot != chain { return recoverOrRotate(eoa: eoa, chain: latest.snapshot, record: record, pending: fresh, announce: announce, depth: depth + 1) }
 		announce(nil)
 		switch BeamioPGPRegistrar.submitAndVerify(eoa: eoa, pending: fresh, replacing: true) {
 		case .verified(let armor):
@@ -481,7 +517,7 @@ enum BeamioFirstIdentityScheduler {
 			if pendingReported, !terminalState { return }
 			if state == "identity_pending" { pendingReported = true }
 			if terminalState { markTerminal(eoa) }
-			BeamioConetChatModule.emitFirstIdentityStatus(state: state, reason: reason, attempt: attempt, retryAfterMs: retryAfterMs)
+			BeamioConetChatModule.emitFirstIdentityStatus(state: state, reason: reason, attempt: attempt, retryAfterMs: retryAfterMs, account: eoa)
 			lastEventAt = now()
 		}
 
@@ -550,7 +586,8 @@ enum BeamioFirstIdentityScheduler {
 			}
 		}
 		// the plan is used up without a registration: the page is told that the identity is pending (nothing is made again by this schedule)
-		schedule.report("identity_pending", reason: schedule.submitted ? "readback_timeout" : "read_unavailable")
+		schedule.report("identity_pending", reason: schedule.lastReason == "submit_5xx" ? "readback_timeout" :
+			(schedule.lastReason ?? (schedule.submitted ? "readback_timeout" : "read_unavailable")))
 	}
 
 	/// Forgets the accounts of this process (the running set and the terminal latch), so that one test's `registered` does not silence the next (tests only).

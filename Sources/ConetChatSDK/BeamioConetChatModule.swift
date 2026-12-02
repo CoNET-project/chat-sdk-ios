@@ -147,6 +147,7 @@ public enum BeamioConetChatModule {
 	private static let lock = NSLock()
 	private static var session: Session?
 	private static var emit: WebEmit?
+	private static var pendingFirstIdentityTerminal: [String: [String: Any]] = [:]
 	private static let listen = BeamioConetChatListenSession()
 	private static var voiceSessions = Set<String>()
 
@@ -663,12 +664,22 @@ public enum BeamioConetChatModule {
 	/// conflict_other_key, readback_timeout, local_key_missing, local_key_unreadable, recovery_required, awaiting_unlock, rotated); the optional `attempt` and
 	/// `retryAfterMs`. Any other reason is not sent. Only these keys, and nothing about a key, an armor, a fingerprint, a signature, a tag or a password.
 	/// In every build since 0.1.15 (the project's approval, 2026-12-02).
-	static func emitFirstIdentityStatus(state: String, reason: String? = nil, attempt: Int? = nil, retryAfterMs: Int? = nil) {
+	static func emitFirstIdentityStatus(state: String, reason: String? = nil, attempt: Int? = nil, retryAfterMs: Int? = nil, account: String? = nil) {
 		var event: [String: Any] = ["type": "firstIdentityStatus", "state": state]
 		if let reason, BeamioFirstIdentityScheduler.reasons.contains(reason) { event["reason"] = reason }
 		if let attempt { event["attempt"] = attempt }
 		if let retryAfterMs { event["retryAfterMs"] = retryAfterMs }
-		emitEvent(event)
+		if (state == "registered" || state == "failed"), let account {
+			let out: [String: Any] = ["action": "chatModuleEvent", "event": event]
+			DispatchQueue.main.async {
+				self.lock.lock()
+				let current = self.session?.eoa
+				self.lock.unlock()
+				self.nativeObserver?(out)
+				if current == account, let sink = self.emit { sink(out) }
+				else { self.pendingFirstIdentityTerminal[account] = event }
+			}
+		} else { emitEvent(event) }
 		#if BEAMIO_TEST_HOOKS
 		firstIdentityStatusForTests.append(event)
 		#endif
@@ -676,6 +687,10 @@ public enum BeamioConetChatModule {
 
 	#if BEAMIO_TEST_HOOKS
 	static var firstIdentityStatusForTests: [[String: Any]] = []
+	static func detachFirstIdentitySinkForTests() {
+		emit = nil
+		pendingFirstIdentityTerminal = [:]
+	}
 	#endif
 
 	/// The one `pgpIdentityCreateResult` for the prepared command. Nil code: no event.
@@ -755,6 +770,14 @@ public enum BeamioConetChatModule {
 
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit) {
 		self.emit = emit
+		DispatchQueue.main.async {
+			self.lock.lock()
+			let account = self.session?.eoa
+			self.lock.unlock()
+			if let account, let event = self.pendingFirstIdentityTerminal.removeValue(forKey: account) {
+				emit(["action": "chatModuleEvent", "event": event])
+			}
+		}
 		// 25.52Y.70 第 4 項 (takeover item 1): the session start establishes the native-key snapshot if it is unknown. With it unknown, the command
 		// is answered here: nothing is read from the store, nothing is written, and the startup steps below do not run.
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()

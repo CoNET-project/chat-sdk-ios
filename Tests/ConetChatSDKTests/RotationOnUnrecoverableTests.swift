@@ -39,11 +39,33 @@ final class RotationOnUnrecoverableTests: XCTestCase {
 		XCTAssertEqual(world.record?.publicKeyArmor, FirstIdentityWorld.publicA, "the new key is the record after its read back")
 	}
 
-	func testAnUndecryptableBackupRotatesTheSame() {
+	func testAuthenticatedBackupFailureRotatesTheSame() {
 		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicB)
-		world.recovery = unrecoverable("decrypt_failed", "pgp_backup_undecryptable")
+		world.recovery = unrecoverable("authentication_failed", "pgp_backup_undecryptable")
 		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated("rotated"))
 		XCTAssertEqual(world.generated, 1)
+	}
+
+	func testGenericDecryptFailureDoesNotRotate() {
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicB)
+		world.recovery = unrecoverable("decrypt_failed", "pgp_backup_undecryptable")
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("recovery_required"))
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertTrue(world.posts.isEmpty)
+	}
+
+	func testAnotherDeviceChangesChainDuringGenerationSoNoPostUsesStaleDecision() {
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicB)
+		world.recovery = unrecoverable("backup_missing", "pgp_backup_missing")
+		BeamioPGPIdentityCreate.generateKeyPair = { [unowned self] _ in
+			self.world.generated += 1
+			self.world.onChain = FirstIdentityWorld.registered("-----BEGIN PGP PUBLIC KEY BLOCK-----\nthird-device\n-----END PGP PUBLIC KEY BLOCK-----")
+			return .success((FirstIdentityWorld.privateA, FirstIdentityWorld.publicA))
+		}
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("chain_changed"))
+		XCTAssertEqual(world.generated, 1)
+		XCTAssertEqual(world.posts.count, 0)
+		XCTAssertGreaterThanOrEqual(world.recoveries, 2, "the changed snapshot is re-evaluated")
 	}
 
 	func testAFingerprintMismatchRotatesTheSame() {
@@ -85,8 +107,11 @@ final class RotationOnUnrecoverableTests: XCTestCase {
 
 	/// A rotation that was started and not finished goes on with its pending key: no second key is made.
 	func testAResumedRotationReusesThePendingKey() {
-		world.seedPending(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA, mode: "rotate")
 		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicB)
+		world.seedPending(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA, mode: "rotate")
+		var kept = try! XCTUnwrap(world.pending)
+		kept.seen = BeamioPGPIdentityCreate.seenToken(world.onChain)
+		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, kept))
 		world.recovery = unrecoverable("backup_missing", "pgp_backup_missing")
 		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated("rotated"))
 		XCTAssertEqual(world.generated, 0)

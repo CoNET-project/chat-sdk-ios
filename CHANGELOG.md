@@ -21,9 +21,15 @@ host's single RPC endpoint keeps working, and the SDK uses its own default node 
   returns `not_ready`; an RPC failure or invalid answer still returns `not_ready` and cannot mean an unoccupied tag.
 - The Beamio API origin defaults to `https://beamio.ca`.
 - The chain already holds a registration for the account and the device does not hold that key: the backup is opened with the account key and checked
-  against the chain key, and the key is recovered (activated, no event). When that is not possible (the backup is missing, does not open, or the
-  fingerprint does not match), one new key replaces the registration (`rotated`). Messages sealed to the old key become unreadable; this is accepted.
-  A recovery that cannot be decided now (the read fails, the account key is not held) changes nothing and retries.
+  against the chain key. Rotation is allowed only for an explicit missing backup, authenticated decryption failure, invalid recovered private key, or
+  fingerprint/subkey mismatch. A generic decrypt error, unsupported format, unavailable parser, wallet key failure, or contradictory chain fields
+  changes nothing and retries. The chain is read again before a recovery activation or rotation POST; a changed snapshot is re-evaluated.
+- A candidate and its route are saved and read back before POST. Activation keeps a durable old-record snapshot and commit marker, and rolls back and
+  verifies the old record after a failed write. Startup reconciles an incomplete activation before ordinary cleanup. Existing local keys, including
+  keys without a route, are retained for historical ciphertext. An unknown original route remains pending until a verified repair contract exists.
+- Pending identities use one versioned Keychain item. Existing Keychain items are updated in place; Add is used only after ItemNotFound. Terminal
+  first-identity status waits per account for a reconnected event sink. Backup decoding accepts protocol ASCII whitespace and distinguishes format
+  uncertainty from authenticated decryption failure for rotation decisions.
 - A prepared identity whose private key was lost is not used: the chain is read first, and nothing is generated before that read.
 - An unreadable local key is never overwritten.
 - The passcode lock does not stop the run (decision 15). An identity that exists (same key on the chain) is reconciled silently: no `registered`.
@@ -44,7 +50,8 @@ host's single RPC endpoint keeps working, and the SDK uses its own default node 
 - The registered shared vector `chat-daemon-vectors.v1.json` (sha256 `ce5fad63…`) lists 18 iOS names; the shipped list now has 19. The conformance test
   `HelloShippedListTests.testTheSharedVectorFileIsTheRegisteredOneAndItsIosListIsTheShippedList` fails until the spec publishes a new vector and its
   sha is registered. The vector file was not edited.
-- A local key with a route that the chain shows as absent is not touched (`record_unregistered`), as before.
+- Any local key that the chain shows as absent is retained (`record_unregistered`), including an unrouted key. A confirmed historical route repair
+  needs a separate server contract; a newly chosen route is not treated as an already registered route.
 
 ## Unreleased (planned tag `v0.1.14`)
 

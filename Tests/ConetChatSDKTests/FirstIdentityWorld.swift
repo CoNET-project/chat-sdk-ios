@@ -92,7 +92,8 @@ final class FirstIdentityWorld {
 			return .success((self.nextKey.privateArmor, self.nextKey.publicArmor))
 		}
 		BeamioPGPRegistrar.identityOf = { armor in
-			(String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
+			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
+			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
 		}
 		BeamioPGPRegistrar.chooseRoute = { ("node1.test", FirstIdentityWorld.routeArmor) }
 		BeamioPGPRegistrar.sign = { [unowned self] account, privateArmor, request, _, _, nonce in

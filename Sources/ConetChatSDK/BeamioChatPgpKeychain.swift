@@ -104,8 +104,19 @@ public enum BeamioChatPgpKeychain {
 
 	/// The record of one account, or nil when that account has no PGP private key on this device.
 	public static func load(eoa rawEoa: String) -> Secrets? {
+		loadRecord(eoa: rawEoa, allowActivation: false)
+	}
+
+	static func loadDuringActivation(eoa: String) -> Secrets? {
+		loadRecord(eoa: eoa, allowActivation: true)
+	}
+
+	private static func loadRecord(eoa rawEoa: String, allowActivation: Bool) -> Secrets? {
 		let eoa = normalized(rawEoa)
-		guard !eoa.isEmpty, !restoreIncomplete(eoa: eoa) else { return nil }
+		guard !eoa.isEmpty,
+		      read(account: scoped(fieldRestoreIncomplete, eoa)) == nil,
+		      (allowActivation || !activationTransactionUnreadable(eoa: eoa) && activationTransaction(eoa: eoa)?.committed != false)
+		else { return nil }
 		adoptLegacyRecord(eoa: eoa)
 		guard let privateArmor = keyValue(fieldPrivate, eoa),
 		      privateArmor.contains("BEGIN PGP PRIVATE KEY")
@@ -410,7 +421,7 @@ public enum BeamioChatPgpKeychain {
 	/// A new identity in progress (pgpIdentityCreate, spec and). `privateArmor` and `publicArmor` are empty
 	/// while the user has not confirmed yet ("prepared"). `seen` is the on-chain state the user saw (S_seen), kept natively.
 	/// This is not a record: a restored or created identity is written to the record fields only when it is complete.
-	public struct PendingIdentity: Equatable {
+	public struct PendingIdentity: Equatable, Codable {
 		public var privateArmor: String
 		public var publicArmor: String
 		public var idempotencyKey: String
@@ -435,42 +446,133 @@ public enum BeamioChatPgpKeychain {
 	private static let fieldPendingPrivate = "pendingPgpPrivateArmor"
 	private static let fieldPendingPublic = "pendingPgpPublicArmor"
 	private static let fieldPendingMeta = "pendingPgpMetaJson"
-	private static let pendingFields = [fieldPendingPrivate, fieldPendingPublic, fieldPendingMeta]
+	private static let fieldPendingV2 = "pendingPgpIdentityV2"
+	private static let pendingFields = [fieldPendingV2, fieldPendingPrivate, fieldPendingPublic, fieldPendingMeta]
 
-	/// Stores the pending identity of `eoa`. The meta item (idempotency key and S_seen) is written last.
+	/// Stores one versioned candidate and verifies the complete value before it may be used.
 	@discardableResult
 	public static func savePending(eoa rawEoa: String, _ pending: PendingIdentity) -> Bool {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return false }
-		var meta: [String: String] = ["idempotencyKey": pending.idempotencyKey, "seen": pending.seen, "mode": pending.mode]
-		if !pending.routeKeyID.isEmpty { meta["routeKeyID"] = pending.routeKeyID }
-		if !pending.routeArmor.isEmpty { meta["routeArmor"] = pending.routeArmor }
-		guard let data = try? JSONSerialization.data(withJSONObject: meta), let json = String(data: data, encoding: .utf8) else {
-			return false
+		guard let encoded = try? JSONEncoder().encode(pending),
+		      let text = String(data: encoded, encoding: .utf8),
+		      write(account: scoped(fieldPendingV2, eoa), value: text),
+		      let back = read(account: scoped(fieldPendingV2, eoa)),
+		      (try? JSONDecoder().decode(PendingIdentity.self, from: Data(back.utf8))) == pending else { return false }
+		// Retire the old three-item candidate only after the new item has read back in full.
+		for field in [fieldPendingPrivate, fieldPendingPublic, fieldPendingMeta] {
+			guard delete(account: scoped(field, eoa)) else { return false }
 		}
-		var ok = write(account: scoped(fieldPendingPrivate, eoa), value: pending.privateArmor)
-		ok = write(account: scoped(fieldPendingPublic, eoa), value: pending.publicArmor) && ok
-		ok = write(account: scoped(fieldPendingMeta, eoa), value: json) && ok
-		return ok
+		return true
+	}
+
+	/// The three-field layout is read only during migration. The versioned item is the single commit point for new candidates.
+	private static func loadLegacyPending(eoa: String) -> PendingIdentity? {
+		guard let json = read(account: scoped(fieldPendingMeta, eoa)), let data = json.data(using: .utf8),
+		      let meta = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return nil }
+		return PendingIdentity(privateArmor: read(account: scoped(fieldPendingPrivate, eoa)) ?? "",
+		                       publicArmor: read(account: scoped(fieldPendingPublic, eoa)) ?? "",
+		                       idempotencyKey: meta["idempotencyKey"] ?? "", seen: meta["seen"] ?? "",
+		                       mode: meta["mode"] ?? "replace", routeKeyID: meta["routeKeyID"] ?? "", routeArmor: meta["routeArmor"] ?? "")
 	}
 
 	/// The pending identity of `eoa`, or nil.
 	public static func loadPending(eoa rawEoa: String) -> PendingIdentity? {
 		let eoa = normalized(rawEoa)
 		// a pending identity whose erase is owed is not read for anything (r2x s2)
-		guard !eoa.isEmpty, !cleanupPending(eoa: eoa), let json = read(account: scoped(fieldPendingMeta, eoa)),
-		      let data = json.data(using: .utf8),
-		      let meta = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-		else { return nil }
-		return PendingIdentity(
-			privateArmor: read(account: scoped(fieldPendingPrivate, eoa)) ?? "",
-			publicArmor: read(account: scoped(fieldPendingPublic, eoa)) ?? "",
-			idempotencyKey: meta["idempotencyKey"] ?? "",
-			seen: meta["seen"] ?? "",
-			mode: meta["mode"] ?? "replace",
-			routeKeyID: meta["routeKeyID"] ?? "",
-			routeArmor: meta["routeArmor"] ?? ""
-		)
+		guard !eoa.isEmpty, !cleanupPending(eoa: eoa), !pendingUnreadable(eoa: eoa) else { return nil }
+		if let text = read(account: scoped(fieldPendingV2, eoa)) {
+			return try? JSONDecoder().decode(PendingIdentity.self, from: Data(text.utf8))
+		}
+		guard let old = loadLegacyPending(eoa: eoa) else { return nil }
+		return savePending(eoa: eoa, old) ? old : nil
+	}
+
+	static func pendingUnreadable(eoa rawEoa: String) -> Bool {
+		let eoa = normalized(rawEoa)
+		let account = scoped(fieldPendingV2, eoa)
+		if !itemReadable(field: fieldPendingV2, account: account) { return true }
+		if let text = read(account: account) {
+			return (try? JSONDecoder().decode(PendingIdentity.self, from: Data(text.utf8))) == nil
+		}
+		for field in [fieldPendingPrivate, fieldPendingPublic, fieldPendingMeta] {
+			if !itemReadable(field: field, account: scoped(field, eoa)) { return true }
+		}
+		let hasMeta = read(account: scoped(fieldPendingMeta, eoa)) != nil
+		if hasMeta { return loadLegacyPending(eoa: eoa) == nil }
+		return read(account: scoped(fieldPendingPrivate, eoa)) != nil || read(account: scoped(fieldPendingPublic, eoa)) != nil
+	}
+
+	/// A durable copy of every scoped value and the exact K item, including its metadata.
+	struct RecordImage: Codable, Equatable {
+		var k: String?
+		var scoped: [String: String]
+	}
+
+	struct ActivationTransaction: Codable, Equatable {
+		var version: Int = 1
+		var old: RecordImage
+		var candidate: PendingIdentity
+		var routeArmor: String
+		var committed: Bool = false
+	}
+
+	private static let fieldActivationTransaction = "activationTransactionV1"
+	private static func transactionAccount(_ eoa: String) -> String { scoped(fieldActivationTransaction, eoa) }
+
+	static func recordImage(eoa rawEoa: String) -> RecordImage? {
+		let eoa = normalized(rawEoa)
+		guard scopedItemsReadable(eoa: eoa), !eoa.isEmpty else { return nil }
+		var values: [String: String] = [:]
+		for field in recordFields {
+			guard case .success(let value) = readExact(account: scoped(field, eoa)) else { return nil }
+			if let value { values[field] = value }
+		}
+		guard case .success(let rawK) = readExact(account: kAccount(eoa: eoa), service: kService) else { return nil }
+		switch readK(eoa: eoa) {
+		case .record(let decoded):
+			guard let rawK, decodeK(rawK) == .record(decoded) else { return nil }
+		case .absent: guard rawK == nil else { return nil }
+		case .unreadable: return nil
+		}
+		return RecordImage(k: rawK, scoped: values)
+	}
+
+	static func activationTransaction(eoa rawEoa: String) -> ActivationTransaction? {
+		let eoa = normalized(rawEoa)
+		guard let text = read(account: transactionAccount(eoa)) else { return nil }
+		guard let transaction = try? JSONDecoder().decode(ActivationTransaction.self, from: Data(text.utf8)), transaction.version == 1 else { return nil }
+		return transaction
+	}
+
+	static func activationTransactionUnreadable(eoa rawEoa: String) -> Bool {
+		let eoa = normalized(rawEoa)
+		return !itemReadable(field: fieldActivationTransaction, account: transactionAccount(eoa)) ||
+			(read(account: transactionAccount(eoa)) != nil && activationTransaction(eoa: eoa) == nil)
+	}
+
+	static func saveActivationTransaction(eoa rawEoa: String, _ transaction: ActivationTransaction) -> Bool {
+		let eoa = normalized(rawEoa)
+		guard let data = try? JSONEncoder().encode(transaction), let text = String(data: data, encoding: .utf8),
+		      write(account: transactionAccount(eoa), value: text) else { return false }
+		return activationTransaction(eoa: eoa) == transaction
+	}
+
+	static func clearActivationTransaction(eoa rawEoa: String) -> Bool {
+		delete(account: transactionAccount(normalized(rawEoa)))
+	}
+
+	static func restoreRecordImage(eoa rawEoa: String, _ image: RecordImage) -> Bool {
+		let eoa = normalized(rawEoa)
+		let kAccount = kAccount(eoa: eoa)
+		let kOK = image.k.map { write(account: kAccount, value: $0, service: kService) } ?? delete(account: kAccount, service: kService)
+		var ok = kOK
+		for field in recordFields {
+			let account = scoped(field, eoa)
+			let fieldOK = image.scoped[field].map { write(account: account, value: $0) } ?? delete(account: account)
+			ok = fieldOK && ok
+		}
+		return ok && recordImage(eoa: eoa) == image
 	}
 
 	/// Forgets the pending identity of `eoa` (cancel, a CAS conflict, or a completed registration).
@@ -591,7 +693,8 @@ public enum BeamioChatPgpKeychain {
 	static func restoreIncomplete(eoa rawEoa: String) -> Bool {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return false }
-		return read(account: scoped(fieldRestoreIncomplete, eoa)) != nil
+		return read(account: scoped(fieldRestoreIncomplete, eoa)) != nil ||
+			activationTransactionUnreadable(eoa: eoa) || activationTransaction(eoa: eoa)?.committed == false
 	}
 
 	/// Marks the scoped record of `eoa` as an incomplete restore: its rollback did not complete. The mark is one more scoped item; nothing else of the
@@ -645,6 +748,7 @@ public enum BeamioChatPgpKeychain {
 	public static func recordState(eoa rawEoa: String) -> RecordState {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return .absent }
+		guard !restoreIncomplete(eoa: eoa) else { return .unreadable }
 		guard scopedItemsReadable(eoa: eoa) else { return .unreadable }
 		guard let privateArmor = keyValue(fieldPrivate, eoa) else {
 			// Scoped items without a private key are not a record: the restore may write over them, and a rollback keeps them.
@@ -776,6 +880,14 @@ public enum BeamioChatPgpKeychain {
 		static var testWriteBudget: Int?
 		/// Test seam: fields that the write budget does not count, so a marker can be written after a failed rollback.
 		static var testWriteBudgetExemptFields: Set<String> = []
+		static var testFailWriteContains: [String] = []
+		static var testFailWriteOnceContains: [String] = []
+		static var testFailWriteOnNth: (contains: String, nth: Int)?
+		static var testReadCorruptContains: [String] = []
+		static var testLastUpdateStatus: OSStatus?
+		static var testForcedUpdateStatus: OSStatus?
+		static var testForcedAddStatus: OSStatus?
+		static var testSecurityOperationCalls: [String] = []
 	#endif
 
 	// MARK: - K record (25.52Y.77 第 2 条, 25.52Z.3 第 7 项)
@@ -958,28 +1070,51 @@ public enum BeamioChatPgpKeychain {
 		accountKey(eoa: eoa) + "|" + field
 	}
 
-	private static func read(account: String, service: String = BeamioChatPgpKeychain.service) -> String? {
+	private enum ExactReadError: Error { case unavailable }
+
+	private static func readExact(account: String, service: String = BeamioChatPgpKeychain.service) -> Result<String?, ExactReadError> {
 		#if BEAMIO_TEST_HOOKS
-		if let memory { return memory.values[account] }
+		if let memory {
+			if testReadCorruptContains.contains(where: { account.contains($0) }), memory.values[account] != nil { return .success("corrupt-readback") }
+			return .success(memory.values[account])
+		}
 		#endif
-		let query: [String: Any] = [
+		var query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 			kSecReturnData as String: true,
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
+		#if BEAMIO_TEST_HOOKS && os(macOS)
+		if service.hasSuffix(".integration-test") { query[kSecUseDataProtectionKeychain as String] = true }
+		#endif
 		var item: CFTypeRef?
 		let status = SecItemCopyMatching(query as CFDictionary, &item)
+		if status == errSecItemNotFound { return .success(nil) }
 		guard status == errSecSuccess, let data = item as? Data,
-		      let s = String(data: data, encoding: .utf8), !s.isEmpty
-		else { return nil }
-		return s
+		      let text = String(data: data, encoding: .utf8) else { return .failure(.unavailable) }
+		return .success(text)
+	}
+
+	private static func read(account: String, service: String = BeamioChatPgpKeychain.service) -> String? {
+		guard case .success(let value) = readExact(account: account, service: service), let value, !value.isEmpty else { return nil }
+		return value
 	}
 
 	@discardableResult
 	private static func write(account: String, value: String, service: String = BeamioChatPgpKeychain.service) -> Bool {
 		#if BEAMIO_TEST_HOOKS
+		if testFailWriteContains.contains(where: { account.contains($0) }) { return false }
+		if let index = testFailWriteOnceContains.firstIndex(where: { account.contains($0) }) {
+			testFailWriteOnceContains.remove(at: index)
+			return false
+		}
+		if var delayed = testFailWriteOnNth, account.contains(delayed.contains) {
+			delayed.nth -= 1
+			testFailWriteOnNth = delayed.nth == 0 ? nil : delayed
+			if delayed.nth == 0 { return false }
+		}
 		if let memory {
 			if let budget = testWriteBudget, !testWriteBudgetExemptFields.contains(where: { account.hasSuffix("|" + $0) }) {
 				guard budget > 0 else { return false }
@@ -990,22 +1125,54 @@ public enum BeamioChatPgpKeychain {
 		}
 		#endif
 		guard let data = value.data(using: .utf8) else { return false }
-		let base: [String: Any] = [
+		var base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		SecItemDelete(base as CFDictionary)
+		#if BEAMIO_TEST_HOOKS && os(macOS)
+		if service.hasSuffix(".integration-test") { base[kSecUseDataProtectionKeychain as String] = true }
+		#endif
+		#if BEAMIO_TEST_HOOKS
+		testSecurityOperationCalls.append("update")
+		let update = testForcedUpdateStatus ?? SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+		#else
+		let update = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+		#endif
+		#if BEAMIO_TEST_HOOKS
+		testLastUpdateStatus = update
+		#endif
+		if update == errSecSuccess { return true }
+		guard update == errSecItemNotFound else { return false }
 		var add = base
 		add[kSecValueData as String] = data
 		add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+		#if BEAMIO_TEST_HOOKS
+		testSecurityOperationCalls.append("add")
+		let status = testForcedAddStatus ?? SecItemAdd(add as CFDictionary, nil)
+		#else
 		let status = SecItemAdd(add as CFDictionary, nil)
+		#endif
 		return status == errSecSuccess
 	}
 
 	#if BEAMIO_TEST_HOOKS
 	/// Test seam: account names (full scoped names) whose erase fails.
 	static var testFailDeleteContains: [String] = []
+	/// Executes the real Security Add and Update branches with a disposable account when the test host has Keychain access.
+	static func testSecurityAddUpdateRoundTrip() -> String? {
+		guard memory == nil else { return "memory_enabled" }
+		let account = "beamio-pgp-write-test-" + UUID().uuidString
+		let testService = service + ".integration-test"
+		defer { _ = delete(account: account, service: testService) }
+		guard write(account: account, value: "first", service: testService) else { return nil }
+		guard read(account: account, service: testService) == "first" else { return "add_readback" }
+		guard write(account: account, value: "second", service: testService) else { return "update_write" }
+		return read(account: account, service: testService) == "second" ? "ok" : "update_readback"
+	}
+	static func testWriteStatusBranch() -> Bool {
+		write(account: "test-branch", value: "opaque", service: service + ".integration-test")
+	}
 	#endif
 
 	/// True when the item is gone (erased, or it was not there). A Keychain error other than "not found" is a failed erase.
@@ -1018,11 +1185,14 @@ public enum BeamioChatPgpKeychain {
 			return true
 		}
 		#endif
-		let base: [String: Any] = [
+		var base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
+		#if BEAMIO_TEST_HOOKS && os(macOS)
+		if service.hasSuffix(".integration-test") { base[kSecUseDataProtectionKeychain as String] = true }
+		#endif
 		let status = SecItemDelete(base as CFDictionary)
 		return status == errSecSuccess || status == errSecItemNotFound
 	}

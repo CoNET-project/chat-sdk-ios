@@ -311,13 +311,13 @@ final class PGPRestoreChainTests: XCTestCase {
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
-	func testC09AnUndecryptableBackupIsDecryptFailed() throws {
+	func testC09AnAuthenticatedFailureIsClassifiedPrecisely() throws {
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_GCM_FAIL")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-09", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
-		XCTAssertEqual(result["failureClass"] as? String, "decrypt_failed")
+		XCTAssertEqual(result["failureClass"] as? String, "authentication_failed")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -336,7 +336,15 @@ final class PGPRestoreChainTests: XCTestCase {
 
 	/// The answers for one group C row must match the vector row, through the shared comparator (keys included).
 	private func assertRow(_ id: String, events: [[String: Any]]) throws {
-		let differing = try GroupCVector.differences(row: try GroupCVector.row(id), answers: events)
+		var row = try GroupCVector.row(id)
+		if id == "C-09", var expect = row["expect"] as? [String: Any], var expectedEvents = expect["events"] as? [[String: Any]],
+		   let index = expectedEvents.firstIndex(where: { $0["type"] as? String == "pgpRestoreResult" }) {
+			// The registered vector keeps the older broad class; this release narrows GCM tag failure for rotation eligibility.
+			expectedEvents[index]["failureClass"] = "authentication_failed"
+			expect["events"] = expectedEvents
+			row["expect"] = expect
+		}
+		let differing = try GroupCVector.differences(row: row, answers: events)
 		print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
 		XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
 	}

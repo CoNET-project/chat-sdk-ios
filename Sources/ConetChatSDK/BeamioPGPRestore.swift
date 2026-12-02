@@ -76,14 +76,18 @@ enum BeamioPGPRestoreCommands {
 		case .failure: return retry()
 		}
 		let armor: String
-		switch BeamioPGPBackup.decrypt(base64: chain.backupBase64, passwordString: password) {
+		switch BeamioPGPBackup.decryptDetailed(base64: chain.backupBase64, passwordString: password) {
 		case .success(let value): armor = value
-		case .failure: return failed("decrypt_failed", code: "pgp_backup_undecryptable")
+		case .failure(.invalidFormat): return retry()
+		case .failure(.authenticationFailed): return failed("authentication_failed", code: "pgp_backup_undecryptable")
+		case .failure(.invalidPlaintext): return retry()
 		}
 		// The identity checks need the X-19 framework. Without it, nothing can be called verified: a retry, not a failure.
-		guard let restored = BeamioPGPBackup.keyIdentity(armor: armor) else {
-			return BeamioPGPNative.linked ? failed("decrypt_failed", code: "pgp_backup_invalid") : retry()
+		guard armor.contains("-----BEGIN PGP PRIVATE KEY BLOCK-----") else {
+			return failed("invalid_private", code: "pgp_backup_invalid")
 		}
+		// A parser rejection of armored material could also be an unsupported key format; it is not proof that rotation is safe.
+		guard let restored = BeamioPGPBackup.keyIdentity(armor: armor) else { return retry() }
 		guard let onChain = BeamioPGPBackup.keyIdentity(armor: chain.publicArmor) else { return retry() }
 		// Step 5: primary fingerprint and subkey key ID must both match the on-chain record.
 		guard restored.fingerprint == onChain.fingerprint, restored.subkeyKeyID == onChain.subkeyKeyID else {
@@ -114,6 +118,8 @@ enum BeamioPGPRestoreCommands {
 	/// - a present record of the same identity is `already_exists`; another identity is `not_ready`;
 	/// - an absent record is written and read back, and a failed write is rolled back.
 	static func writeLocal(eoa: String, evaluation e: Evaluation, stillUnlocked: () -> Bool = { true }) -> (code: String, state: String) {
+		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return ("not_ready", "undetermined") }
+		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
 		guard let armor = e.armor, let publicArmor = e.chainPublicArmor, let subkey = e.chainSubkeyKeyID else {
 			return ("write_failed", "undetermined")
 		}

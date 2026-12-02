@@ -48,15 +48,23 @@ final class PGPBackupRestoreTests: XCTestCase {
 		}
 	}
 
-	/// D-2: the PWA accepts whitespace in the base64 (ok_lenient); the native restore is strict and refuses it. Recorded as a
-	/// divergence, not changed to match.
-	func testDivergenceD2IsRefusedByTheStrictNativeDecoder() throws {
+	/// D-2 is intentionally resolved in 0.1.15; the shared source vector still awaits its separate publication.
+	func testDivergenceD2AcceptsProtocolWhitespace() throws {
 		let root = try vectors()
 		let divergences = try XCTUnwrap(root["divergences"] as? [[String: Any]])
 		let d2 = try XCTUnwrap(divergences.first { $0["id"] as? String == "D-2" })
 		let backup = try XCTUnwrap(d2["backup"] as? [String: Any])
 		let result = BeamioPGPBackup.decrypt(base64: backup["base64"] as? String ?? "", passwordString: d2["passwordString"] as? String ?? "")
-		XCTAssertEqual(result, .failure(BeamioPGPBackup.RestoreRefusal(code: "decrypt_failed")))
+		guard case .success = result else { return XCTFail("D-2 must decrypt after ASCII whitespace normalization") }
+	}
+
+	func testRestoreErrorsDistinguishFormatFromAuthentication() throws {
+		XCTAssertEqual(BeamioPGPBackup.decryptDetailed(base64: "AA\u{00a0}AA", passwordString: "x"), .failure(.invalidFormat))
+		let root = try vectors()
+		let positive = try XCTUnwrap((root["positives"] as? [[String: Any]])?.first)
+		let backup = try XCTUnwrap(positive["backup"] as? [String: Any])
+		let encoded = try XCTUnwrap(backup["base64"] as? String)
+		XCTAssertEqual(BeamioPGPBackup.decryptDetailed(base64: encoded, passwordString: "wrong-password"), .failure(.authenticationFailed))
 	}
 
 	private func hex(_ data: Data) -> String {

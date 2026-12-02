@@ -47,7 +47,10 @@ final class NewAccountRegistrationTests: XCTestCase {
 		BeamioPGPRegistrar.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.legacy = { [unowned self] _ in self.legacyState }
-		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
+		BeamioPGPRegistrar.identityOf = { armor in
+			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
+			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
+		}
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
 		BeamioPGPRegistrar.sign = { [unowned self] account, privateArmor, request, _, _, nonce in
 			self.signCount += 1
@@ -119,15 +122,14 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertEqual(generated, 0); XCTAssertTrue(posts.isEmpty); XCTAssertNil(pendingNow)
 	}
 
-	/// A backup alone (no record, no public key) is a registration that cannot be opened: 0.1.15 rotates to one new key (its registration is posted once),
-	/// and the chain does not show that key in the window, so the new key stays pending and no record is saved.
-	func testABackupAloneIsARegistrationThatCannotBeOpenedAndRotates() {
+	/// A backup alone (no record, no public key) is contradictory chain data: it cannot authorize a rotation.
+	func testABackupAloneDoesNotRotate() {
 		chain = [AddressPGPChain.Snapshot(exists: false, publicArmor: "", backupBase64: "QUJD")]
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
-		XCTAssertEqual(generated, 1)
-		XCTAssertEqual(posts.count, 1)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("recovery_required"))
+		XCTAssertEqual(generated, 0)
+		XCTAssertEqual(posts.count, 0)
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
-		XCTAssertNotNil(pendingNow, "the new key waits for its read back")
+		XCTAssertNil(pendingNow)
 	}
 
 	/// A read that fails or disagrees is never "nothing registered": nothing is made.
@@ -235,14 +237,15 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertNotNil(pendingNow)
 	}
 
-	/// A local key that was never registered and holds no route is discarded and made again; a record that holds a route is not touched.
-	func testAnUnregisteredLocalKeyIsDiscardedAndMadeAgainOnlyWithoutARoute() throws {
+	/// A local key remains usable for old ciphertext, even when its route is absent.
+	func testAnUnregisteredLocalKeyIsKeptWithoutARoute() throws {
 		let bare = BeamioChatPgpKeychain.Secrets(privateKeyArmor: privateA, publicKeyArmor: publicA, pgpKeyId: "AAAAAAAAAAAAAAAA", routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: eoa)
 		XCTAssertTrue(BeamioChatPgpKeychain.save(bare))
 		chain = [empty, empty, empty, empty, registered(publicA)]
 		BeamioPGPIdentityCreate.generateKeyPair = { [unowned self] _ in self.generated += 1; return .success((self.privateA, self.publicB.replacingOccurrences(of: "synthetic-b", with: "synthetic-a"))) }
-		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .activated(nil))
-		XCTAssertEqual(generated, 1, "made again")
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("record_unregistered"))
+		XCTAssertEqual(generated, 0)
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, privateA)
 		// with a route the record stays
 		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 		var routed = bare; routed.routePublicKeyArmor = routeArmor

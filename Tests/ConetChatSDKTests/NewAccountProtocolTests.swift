@@ -50,6 +50,7 @@ final class NewAccountProtocolTests: XCTestCase {
 		BeamioAccountRegisterPayload.registryOwner = { _ in .success(.free) }
 		BeamioNewAccountFeature.enabledForTests = true
 		BeamioConetChatModule.firstIdentityStatusForTests = []
+		BeamioConetChatModule.detachFirstIdentitySinkForTests()
 	}
 
 	override func tearDown() {
@@ -252,7 +253,10 @@ final class NewAccountProtocolTests: XCTestCase {
 		BeamioPGPRegistrar.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.readChain = { [unowned self] _ in self.nextRead() }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
-		BeamioPGPRegistrar.identityOf = { armor in (String(BeamioChatRouteRegister.normalizedArmor(armor).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA") }
+		BeamioPGPRegistrar.identityOf = { armor in
+			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
+			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
+		}
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
 		BeamioPGPRegistrar.sign = { account, _, request, _, _, nonce in
 			.success(["wallet": account, "keyID": request.keyID, "publicKeyArmored": request.publicKeyArmored, "encrypKeyArmored": "b", "routeKeyID": request.routeKeyID, "timestamp": 1, "nonce": "0x00", "signature": "0x00"])
@@ -347,11 +351,26 @@ final class NewAccountProtocolTests: XCTestCase {
 		let other = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-other\n-----END PGP PUBLIC KEY BLOCK-----"
 		chain = [empty, empty, registered(other)]; reads = 0; posts = 0; generated = 0; postStatus = 200; chainFails = false
 		runSchedule()
-		XCTAssertFalse(states.contains("failed"), "a conflict is not a failed state any more")
-		let reasons = events.compactMap { $0["reason"] as? String }
-		XCTAssertTrue(reasons.contains("recovery_required"), "states \(states), reasons \(reasons)")
+		XCTAssertEqual(states, ["registering", "retry_later", "retry_later", "retry_later", "identity_pending"])
+		XCTAssertEqual(events.compactMap { $0["reason"] as? String }, ["no_record_confirmed", "recovery_required", "recovery_required", "recovery_required", "recovery_required"])
 		XCTAssertEqual(posts, 1, "submitted once; no rotation without a decision on the backup")
+		XCTAssertEqual(generated, 1)
 		assertEventsAreWhitelisted()
+	}
+
+	func testTerminalStatusIsDeliveredToReconnectedSinkExactlyOnce() {
+		let delivered = expectation(description: "terminal delivered to sink")
+		var received: [[String: Any]] = []
+		BeamioConetChatModule.emitFirstIdentityStatus(state: "registered", reason: "rotated", account: eoa)
+		BeamioConetChatModule.handleCommand(["type": "hello", "reqId": "sink-1"]) { out in
+			guard let event = out["event"] as? [String: Any], event["type"] as? String == "firstIdentityStatus" else { return }
+			received.append(event)
+			delivered.fulfill()
+		}
+		wait(for: [delivered], timeout: 2)
+		XCTAssertEqual(received.count, 1)
+		XCTAssertEqual(received.first?["state"] as? String, "registered")
+		XCTAssertEqual(received.first?["reason"] as? String, "rotated")
 	}
 
 	/// A submitted registration that is not read back in the whole schedule stays pending (identity_pending with readback_timeout), and nothing is made again.
