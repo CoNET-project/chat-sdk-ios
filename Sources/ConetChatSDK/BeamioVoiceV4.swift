@@ -343,16 +343,12 @@ public enum BeamioVoiceV4 {
     /// L and MAC are checked before AES-GCM; no replay state advances on a failed decode.
     public static func decodeCVC2(literal: Data, sid: String, keyBase64: String, wkBase64: String,
                                   channel: String) -> DecodedCVC2? {
-        guard ["cv", "cV", "ev", "eV"].contains(channel) else { return nil }
-        let expectedRole: UInt8 = channel.hasPrefix("c") ? 1 : 0
-        let expectedMediaKind: UInt8 = channel.hasSuffix("V") ? 1 : 0
         guard literal.count >= 292, literal.count <= 8996,
               literal.count >= 36, (literal.count - 36).isMultiple(of: 256),
               literal.prefix(4) == Data("CVC2".utf8),
               let locator = hexBytes(sid), literal.subdata(in: 4..<20) == locator,
-              let key = Data(base64Encoded: keyBase64), key.count == 32, key.base64EncodedString() == keyBase64,
               let wk = Data(base64Encoded: wkBase64), wk.count == 32, wk.base64EncodedString() == wkBase64,
-              expectedRole <= 1 else { return nil }
+              ["cv", "cV", "ev", "eV"].contains(channel) else { return nil }
         let blob = literal.subdata(in: 36..<literal.count)
         let actualMac = Data(HMAC<SHA256>.authenticationCode(for: locator + blob,
             using: SymmetricKey(data: wk)).prefix(16))
@@ -360,6 +356,21 @@ public enum BeamioVoiceV4 {
         var mismatch: UInt8 = 0
         for index in 0..<16 { mismatch |= actualMac[index] ^ suppliedMac[index] }
         guard mismatch == 0 else { return nil }
+        return decodeRelayBlob(blob: blob, sid: sid, keyBase64: keyBase64, channel: channel)
+    }
+    /// Decode SSE `B` only after the original SI has admitted the literal's L/MAC and
+    /// forwarded it on this verified, locally owned sid. The host supplies the key and
+    /// channel from the signed offer/accept; GCM authenticates the original CVC2|L AAD.
+    /// This function does not advance any replay window.
+    public static func decodeRelayBlob(blob: Data, sid: String, keyBase64: String,
+                                       channel: String) -> DecodedCVC2? {
+        guard ["cv", "cV", "ev", "eV"].contains(channel),
+              blob.count >= 256, blob.count <= 8960, blob.count.isMultiple(of: 256),
+              let locator = hexBytes(sid),
+              let key = Data(base64Encoded: keyBase64), key.count == 32,
+              key.base64EncodedString() == keyBase64 else { return nil }
+        let expectedRole: UInt8 = channel.hasPrefix("c") ? 1 : 0
+        let expectedMediaKind: UInt8 = channel.hasSuffix("V") ? 1 : 0
         guard let nonce = try? AES.GCM.Nonce(data: blob.prefix(12)),
               let box = try? AES.GCM.SealedBox(nonce: nonce,
                 ciphertext: blob.subdata(in: 12..<(blob.count - 16)), tag: blob.suffix(16)),

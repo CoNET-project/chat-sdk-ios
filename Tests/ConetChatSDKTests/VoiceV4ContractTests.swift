@@ -394,6 +394,38 @@ final class VoiceV4ContractTests: XCTestCase {
         XCTAssertEqual(Data(base64Encoded: try XCTUnwrap(payload["d"])), bytes(try XCTUnwrap(sse["decodedBlobHex"] as? String)))
     }
 
+    func testRelayBlobFourChannelsAndBindingFailures() throws {
+        let wire = try fixture("wire/offer-accept.json")
+        let vector = try fixture("lifecycle/cvc2-bytes.json")
+        let cases = try XCTUnwrap(vector["cases"] as? [[String: Any]])
+        for role in ["cv", "cV", "ev", "eV"] {
+            let owner = try XCTUnwrap(wire[role.hasPrefix("c") ? "offer" : "accept"] as? [String: Any])
+            let channel = try XCTUnwrap(owner[role] as? [String: Any])
+            let sid = try XCTUnwrap(channel["sid"] as? String)
+            let key = try XCTUnwrap(channel["key"] as? String)
+            let item = try XCTUnwrap(cases.first { $0["channel"] as? String == role })
+            let literal = try XCTUnwrap(bytes(try XCTUnwrap(item["literalHex"] as? String)))
+            let blob = literal.subdata(in: 36..<literal.count)
+            let decoded = BeamioVoiceV4.decodeRelayBlob(blob: blob, sid: sid,
+                keyBase64: key, channel: role)
+            XCTAssertEqual(decoded?.sid, sid, role)
+            XCTAssertEqual(decoded?.channel, role, role)
+            XCTAssertEqual(decoded?.payload, try XCTUnwrap(bytes(try XCTUnwrap(item["payloadHex"] as? String))), role)
+            XCTAssertNil(BeamioVoiceV4.decodeRelayBlob(blob: blob, sid: String(repeating: "f", count: 32),
+                keyBase64: key, channel: role), "wrong sid: \(role)")
+            XCTAssertNil(BeamioVoiceV4.decodeRelayBlob(blob: blob, sid: sid,
+                keyBase64: Data(repeating: 0, count: 32).base64EncodedString(), channel: role), "wrong key: \(role)")
+            XCTAssertNil(BeamioVoiceV4.decodeRelayBlob(blob: blob, sid: sid,
+                keyBase64: key, channel: role == "cv" ? "cV" : "cv"), "wrong channel: \(role)")
+            var corrupted = blob
+            corrupted[corrupted.count - 1] ^= 1
+            XCTAssertNil(BeamioVoiceV4.decodeRelayBlob(blob: corrupted, sid: sid,
+                keyBase64: key, channel: role), "corrupted tag: \(role)")
+            XCTAssertNil(BeamioVoiceV4.decodeRelayBlob(blob: blob.dropLast(), sid: sid,
+                keyBase64: key, channel: role), "short blob: \(role)")
+        }
+    }
+
     func testEphemeralLimitsAndHelloCapability() throws {
         let sid = String(repeating: "a", count: 32)
         BeamioVoiceEphemeral.forget(sid: sid)
