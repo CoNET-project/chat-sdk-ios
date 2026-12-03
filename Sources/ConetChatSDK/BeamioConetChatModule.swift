@@ -463,6 +463,7 @@ public enum BeamioConetChatModule {
 			}
 			return
 		}
+		let routeOwner = type == "pgpRestore" ? mailboxRouteOwner(eoa: account) : nil
 		if type == "pgpRestore" {
 			// the ack `accepted` once the gate and the parameters have passed and execution starts, before the chain read and
 			// before any local write. It is sent exactly once and never earlier. A lock after it gives one `cancelled` result.
@@ -498,7 +499,7 @@ public enum BeamioConetChatModule {
 			let outcome: (code: String, state: String)
 			if evaluation.state == "ok" {
 				// r3 (decision 15): no passcode lock is judged before the save
-				outcome = BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: evaluation)
+				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner)
 			} else {
 				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
 			}
@@ -2976,7 +2977,7 @@ public enum BeamioConetChatModule {
 		}
 		var result: [String: Any] = ["eoa": account, "accountKey": account + ":default"]
 		// pgpReady: the record holds pgpKeyID, the PGP public key and the route public key together.
-		let record = BeamioChatPgpKeychain.publicRecord(eoa: account)
+		let record = BeamioNativeKeySnapshot.withStableState { BeamioChatPgpKeychain.publicRecord(eoa: account) }
 		let ready = record.map { !$0.pgpKeyId.isEmpty && !$0.publicKeyArmor.isEmpty && !$0.routePublicKeyArmor.isEmpty } ?? false
 		result["pgpReady"] = ready
 		if ready, let record {
@@ -4762,6 +4763,7 @@ public enum BeamioConetChatModule {
 		let gen = routeCheckGen
 		routeCheckSignal.broadcast()
 		routeCheckSignal.unlock()
+		let owner = mailboxRouteOwner(eoa: s.eoa)
 		DispatchQueue.global(qos: .utility).async {
 			let alive: () -> Bool = {
 				routeCheckSignal.lock()
@@ -4793,6 +4795,7 @@ public enum BeamioConetChatModule {
 			switch verdict {
 			case .match:
 				NSLog("[BeamioConetChat] own route check: route=%@ matches chain (%@)", wanted, reason)
+				if let owner { completeMailboxRoute(owner: owner) }
 			case .noRoute:
 				NSLog("[BeamioConetChat] own route check: chain has no route; keeping route=%@", wanted)
 			case .switchTo(let chainId, let chainArmor):
@@ -4800,20 +4803,99 @@ public enum BeamioConetChatModule {
 				DispatchQueue.main.async {
 					if alive() { applyChainRoute(session: s, routeKeyId: chainId, routeArmor: chainArmor) }
 				}
+				if let owner { completeMailboxRoute(owner: owner) }
 			case .retry:
 				break
 			}
 		}
 	}
 
-	/// Main thread. The chain route replaces the session's and the stored one.
+	private struct MailboxRouteOwner {
+		let session: Session
+		let eoa: String
+		let inboxGeneration: Int
+		let walletSeq: Int64?
+		let passcodeGeneration: Int
+	}
+
+	private static func mailboxRouteOwner(eoa: String) -> MailboxRouteOwner? {
+		guard let current = currentSession(), current.ready, current.eoa == eoa,
+		      BeamioConetChatSignBroker.currentSignerEoa() == eoa, recordAccount() == eoa else { return nil }
+		return MailboxRouteOwner(session: current, eoa: eoa, inboxGeneration: BeamioInboxIO.generation,
+		                         walletSeq: BeamioPwaWalletSync.latestAcceptedSeq(),
+		                         passcodeGeneration: BeamioPasscodeSession.shared.generation(eoa: eoa))
+	}
+
+	private static func writeRestoredPGP(
+		eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation, routeOwner: MailboxRouteOwner?
+	) -> (code: String, state: String) {
+		let outcome = BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation)
+		if (outcome.code == "ok" || outcome.code == "already_exists"), let routeOwner {
+			completeMailboxRoute(owner: routeOwner)
+		}
+		return outcome
+	}
+
+	@discardableResult
+	private static func completeMailboxRoute(owner: MailboxRouteOwner) -> BeamioMailboxRouteReadiness.Outcome {
+		// A pre-restore listen can own a route before any PGP record exists. The restore path
+		// rechecks once the scoped record commits. A matching runtime listen can also finish a late read.
+		guard BeamioChatPgpKeychain.publicRecord(eoa: owner.eoa) != nil else { return .recordNotReady }
+		let preflight = withMailboxRouteOwner(owner) { .unchanged }
+		guard preflight == .unchanged else { return preflight }
+		let outcome: BeamioMailboxRouteReadiness.Outcome
+		switch BeamioMailboxRouteReadiness.read(eoa: owner.eoa) {
+		case .failure: outcome = .sourceUnavailable
+		case .success(nil): outcome = .noRegisteredRoute
+		case .success(let proof?):
+			outcome = withMailboxRouteOwner(owner) { BeamioChatPgpKeychain.completePublicRoute(proof) }
+		}
+		NSLog("[BeamioConetChat] public mailbox route completion: %@", outcome.rawValue)
+		return outcome
+	}
+
+	#if BEAMIO_TEST_HOOKS
+	static func testFinishPGPRestore(eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation) -> String {
+		writeRestoredPGP(eoa: eoa, evaluation: evaluation, routeOwner: mailboxRouteOwner(eoa: eoa)).code
+	}
+
+	static func testMailboxRouteCompletion(eoa: String) -> (() -> BeamioMailboxRouteReadiness.Outcome)? {
+		guard let owner = mailboxRouteOwner(eoa: eoa) else { return nil }
+		return { completeMailboxRoute(owner: owner) }
+	}
+	#endif
+
+	private static func withMailboxRouteOwner(
+		_ owner: MailboxRouteOwner,
+		_ work: () -> BeamioMailboxRouteReadiness.Outcome
+	) -> BeamioMailboxRouteReadiness.Outcome {
+		BeamioNativeKeySnapshot.withStableState {
+			guard recordAccount() == owner.eoa,
+			      BeamioNativeAccountPointer.read() == .value(owner.eoa),
+			      BeamioConetChatSignBroker.currentSignerEoa() == owner.eoa,
+			      let snapshot = BeamioNativeKeySnapshot.current(), snapshot.storageLock == nil,
+			      !BeamioNativeWallet.storageDerivedLocked(eoa: owner.eoa),
+			      BeamioPasscodeSession.shared.generation(eoa: owner.eoa) == owner.passcodeGeneration
+			else { return .stale }
+			switch BeamioPasscodeSession.shared.appState(eoa: owner.eoa) {
+			case .noPasscode, .unlocked: break
+			case .locked, .unknown: return .storageUnavailable
+			}
+			lock.lock()
+			defer { lock.unlock() }
+			guard session === owner.session, owner.session.ready, !owner.session.destroyed, owner.session.eoa == owner.eoa
+			else { return .stale }
+			return BeamioInboxIO.withCurrentGeneration(owner.inboxGeneration) {
+				BeamioPwaWalletSync.withAcceptedSeq(owner.walletSeq, work) ?? .stale
+			} ?? .stale
+		}
+	}
+
+	/// Main thread. The legacy reconciliation updates only the running transport.
 	private static func applyChainRoute(session s: Session, routeKeyId: String, routeArmor: String) {
 		s.ownRouteArmoredPublicKey = routeArmor
 		let mailboxIp = s.nodes.first { $0.domain.caseInsensitiveCompare(routeKeyId) == .orderedSame }?.ip ?? ""
 		s.mailboxIp = mailboxIp
-		BeamioChatPgpKeychain.upsert(eoa: s.eoa, fromWeb: [
-			"routePublicKeyArmor": routeArmor,
-		])
 		let roster = BeamioChatPgpKeychain.loadSiNodes()
 		if !mailboxIp.isEmpty, !roster.isEmpty {
 			_ = BeamioChatPgpKeychain.storeChainRoster(nodes: roster, mailboxIp: mailboxIp)

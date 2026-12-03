@@ -116,6 +116,13 @@ enum BeamioNativeKeySnapshot {
 		if let raw = BeamioNativeWallet.keyStore as? BeamioChatRawItemStoring { mutate { BeamioMnemonicSets.resumeRetire(store: raw) } }
 	}
 
+	/// Keep account and storage changes from crossing a short account-scoped commit.
+	static func withStableState<T>(_ work: () -> T) -> T {
+		updateLock.lock()
+		defer { updateLock.unlock() }
+		return work()
+	}
+
 	/// Runs a change of the key records, the account pointer or the passcode state, and refreshes the snapshot, in one critical section.
 	/// Nested calls on the same thread refresh once, when the outermost call ends.
 	@discardableResult

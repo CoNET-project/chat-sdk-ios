@@ -1,0 +1,119 @@
+import Foundation
+
+/// A route may serve the current transport before the restored user's PGP record can store it.
+/// Only an account-bound, validated native chain read can complete the persisted public record.
+enum BeamioMailboxRouteReadiness {
+	enum Outcome: String {
+		case saved, unchanged, conflict, recordNotReady, sourceUnavailable, noRegisteredRoute, storageUnavailable, stale
+	}
+
+	struct VerifiedRoute {
+		let eoa: String
+		let userFingerprint: String
+		let userSubkeyID: String
+		let routeArmor: String
+		fileprivate init(eoa: String, userFingerprint: String, userSubkeyID: String, routeArmor: String) {
+			self.eoa = eoa
+			self.userFingerprint = userFingerprint
+			self.userSubkeyID = userSubkeyID
+			self.routeArmor = routeArmor
+		}
+	}
+
+	#if BEAMIO_TEST_HOOKS
+	static var testKeyIdentity: ((String) -> (fingerprint: String, subkeyKeyID: String)?)?
+	static var testEncryptionRecipient: ((String) -> String?)?
+	#endif
+
+	static func keyIdentity(_ armor: String) -> (fingerprint: String, subkeyKeyID: String)? {
+		#if BEAMIO_TEST_HOOKS
+		if let testKeyIdentity { return testKeyIdentity(armor) }
+		#endif
+		return BeamioPGPBackup.keyIdentity(armor: armor)
+	}
+
+	private static func encryptionRecipient(_ armor: String) -> String? {
+		#if BEAMIO_TEST_HOOKS
+		if let testEncryptionRecipient { return testEncryptionRecipient(armor) }
+		#endif
+		// The native backend selects the usable encryption key. Inspect its sole recipient,
+		// since taking the first packet ID would also accept signing-only or unusable subkeys.
+		guard let ciphertext = BeamioPGPNative.encryptArmored(publicArmor: armor, plaintext: Data([0])),
+		      let recipients = BeamioPGPInbound.scan(armor: ciphertext)?.recipientKeyIDs,
+		      recipients.count == 1 else { return nil }
+		return recipients[0]
+	}
+
+	static func read(eoa: String) -> Result<VerifiedRoute?, Error> {
+		guard eoa == eoa.lowercased(), let call = BeamioOwnRouteCheck.searchKeyCallData(eoa: eoa)
+		else { return .failure(AddressPGPChain.ReadError.malformed) }
+		// Do not reuse AddressPGPChain.configuration: its contract comes from page init.
+		let config = AddressPGPChain.Configuration(
+			contract: BeamioOwnRouteCheck.addressPgp, chainId: 224422,
+			rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
+		)
+		guard config.isUsable else { return .failure(AddressPGPChain.ReadError.unconfigured) }
+		return AddressPGPChain.validatedBlock(using: config).flatMap { block in
+			AddressPGPChain.rpc("eth_call", [["to": config.contract, "data": call], block], using: config).flatMap { value in
+				guard let text = value as? String, let bytes = AddressPGPChain.rpcBytes(fromHex: text)
+				else { return .failure(AddressPGPChain.ReadError.malformed) }
+				return decode(bytes, eoa: eoa)
+			}
+		}
+	}
+
+	private static func decode(_ bytes: [UInt8], eoa: String) -> Result<VerifiedRoute?, Error> {
+		let malformed = AddressPGPChain.ReadError.malformed
+		guard bytes.count >= 160, let online = AddressPGPChain.word(bytes, at: 128), online == 0 || online == 1
+		else { return .failure(malformed) }
+		var offset = 160
+		var fields: [String] = []
+		for headOffset in [0, 32, 64, 96] {
+			guard AddressPGPChain.word(bytes, at: headOffset) == offset,
+			      let (field, end) = AddressPGPChain.decodedString(bytes, headOffset: headOffset, minimumOffset: 160)
+			else { return .failure(malformed) }
+			fields.append(field)
+			offset = end
+		}
+		guard offset == bytes.count else { return .failure(malformed) }
+		let noRoute = fields[2].isEmpty && fields[3].isEmpty && online == 0
+		if noRoute && fields[0].isEmpty && fields[1].isEmpty { return .success(nil) }
+		guard let userID = keyID(fields[0]), let userArmor = publicArmor(fields[1]),
+		      let user = keyIdentity(userArmor), keyID(user.subkeyKeyID) == userID,
+		      let userFingerprint = fingerprint(user.fingerprint) else { return .failure(malformed) }
+		if noRoute { return .success(nil) }
+		guard let routeID = keyID(fields[2]), let routeArmor = publicArmor(fields[3]),
+		      let route = keyIdentity(routeArmor), let primary = fingerprint(route.fingerprint),
+		      routeID != String(primary.suffix(16)), routeID != String(primary.prefix(16)),
+		      encryptionRecipient(routeArmor) == routeID else { return .failure(malformed) }
+		return .success(VerifiedRoute(eoa: eoa, userFingerprint: userFingerprint, userSubkeyID: userID, routeArmor: routeArmor))
+	}
+
+	static func fingerprint(_ value: String) -> String? {
+		let upper = value.uppercased()
+		guard upper.count == 40 || upper.count == 64, upper.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+		return upper
+	}
+
+	static func keyID(_ value: String) -> String? {
+		let upper = value.uppercased()
+		guard upper.count == 16, upper.allSatisfy({ $0.isASCII && $0.isHexDigit }), upper != "0000000000000000" else { return nil }
+		return upper
+	}
+
+	private static func publicArmor(_ value: String) -> String? {
+		let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+		let text = trimmed.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----")
+			? trimmed
+			: Data(base64Encoded: trimmed.components(separatedBy: .whitespacesAndNewlines).joined())
+				.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard let text, text.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+		      text.hasSuffix("-----END PGP PUBLIC KEY BLOCK-----"), !text.contains("PRIVATE KEY BLOCK") else { return nil }
+		return text
+	}
+
+	static func sameArmor(_ first: String, _ second: String) -> Bool {
+		let canonical: (String) -> String = { $0.components(separatedBy: .whitespacesAndNewlines).joined() }
+		return canonical(first) == canonical(second)
+	}
+}

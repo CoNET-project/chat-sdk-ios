@@ -18,6 +18,13 @@ enum BeamioInboxIO {
 		return epoch
 	}
 
+	static func withCurrentGeneration<T>(_ expected: Int, _ work: () -> T) -> T? {
+		gate.lock()
+		defer { gate.unlock() }
+		guard epoch == expected else { return nil }
+		return work()
+	}
+
 	/// Queues `work` on the inbox IO queue while `generation` is still current. `done` runs on the main queue after the work, and only while
 	/// the generation is still current then. A stale call queues nothing: nothing is written, delivered or re-signed.
 	static func perform<T>(generation gen: Int, _ work: @escaping () -> T, then done: @escaping (T) -> Void) {

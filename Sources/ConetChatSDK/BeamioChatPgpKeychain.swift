@@ -243,6 +243,57 @@ public enum BeamioChatPgpKeychain {
 		return save(secrets)
 	}
 
+	/// Commit only the strictly absent, account-scoped route. SecItemAdd never updates a concurrently written item.
+	static func completePublicRoute(_ proof: BeamioMailboxRouteReadiness.VerifiedRoute) -> BeamioMailboxRouteReadiness.Outcome {
+		let eoa = proof.eoa
+		let ownerField = scoped(fieldEoa, eoa)
+		guard case .success(let recordedOwner?) = readExact(account: ownerField), normalized(recordedOwner) == eoa,
+		      let record = publicRecord(eoa: eoa),
+		      BeamioMailboxRouteReadiness.keyID(record.pgpKeyId) == proof.userSubkeyID,
+		      let identity = BeamioMailboxRouteReadiness.keyIdentity(record.publicKeyArmor),
+		      BeamioMailboxRouteReadiness.fingerprint(identity.fingerprint) == proof.userFingerprint,
+		      BeamioMailboxRouteReadiness.keyID(identity.subkeyKeyID) == proof.userSubkeyID
+		else { return .recordNotReady }
+		let account = scoped(fieldRoute, eoa)
+		guard itemReadable(field: fieldRoute, account: account),
+		      case .success(let previous) = readExact(account: account) else { return .storageUnavailable }
+		if let previous {
+			return BeamioMailboxRouteReadiness.sameArmor(previous, proof.routeArmor) ? .unchanged : .conflict
+		}
+		let added: Bool
+		#if BEAMIO_TEST_HOOKS
+		if let memory {
+			guard memory.values[account] == nil else { return .conflict }
+			added = write(account: account, value: proof.routeArmor)
+		} else {
+			added = addPublicRoute(account: account, armor: proof.routeArmor)
+		}
+		#else
+		added = addPublicRoute(account: account, armor: proof.routeArmor)
+		#endif
+		guard case .success(let actual?) = readExact(account: account) else { return .storageUnavailable }
+		guard BeamioMailboxRouteReadiness.sameArmor(actual, proof.routeArmor) else {
+			return added ? .storageUnavailable : .conflict
+		}
+		guard case .success(let verifiedOwner?) = readExact(account: ownerField), normalized(verifiedOwner) == eoa,
+		      let verified = publicRecord(eoa: eoa),
+		      verified.pgpKeyId == record.pgpKeyId, verified.publicKeyArmor == record.publicKeyArmor,
+		      BeamioMailboxRouteReadiness.sameArmor(verified.routePublicKeyArmor, proof.routeArmor)
+		else { return .storageUnavailable }
+		return added ? .saved : .unchanged
+	}
+
+	private static func addPublicRoute(account: String, armor: String) -> Bool {
+		let item: [String: Any] = [
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: service,
+			kSecAttrAccount as String: account,
+			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+			kSecValueData as String: Data(armor.utf8),
+		]
+		return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+	}
+
 	/// Optional host hook when PWA sends a roster payload.
 	/// The host app may refresh Guardian nodes (e.g. chain `getAllNodes`); the SDK never POSTs SI from Web-named URLs.
 	public static var onRosterUpsertFromWeb: (() -> Void)?

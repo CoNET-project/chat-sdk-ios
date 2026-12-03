@@ -75,6 +75,13 @@ enum BeamioPwaWalletSync {
 		return lastAcceptedSeq
 	}
 
+	static func withAcceptedSeq<T>(_ expected: Int64?, _ work: () -> T) -> T? {
+		lock.lock()
+		defer { lock.unlock() }
+		guard lastAcceptedSeq == expected else { return nil }
+		return work()
+	}
+
 	/// Records `seq` as the last accepted seq. Called only after a successful write or record. r2 (decision 3, Q-E): the anchor only moves up. An older
 	/// accepted command is written and answered, but it cannot make an older seq the latest one for the discard guard.
 	static func recordAccepted(_ seq: Int64) {
