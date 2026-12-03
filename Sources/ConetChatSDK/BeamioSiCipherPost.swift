@@ -63,6 +63,17 @@ public enum BeamioSiCipherPost {
 		return URL(string: "http://\(ip)/post")
 	}
 
+	/// Local test processes cannot bind low ports on all developer machines.
+	/// This path is absent from release and applies only to the loopback fixture.
+	fileprivate static func relayPort(ip: String) -> UInt16 {
+		#if BEAMIO_TEST_HOOKS
+		if ip == "127.0.0.1", ProcessInfo.processInfo.environment["V4_SI_WRAPPED_LOOPBACK"] == "1" {
+			return 18766
+		}
+		#endif
+		return 80
+	}
+
 	// MARK: - Entry scoring
 
 	/// Score one entry after a reachability test, POST or SSE open.
@@ -402,7 +413,7 @@ public enum BeamioSiCipherPost {
 	) -> RawResponse {
 		let started = Date()
 		func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
-		guard let ip = normalizeIp(rawIp), let port = NWEndpoint.Port(rawValue: 80) else {
+		guard let ip = normalizeIp(rawIp), let port = NWEndpoint.Port(rawValue: relayPort(ip: ip)) else {
 			return RawResponse(status: 0, body: "", error: "bad_ip", ms: 0)
 		}
 
@@ -720,7 +731,7 @@ private final class RawSseStream {
 	}
 
 	func start() {
-		guard let port = NWEndpoint.Port(rawValue: 80) else {
+		guard let port = NWEndpoint.Port(rawValue: BeamioSiCipherPost.relayPort(ip: ip)) else {
 			finish("bad_port")
 			return
 		}
