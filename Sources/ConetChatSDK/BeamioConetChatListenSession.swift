@@ -276,7 +276,7 @@ public final class BeamioConetChatListenSession {
 			guard stillAlive(gen: gen) else { return false }
 			guard let entryIp = BeamioSiCipherPost.normalizeIp(entry.ip),
 			      !BeamioSiCipherPost.isMarkedUnreachable(entryIp),
-			      let url = BeamioSiCipherPost.postUrl(for: entryIp)
+			      let url = BeamioConetOrigin.relayURL(routeID: entry.domain)
 			else { continue }
 
 			// No entry key, or a wrap that fails: the entry is skipped. The inner armor is never sent to an entry unwrapped

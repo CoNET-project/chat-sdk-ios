@@ -1,14 +1,10 @@
 import Foundation
 import Network
+import Security
 
-/// OpenPGP ciphertext POST for the native shell.
-/// Target is `http://{Guardian ip}/post` with body `{ "data": armor }` only.
-/// The shell picks the entry IP from its roster and never lets the PWA name a URL.
-///
-/// Entries are reached with plain HTTP/1.1 over TCP port 80 (Network.framework).
-/// URLSession answers `NSURLErrorDomain#-1022` (App Transport Security) for every
-/// `http://IP` entry on current iOS, even with `NSAllowsArbitraryLoads`, so neither
-/// the one-shot POST nor the SSE listen uses URLSession.
+/// OpenPGP POST and SSE over HTTPS/1.1. Guardian IPs are routing-table
+/// identifiers. The validated DNS origin supplies the dial target, SNI and
+/// HTTP Host. Responses are parsed locally and cannot initiate a redirect.
 public enum BeamioSiCipherPost {
 	public struct Result {
 		public var ok: Bool
@@ -41,44 +37,76 @@ public enum BeamioSiCipherPost {
 			trimmed = String(trimmed.dropFirst().dropLast())
 		}
 		if trimmed.contains(":") {
-			guard trimmed.filter({ $0 == ":" }).count >= 2, !trimmed.contains(".") else { return nil }
-			return trimmed
+			guard !trimmed.contains("%"), IPv6Address(trimmed) != nil else { return nil }
+			return trimmed.lowercased()
 		}
 		let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
 		guard parts.count == 4 else { return nil }
 		for part in parts {
-			guard !part.isEmpty, part.count <= 3, part.allSatisfy({ $0.isNumber }) else { return nil }
+			guard !part.isEmpty, part.count <= 3, part.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
 			if part.count > 1 && part.hasPrefix("0") { return nil }
 			guard let n = Int(part), (0 ... 255).contains(n) else { return nil }
 		}
 		return trimmed
 	}
 
-	/// Display / routing URL only. Requests go through `httpRequest` / `postSse`.
+	/// For legacy callers holding an IP, look up its named origin in the roster.
 	public static func postUrl(for ip: String) -> URL? {
-		guard let ip = normalizeIp(ip) else { return nil }
-		if ip.contains(":") {
-			return URL(string: "http://[\(ip)]/post")
-		}
-		return URL(string: "http://\(ip)/post")
+		target(forRosterIP: ip)?.url
 	}
 
-	/// Local test processes cannot bind low ports on all developer machines.
-	/// This path is absent from release and applies only to the loopback fixture.
-	fileprivate static func relayPort(ip: String) -> UInt16 {
-		#if BEAMIO_TEST_HOOKS
-		if ip == "127.0.0.1", ProcessInfo.processInfo.environment["V4_SI_WRAPPED_LOOPBACK"] == "1" {
-			return 18766
+	fileprivate struct Target {
+		let url: URL
+		let host: String
+		let endpoint: NWEndpoint
+		let tls: Bool
+
+		init?(url: URL) {
+			guard let host = BeamioConetOrigin.httpsHost(of: url),
+			      let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+			      parts.percentEncodedPath == "/post", parts.query == nil else { return nil }
+			self.url = url
+			self.host = host
+			#if BEAMIO_TEST_HOOKS
+			if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" {
+				guard ProcessInfo.processInfo.environment["V4_SI_WRAPPED_LOOPBACK"] == "1" else { return nil }
+				endpoint = .hostPort(host: .ipv4(.loopback), port: 18766)
+				tls = false
+				return
+			}
+			#endif
+			endpoint = .hostPort(host: NWEndpoint.Host(host), port: 443)
+			tls = true
 		}
-		#endif
-		return 80
+
+		init?(routeID: String) {
+			guard let url = BeamioConetOrigin.relayURL(routeID: routeID) else { return nil }
+			self.init(url: url)
+		}
+
+		func connection(timeout: TimeInterval, keepalive: Bool = false) -> NWConnection {
+			let tcp = NWProtocolTCP.Options()
+			tcp.connectionTimeout = max(1, Int(timeout.rounded(.up)))
+			tcp.noDelay = true
+			tcp.enableKeepalive = keepalive
+			if keepalive { tcp.keepaliveIdle = 30 }
+			let security = tls ? NWProtocolTLS.Options() : nil
+			if let security {
+				sec_protocol_options_set_tls_server_name(security.securityProtocolOptions, host)
+				sec_protocol_options_add_tls_application_protocol(security.securityProtocolOptions, "http/1.1")
+			}
+			return NWConnection(to: endpoint, using: NWParameters(tls: security, tcp: tcp))
+		}
 	}
 
-	private static func permittedInTest(ip: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" { return ip == "127.0.0.1" }
-		#endif
-		return true
+	private static func target(forRosterIP rawIP: String) -> Target? {
+		guard let ip = normalizeIp(rawIP) else { return nil }
+		let origins = Set(BeamioChatPgpKeychain.loadSiNodes().compactMap { node -> URL? in
+			guard normalizeIp(node.ip) == ip else { return nil }
+			return BeamioConetOrigin.relayURL(routeID: node.domain)
+		})
+		guard origins.count == 1, let url = origins.first else { return nil }
+		return Target(url: url)
 	}
 
 	// MARK: - Entry scoring
@@ -128,7 +156,8 @@ public enum BeamioSiCipherPost {
 		var pool: [BeamioChatPgpKeychain.SiNode] = []
 		var seen = Set<String>()
 		for node in nodes {
-			guard let ip = normalizeIp(node.ip), !blocked.contains(ip), !dead.contains(ip), seen.insert(ip).inserted else { continue }
+			guard Target(routeID: node.domain) != nil, let ip = normalizeIp(node.ip), !blocked.contains(ip),
+			      !dead.contains(ip), seen.insert(ip).inserted else { continue }
 			pool.append(BeamioChatPgpKeychain.SiNode(ip: ip, domain: node.domain, region: node.region, armoredPublicKey: node.armoredPublicKey))
 		}
 
@@ -145,8 +174,10 @@ public enum BeamioSiCipherPost {
 		while !pool.isEmpty && probes < 6 {
 			guard let picked = weightedPick(pool, scores: scores) else { return nil }
 			probes += 1
-			let probe = httpRequest(ip: picked.ip, method: "GET", path: "/", body: nil, timeout: probeTimeout, stopAfterStatusLine: true)
-			if probe.status > 0 {
+			guard let target = Target(routeID: picked.domain) else { return nil }
+			let probe = httpRequest(target: target, method: "GET", path: "/", body: nil, timeout: probeTimeout, stopAfterStatusLine: true)
+			// A 3xx at "/" proves reachability, but is never followed.
+			if probe.status >= 200 {
 				scoreEntry(ip: picked.ip, reachable: true, latencyMs: probe.ms)
 				return picked
 			}
@@ -202,7 +233,7 @@ public enum BeamioSiCipherPost {
 		}
 		let blocked = Set(excludeIps.compactMap { normalizeIp($0) })
 		let roster = nodes.compactMap { node -> BeamioChatPgpKeychain.SiNode? in
-			guard let ip = normalizeIp(node.ip), !blocked.contains(ip) else { return nil }
+			guard Target(routeID: node.domain) != nil, let ip = normalizeIp(node.ip), !blocked.contains(ip) else { return nil }
 			return BeamioChatPgpKeychain.SiNode(ip: ip, domain: node.domain, region: node.region)
 		}
 		guard !roster.isEmpty else {
@@ -252,7 +283,9 @@ public enum BeamioSiCipherPost {
 				} else if let node = getRandomNode(nodes: roster, excludeIps: skipNow, probeTimeout: min(2, remaining / 3)) {
 					ip = node.ip
 				}
-				guard let ip else {
+				guard let ip, let row = roster.first(where: { $0.ip == ip }),
+				      let target = Target(routeID: row.domain) else {
+					conn?.cancel()
 					NSLog("[BeamioSiPost] no reachable entry left")
 					return
 				}
@@ -262,7 +295,7 @@ public enum BeamioSiCipherPost {
 				let left = totalBudgetSeconds - Date().timeIntervalSince(started)
 				if left < 1.5 { conn?.cancel(); return }
 				let posted = httpRequest(
-					ip: ip,
+					target: target,
 					method: "POST",
 					path: "/post",
 					body: body,
@@ -274,7 +307,7 @@ public enum BeamioSiCipherPost {
 				state.lastStatus = posted.status
 				if !posted.error.isEmpty { state.lastErr = posted.error }
 				state.lock.unlock()
-				if (200 ..< 300).contains(posted.status) {
+				if (200 ..< 300).contains(posted.status), posted.error.isEmpty {
 					let capped = posted.body.count > 48_000 ? String(posted.body.prefix(48_000)) : posted.body
 					scoreEntry(ip: ip, reachable: true, latencyMs: posted.ms)
 					// SI may return HTTP 200 with `{ "ok": false, "error": "…" }`
@@ -344,14 +377,8 @@ public enum BeamioSiCipherPost {
 	/// Open a TCP connection to `ip:80` and wait until it is ready. The warm pool
 	/// keeps one or two of these so a send skips the handshake. Nil on failure.
 	public static func openConnection(ip rawIp: String, timeout: TimeInterval) -> NWConnection? {
-		guard let ip = normalizeIp(rawIp), permittedInTest(ip: ip),
-		      let port = NWEndpoint.Port(rawValue: relayPort(ip: ip)) else { return nil }
-		let params = NWParameters.tcp
-		if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
-			tcp.connectionTimeout = max(1, Int(timeout.rounded(.up)))
-			tcp.noDelay = true
-		}
-		let conn = NWConnection(host: NWEndpoint.Host(ip), port: port, using: params)
+		guard let target = target(forRosterIP: rawIp) else { return nil }
+		let conn = target.connection(timeout: timeout)
 		let sem = DispatchSemaphore(value: 0)
 		let flag = NSLock()
 		var ok = false
@@ -416,21 +443,42 @@ public enum BeamioSiCipherPost {
 		path: String,
 		body: Data?,
 		timeout: TimeInterval,
+		stopAfterStatusLine: Bool
+	) -> RawResponse {
+		guard let target = target(forRosterIP: rawIp) else {
+			return RawResponse(status: 0, body: "", error: "invalid_origin", ms: 0)
+		}
+		return httpRequest(target: target, method: method, path: path, body: body, timeout: timeout,
+			stopAfterStatusLine: stopAfterStatusLine)
+	}
+
+	public static func relayPost(routeID: String, armor: String, timeout: TimeInterval) -> RawResponse {
+		guard let target = Target(routeID: routeID) else {
+			return RawResponse(status: 0, body: "", error: "invalid_origin", ms: 0)
+		}
+		guard let body = try? JSONSerialization.data(withJSONObject: ["data": armor]) else {
+			return RawResponse(status: 0, body: "", error: "encode", ms: 0)
+		}
+		return httpRequest(target: target, method: "POST", path: "/post", body: body, timeout: timeout, stopAfterStatusLine: false)
+	}
+
+	private static func httpRequest(
+		target: Target,
+		method: String,
+		path: String,
+		body: Data?,
+		timeout: TimeInterval,
 		stopAfterStatusLine: Bool,
 		preopened: NWConnection? = nil
 	) -> RawResponse {
 		let started = Date()
 		func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
-		guard let ip = normalizeIp(rawIp), let port = NWEndpoint.Port(rawValue: relayPort(ip: ip)) else {
-			return RawResponse(status: 0, body: "", error: "bad_ip", ms: 0)
-		}
-		guard permittedInTest(ip: ip) else {
+		guard (method == "GET" && path == "/") || (method == "POST" && path == "/post") else {
 			preopened?.cancel()
-			return RawResponse(status: 0, body: "", error: "test_non_loopback", ms: 0)
+			return RawResponse(status: 0, body: "", error: "invalid_request_target", ms: 0)
 		}
 
-		let hostHeader = ip.contains(":") ? "[\(ip)]" : ip
-		var head = "\(method) \(path) HTTP/1.1\r\nHost: \(hostHeader)\r\nUser-Agent: BeamioShell/1\r\nAccept: */*\r\nConnection: close\r\n"
+		var head = "\(method) \(path) HTTP/1.1\r\nHost: \(target.host)\r\nUser-Agent: BeamioShell/1\r\nAccept: */*\r\nConnection: close\r\n"
 		if let body {
 			head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
 		}
@@ -438,14 +486,9 @@ public enum BeamioSiCipherPost {
 		var requestData = Data(head.utf8)
 		if let body { requestData.append(body) }
 
-		let params = NWParameters.tcp
-		if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
-			tcp.connectionTimeout = max(1, Int(timeout.rounded(.up)))
-			tcp.noDelay = true
-		}
-		let reuse = preopened.flatMap { $0.state == .ready ? $0 : nil }
+		let reuse = preopened.flatMap { $0.state == .ready && $0.endpoint == target.endpoint ? $0 : nil }
 		if reuse == nil { preopened?.cancel() }
-		let conn = reuse ?? NWConnection(host: NWEndpoint.Host(ip), port: port, using: params)
+		let conn = reuse ?? target.connection(timeout: timeout)
 		let queue = DispatchQueue(label: "beamio.sipost.http")
 		let sem = DispatchSemaphore(value: 0)
 		let box = RawBox()
@@ -474,6 +517,10 @@ public enum BeamioSiCipherPost {
 					return true
 				}
 				return false
+			}
+			if (300 ..< 400).contains(parsed.status) || parsed.status == 101 {
+				finish(status: parsed.status, error: parsed.status == 101 ? "upgrade_refused" : "redirect_refused")
+				return true
 			}
 			if stopAfterStatusLine {
 				finish(status: parsed.status, error: "")
@@ -553,7 +600,7 @@ public enum BeamioSiCipherPost {
 		let error = box.error
 		let buffer = box.buffer
 		box.lock.unlock()
-		let text = status > 0 ? (parseHttpResponse(buffer)?.bodyText ?? "") : ""
+		let text = status > 0 && error.isEmpty ? (parseHttpResponse(buffer)?.bodyText ?? "") : ""
 		return RawResponse(status: status, body: text, error: error, ms: elapsed())
 	}
 
@@ -653,7 +700,7 @@ public enum BeamioSiCipherPost {
 		}
 	}
 
-	/// Long-lived SSE POST for mailbox listen over plain HTTP/1.1 (chunked or raw body).
+	/// Long-lived SSE POST over HTTPS/1.1 (chunked or raw body).
 	/// Invokes `onEvent` for each SSE data block (joined `data:` lines).
 	@discardableResult
 	public static func postSse(
@@ -672,19 +719,16 @@ public enum BeamioSiCipherPost {
 			onClosed("not_pgp")
 			return nil
 		}
-		guard let host = url.host, let ip = normalizeIp(host) else {
-			onClosed("bad_ip")
+		guard let target = Target(url: url) else {
+			onClosed("invalid_origin")
 			return nil
 		}
-		guard permittedInTest(ip: ip) else {
-			onClosed("test_non_loopback")
-			return nil
-		}
-		var path = url.path.isEmpty ? "/" : url.path
-		if let q = url.query, !q.isEmpty { path += "?\(q)" }
+		let rosterIP = BeamioChatPgpKeychain.loadSiNodes().first {
+			BeamioConetOrigin.relayURL(routeID: $0.domain)?.host == target.host
+		}?.ip
 		let stream = RawSseStream(
-			ip: ip,
-			path: path,
+			target: target,
+			rosterIP: rosterIP,
 			body: body,
 			connectTimeout: connectTimeout,
 			idleTimeout: idleTimeout,
@@ -701,8 +745,8 @@ public enum BeamioSiCipherPost {
 
 /// One SSE connection: POST, parse response headers, decode chunked/raw body, split events.
 private final class RawSseStream {
-	private let ip: String
-	private let path: String
+	private let target: BeamioSiCipherPost.Target
+	private let rosterIP: String?
 	private let body: Data
 	private let connectTimeout: TimeInterval
 	private let idleTimeout: TimeInterval
@@ -727,8 +771,8 @@ private final class RawSseStream {
 	private var sseBuf = Data()
 
 	init(
-		ip: String,
-		path: String,
+		target: BeamioSiCipherPost.Target,
+		rosterIP: String?,
 		body: Data,
 		connectTimeout: TimeInterval,
 		idleTimeout: TimeInterval,
@@ -736,8 +780,8 @@ private final class RawSseStream {
 		onEvent: @escaping (String) -> Void,
 		onClosed: @escaping (String?) -> Void
 	) {
-		self.ip = ip
-		self.path = path
+		self.target = target
+		self.rosterIP = rosterIP
 		self.body = body
 		self.connectTimeout = connectTimeout
 		self.idleTimeout = idleTimeout
@@ -747,25 +791,13 @@ private final class RawSseStream {
 	}
 
 	func start() {
-		guard let port = NWEndpoint.Port(rawValue: BeamioSiCipherPost.relayPort(ip: ip)) else {
-			finish("bad_port")
-			return
-		}
-		let hostHeader = ip.contains(":") ? "[\(ip)]" : ip
-		var head = "POST \(path) HTTP/1.1\r\nHost: \(hostHeader)\r\nUser-Agent: BeamioShell/1\r\n"
+		var head = "POST /post HTTP/1.1\r\nHost: \(target.host)\r\nUser-Agent: BeamioShell/1\r\n"
 		head += "Content-Type: application/json;charset=UTF-8\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\n"
 		head += "Connection: keep-alive\r\nContent-Length: \(body.count)\r\n\r\n"
 		var request = Data(head.utf8)
 		request.append(body)
 
-		let params = NWParameters.tcp
-		if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
-			tcp.connectionTimeout = max(1, Int(connectTimeout.rounded(.up)))
-			tcp.noDelay = true
-			tcp.enableKeepalive = true
-			tcp.keepaliveIdle = 30
-		}
-		let connection = NWConnection(host: NWEndpoint.Host(ip), port: port, using: params)
+		let connection = target.connection(timeout: connectTimeout, keepalive: true)
 		conn = connection
 		started = Date()
 		lastActivity = Date()
@@ -868,14 +900,14 @@ private final class RawSseStream {
 				return
 			}
 			guard (200 ..< 300).contains(status) else {
-				BeamioSiCipherPost.scoreEntry(ip: ip, reachable: true, latencyMs: 500)
-				finish("HTTP \(status)")
+				if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: true, latencyMs: 500) }
+				finish((300 ..< 400).contains(status) ? "redirect_refused" : status == 101 ? "upgrade_refused" : "HTTP \(status)")
 				return
 			}
 			chunked = lines.dropFirst().contains { $0.lowercased().hasPrefix("transfer-encoding:") && $0.lowercased().contains("chunked") }
 			headerParsed = true
 			let ms = Int(Date().timeIntervalSince(started) * 1000)
-			BeamioSiCipherPost.scoreEntry(ip: ip, reachable: true, latencyMs: ms)
+			if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: true, latencyMs: ms) }
 			lock.lock()
 			opened = true
 			lock.unlock()
@@ -985,8 +1017,8 @@ private final class RawSseStream {
 		conn = nil
 		if !wasOpen, let err, err.hasPrefix("connect:") {
 			let ms = Int(Date().timeIntervalSince(started) * 1000)
-			BeamioSiCipherPost.scoreEntry(ip: ip, reachable: false, latencyMs: ms)
-			NSLog("[BeamioSiPost] sse ip=%@ failed err=%@ ms=%d", ip, err, ms)
+			if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: false, latencyMs: ms) }
+			NSLog("[BeamioSiPost] sse host=%@ failed err=%@ ms=%d", target.host, err, ms)
 		}
 		onClosed(err)
 	}

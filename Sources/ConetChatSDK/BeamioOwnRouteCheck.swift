@@ -218,7 +218,7 @@ enum BeamioOwnRouteCheck {
 	/// One `eth_call` (no `from`). Blocking; call off the main thread.
 	static func readChainRoute(rpcUrl: String, eoa: String, timeout: TimeInterval = 8) -> ChainRoute {
 		guard let data = searchKeyCallData(eoa: eoa) else { return .error("bad_address") }
-		guard let url = URL(string: rpcUrl) else { return .error("bad_rpc_url") }
+		guard let url = BeamioConetOrigin.httpsURL(rpcUrl) else { return .error("bad_rpc_url") }
 		let body: [String: Any] = [
 			"jsonrpc": "2.0", "id": 1, "method": "eth_call",
 			"params": [["to": addressPgp, "data": data], "latest"],
@@ -230,11 +230,13 @@ enum BeamioOwnRouteCheck {
 		req.httpBody = payload
 		let sem = DispatchSemaphore(value: 0)
 		let box = Box()
-		URLSession(configuration: .ephemeral).dataTask(with: req) { d, resp, err in
+		let task = BeamioConetOrigin.dataTask(with: req) { d, resp, err in
 			box.set((resp as? HTTPURLResponse)?.statusCode ?? 0, d, err)
 			sem.signal()
-		}.resume()
-		if sem.wait(timeout: .now() + timeout + 2) == .timedOut { return .error("timeout") }
+		}
+		guard let task else { return .error("bad_rpc_origin") }
+		task.resume()
+		if sem.wait(timeout: .now() + timeout + 2) == .timedOut { task.cancel(); return .error("timeout") }
 		let (status, d, err) = box.get()
 		if let err { return .error((err as NSError).domain + ":\((err as NSError).code)") }
 		guard (200 ..< 300).contains(status), let d,

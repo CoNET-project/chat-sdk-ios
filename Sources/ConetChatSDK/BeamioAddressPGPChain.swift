@@ -67,14 +67,14 @@ public enum AddressPGPChain {
 	static let timeoutSeconds: TimeInterval = 8
 
 	static func defaultTransport(_ url: URL, _ body: Data) -> Result<Data, Error> {
-		guard url.scheme?.lowercased() == "https" else { return .failure(ReadError.transport("not https")) }
+		guard BeamioConetOrigin.httpsHost(of: url) != nil else { return .failure(ReadError.transport("bad_rpc_origin")) }
 		var request = URLRequest(url: url, timeoutInterval: timeoutSeconds)
 		request.httpMethod = "POST"
 		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 		request.httpBody = body
 		let done = DispatchSemaphore(value: 0)
 		var outcome: Result<Data, Error> = .failure(ReadError.transport("no answer"))
-		URLSession.shared.dataTask(with: request) { data, response, error in
+		let task = BeamioConetOrigin.dataTask(with: request) { data, response, error in
 			if let error {
 				outcome = .failure(error)
 			} else if let data, let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode) {
@@ -83,7 +83,9 @@ public enum AddressPGPChain {
 				outcome = .failure(ReadError.transport("status"))
 			}
 			done.signal()
-		}.resume()
+		}
+		guard let task else { return .failure(ReadError.transport("bad_rpc_origin")) }
+		task.resume()
 		if done.wait(timeout: .now() + timeoutSeconds + 1) == .timedOut { return .failure(ReadError.transport("timeout")) }
 		return outcome
 	}

@@ -280,16 +280,17 @@ public final class BeamioGuardianNodeWatch {
 		let payload: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
 		guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return .failed }
 		for endpoint in Self.rpcs {
-			guard let url = URL(string: endpoint) else { continue }
+			guard let url = BeamioConetOrigin.httpsURL(endpoint) else { continue }
 			var req = URLRequest(url: url, timeoutInterval: 20)
 			req.httpMethod = "POST"
 			req.setValue("application/json", forHTTPHeaderField: "content-type")
 			req.httpBody = body
 			let sem = DispatchSemaphore(value: 0)
 			var out: RpcResult = .failed
-			let task = URLSession.shared.dataTask(with: req) { data, _, _ in
+			let task = BeamioConetOrigin.dataTask(with: req) { data, response, error in
 				defer { sem.signal() }
-				guard let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+				guard error == nil, let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
+				      let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
 				if let err = obj["error"] as? [String: Any] {
 					let code = err["code"] as? Int ?? 0
 					let msg = (err["message"] as? String ?? "").lowercased()
@@ -300,6 +301,7 @@ public final class BeamioGuardianNodeWatch {
 				}
 				if let result = obj["result"], !(result is NSNull) { out = .ok(result) }
 			}
+			guard let task else { continue }
 			task.resume()
 			if sem.wait(timeout: .now() + 22) == .timedOut { task.cancel() }
 			if case .failed = out { continue }
