@@ -18,6 +18,87 @@ final class VoiceV4ContractTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root)) as? [String: Any])
     }
 
+    func testR3UnlockPhaseFixtureKeepsExternalClosedSet() throws {
+        let vector = try fixture("lifecycle/route-unlock.json")
+        XCTAssertEqual(vector["unlockPhase"] as? [String], ["load", "input"])
+        let cases = try XCTUnwrap(vector["cases"] as? [[String: Any]])
+        func item(_ id: String) throws -> [String: Any] {
+            try XCTUnwrap(cases.first { $0["id"] as? String == id })
+        }
+        let cold = try item("cold-unlock")
+        XCTAssertEqual((cold["event"] as? [String: Any])?["phase"] as? String, "load")
+        XCTAssertEqual((cold["shown"] as? [String: Any])?["type"] as? String, "incomingCallUnlockShown")
+        XCTAssertEqual((cold["shown"] as? [String: Any])?["callId"] as? String,
+                       (cold["event"] as? [String: Any])?["callId"] as? String)
+        let steps = try XCTUnwrap(cold["steps"] as? [String])
+        XCTAssertLessThan(try XCTUnwrap(steps.firstIndex(of: "same bound account/call/session/generation input becomes operable")),
+                          try XCTUnwrap(steps.firstIndex(of: "send incomingCallUnlockShown once")))
+        XCTAssertLessThan(try XCTUnwrap(steps.firstIndex(of: "matching ack success")),
+                          try XCTUnwrap(steps.firstIndex(of: "authorize")))
+        XCTAssertEqual((try item("input-already-shown")["event"] as? [String: Any])?["phase"] as? String, "input")
+        XCTAssertEqual((try item("invalid-awaiting-unlock")["event"] as? [String: Any])?["phase"] as? String, "awaiting_unlock")
+        XCTAssertEqual((try item("expired-unlock")["event"] as? [String: Any])?["remainingMs"] as? Int, 0)
+    }
+
+    func testR3HeaderWindowBoundariesForMediaAndSharedControlGate() throws {
+        let vector = try fixture("lifecycle/cvc2-header.json")
+        let replay = try XCTUnwrap(vector["replayWindow"] as? [String: Any])
+        XCTAssertEqual(replay["positions"] as? Int, Int(BeamioVoiceV4.MediaReplayWindow.positions))
+        let cases = try XCTUnwrap(replay["cases"] as? [[String: Any]])
+        XCTAssertEqual(cases.count, 10)
+        let call = String(repeating: "a1", count: 16)
+        let session = String(repeating: "b2", count: 16)
+        let sid = String(repeating: "3", count: 32)
+        let peer = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+        for item in cases {
+            let id = try XCTUnwrap(item["id"] as? String)
+            let accepted = try XCTUnwrap(item["accepted"] as? [UInt32])
+            let candidate = try XCTUnwrap(item["candidate"] as? UInt32)
+            let expected = (item["expect"] as? String)?.hasPrefix("accept") == true
+            let media = BeamioVoiceV4.MediaReplayWindow()
+            let gate = BeamioVoiceV4.FrameSequence(callId: call, sessionId: session,
+                peer: peer, channelSid: sid, direction: "incoming")
+            let controlGate = BeamioVoiceV4.FrameSequence(callId: call, sessionId: session,
+                peer: peer, channelSid: sid, direction: "incoming")
+            func decoded(_ sequence: UInt32, sid value: String = sid) -> BeamioVoiceV4.DecodedCVC2 {
+                BeamioVoiceV4.DecodedCVC2(sid: value, channel: "ev", kind: 0, role: 0,
+                                          sequence: sequence, payload: Data())
+            }
+            for sequence in accepted {
+                XCTAssertTrue(media.admit(sequence), "setup: \(id)")
+                XCTAssertTrue(gate.admitDecodedMedia(decoded(sequence)), "setup: \(id)")
+                XCTAssertTrue(controlGate.admitDecodedMedia(decoded(sequence)), "setup control: \(id)")
+            }
+            var body: [String: Any] = ["type": "voice_channel_ready_v3", "callId": call,
+                                       "sessionId": session, "from": peer,
+                                       "at": 1_796_256_002_000, "seq": 1]
+            body["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(
+                privateKeyHex: String(repeating: "11", count: 32),
+                message: try XCTUnwrap(BeamioVoiceV4.frameCanonical(body))))
+            func control(_ sequence: UInt32, validSignature: Bool = true) throws -> BeamioVoiceV4.DecodedCVC2 {
+                var payload = body
+                if !validSignature { payload["sig"] = "0x" + String(repeating: "0", count: 130) }
+                return BeamioVoiceV4.DecodedCVC2(sid: sid, channel: "ev", kind: 2, role: 0,
+                    sequence: sequence, payload: try JSONSerialization.data(withJSONObject: payload))
+            }
+            if id == "invalid-high-no-advance" {
+                XCTAssertFalse(gate.admitDecodedMedia(decoded(candidate, sid: String(repeating: "4", count: 32))), id)
+                XCTAssertNil(controlGate.admitDecodedControl(try control(candidate, validSignature: false),
+                    channelSid: sid, direction: "incoming", nowMs: 1_796_256_002_001), id)
+                let old = try XCTUnwrap(item["thenCandidate"] as? UInt32)
+                XCTAssertTrue(media.admit(old), id)
+                XCTAssertTrue(gate.admitDecodedMedia(decoded(old)), id)
+                XCTAssertEqual(controlGate.admitDecodedControl(try control(old), channelSid: sid,
+                    direction: "incoming", nowMs: 1_796_256_002_001), .ready, id)
+            } else {
+                XCTAssertEqual(media.admit(candidate), expected, id)
+                XCTAssertEqual(gate.admitDecodedMedia(decoded(candidate)), expected, id)
+                XCTAssertEqual(controlGate.admitDecodedControl(try control(candidate), channelSid: sid,
+                    direction: "incoming", nowMs: 1_796_256_002_001), expected ? .ready : nil, id)
+            }
+        }
+    }
+
     func testOfferAcceptAndCanonicalVectors() throws {
         let wire = try fixture("wire/offer-accept.json")
         let crypto = try fixture("crypto/canonical.json")

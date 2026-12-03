@@ -270,6 +270,7 @@ public enum BeamioVoiceV4 {
         return seq == UInt32.max ? nil : seq
     }
     public final class MediaReplayWindow {
+        public static let positions: UInt32 = 64
         private let lock = NSLock()
         private var highest: UInt32?
         private var seen: Set<UInt32> = []
@@ -278,10 +279,10 @@ public enum BeamioVoiceV4 {
         public func admit(_ sequence: UInt32) -> Bool {
             lock.lock(); defer { lock.unlock() }
             if sequence == UInt32.max { return false }
-            if let highest, sequence < highest, highest - sequence >= 64 { return false }
+            if let highest, sequence < highest, highest - sequence >= Self.positions { return false }
             guard seen.insert(sequence).inserted else { return false }
             if highest == nil || sequence > highest! { highest = sequence }
-            if let highest { seen = seen.filter { highest - $0 < 64 } }
+            if let highest { seen = seen.filter { highest - $0 < Self.positions } }
             return true
         }
     }
@@ -307,13 +308,13 @@ public enum BeamioVoiceV4 {
         }
         private func headerAdmissible(_ sequence: UInt32) -> Bool {
             guard sequence < UInt32.max, !seenHeaders.contains(sequence) else { return false }
-            if let highestHeader, sequence < highestHeader, highestHeader - sequence >= 64 { return false }
+            if let highestHeader, sequence < highestHeader, highestHeader - sequence >= MediaReplayWindow.positions { return false }
             return true
         }
         private func commitHeader(_ sequence: UInt32) {
             seenHeaders.insert(sequence)
             if highestHeader == nil || sequence > highestHeader! { highestHeader = sequence }
-            if let highestHeader { seenHeaders = seenHeaders.filter { highestHeader - $0 < 64 } }
+            if let highestHeader { seenHeaders = seenHeaders.filter { highestHeader - $0 < MediaReplayWindow.positions } }
         }
         /// Admit authenticated media into the same per-channel header replay window used by controls.
         public func admitDecodedMedia(_ decoded: DecodedCVC2) -> Bool {
