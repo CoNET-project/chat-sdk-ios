@@ -4398,21 +4398,55 @@ public enum BeamioConetChatModule {
 
 	private static func handleHistoryLoad(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? 0
-		guard let hist = currentSession()?.history, hist.isReady() else {
-			// History key derivation (two PWA signatures) may still be in flight: not an error.
-			ack(reqId, ok: true)
+		guard let owner = currentSession(), owner.ready, let hist = owner.history else {
+			// A missing history store is unavailable, never a successful empty history.
+			ack(reqId, ok: false, error: "not_ready")
+			return
+		}
+		guard hist.isReady() else {
+			emitHistoryLoadAck(reqId, result: ["source": "not_ready"], error: nil, owner: owner)
 			return
 		}
 		hist.load(
 			options: body["options"] as? [String: Any],
 			emitBuffer: { peer, entries, isTail in
-				emitEvent([
+				self.emitHistoryLoadEvent([
 					"type": "event:historyBuffer",
 					"payload": ["peer": peer, "entries": entries.map(\.json), "isTail": isTail],
-				])
+				], owner: owner)
 			},
-			done: { ack(reqId, ok: true) }
+			done: { outcome in
+				switch outcome {
+				case .complete:
+					self.emitHistoryLoadAck(reqId, result: nil, error: nil, owner: owner)
+				case .notReady:
+					self.emitHistoryLoadAck(reqId, result: ["source": "not_ready"], error: nil, owner: owner)
+				case .sourceUnavailable:
+					self.emitHistoryLoadAck(reqId, result: nil, error: "sync_failed", owner: owner)
+				}
+			}
 		)
+	}
+
+	private static func emitHistoryLoadAck(_ reqId: Int, result: [String: Any]?, error: String?, owner: Session) {
+		let event: [String: Any]
+		if let error {
+			event = BeamioChatRouteRegister.ackEnvelope(reqId: reqId, result: nil, error: error)
+		} else if let result {
+			event = BeamioChatRouteRegister.ackEnvelope(reqId: reqId, result: result, error: nil)
+		} else {
+			event = ["type": "ack", "reqId": reqId, "ok": true]
+		}
+		emitHistoryLoadEvent(event, owner: owner)
+	}
+
+	private static func emitHistoryLoadEvent(_ event: [String: Any], owner: Session) {
+		DispatchQueue.main.async {
+			guard currentSession() === owner, owner.ready else { return }
+			let envelope: [String: Any] = ["action": "chatModuleEvent", "event": event]
+			nativeObserver?(envelope)
+			self.emit?(envelope)
+		}
 	}
 
 	/// Callers already reported as unbounded in this process (spec 12.2: each logged once).
@@ -4432,13 +4466,29 @@ public enum BeamioConetChatModule {
 				emitEvent(["type": "event:log", "level": "info", "message": "historyRead.unbounded caller=\(caller)"])
 			}
 		}
-		guard let hist = currentSession()?.history, hist.isReady() else {
-			ack(reqId, ok: true, result: [[String: Any]]())
+		guard let owner = currentSession(), owner.ready else {
+			ack(reqId, ok: false, error: "not_ready")
 			return
 		}
-		hist.read(options: body["options"] as? [String: Any]) { entries in
-			ack(reqId, ok: true, result: entries.map(\.json))
+		guard let hist = owner.history, hist.isReady() else {
+			emitHistoryLoadAck(reqId, result: ["source": "not_ready"], error: nil, owner: owner)
+			return
 		}
+		hist.read(options: body["options"] as? [String: Any]) { outcome in
+			switch outcome {
+			case .complete(let entries):
+				self.emitHistoryReadAck(reqId, entries: entries, owner: owner)
+			case .notReady:
+				self.emitHistoryLoadAck(reqId, result: ["source": "not_ready"], error: nil, owner: owner)
+			case .sourceUnavailable:
+				self.emitHistoryLoadAck(reqId, result: nil, error: "sync_failed", owner: owner)
+			}
+		}
+	}
+
+	private static func emitHistoryReadAck(_ reqId: Int, entries: [BeamioConetChatHistoryStore.Entry], owner: Session) {
+		let event: [String: Any] = ["type": "ack", "reqId": reqId, "ok": true, "result": entries.map(\.json)]
+		emitHistoryLoadEvent(event, owner: owner)
 	}
 
 	private static func handleHistoryAppend(_ body: [String: Any]) {
@@ -4891,9 +4941,26 @@ public enum BeamioConetChatModule {
 	) -> (code: String, state: String) {
 		let outcome = BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation)
 		if (outcome.code == "ok" || outcome.code == "already_exists"), let routeOwner {
-			reconcileMailboxRoute(owner: routeOwner)
+			scheduleMailboxRouteReconcile(owner: routeOwner)
 		}
 		return outcome
+	}
+
+	#if BEAMIO_TEST_HOOKS
+	static var testMailboxRouteReconcileScheduler: ((@escaping () -> Void) -> Void)?
+	#endif
+
+	/// Route reconciliation is a warm-up side effect. The restore terminal result is independent of its RPC
+	/// latency; the captured owner still gates every later read, write, and retry.
+	private static func scheduleMailboxRouteReconcile(owner: MailboxRouteOwner) {
+		let work = { reconcileMailboxRoute(owner: owner) }
+		#if BEAMIO_TEST_HOOKS
+		if let scheduler = testMailboxRouteReconcileScheduler {
+			scheduler(work)
+			return
+		}
+		#endif
+		DispatchQueue.global(qos: .utility).async(execute: work)
 	}
 
 	fileprivate struct MailboxRouteRetry {

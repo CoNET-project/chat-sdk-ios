@@ -53,11 +53,13 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		BeamioConetChatModule.testMailboxRouteRetryScheduler = { [unowned self] delay, retry in
 			self.routeRetries.append((delay, retry))
 		}
+		BeamioConetChatModule.testMailboxRouteReconcileScheduler = { work in work() }
 	}
 
 	override func tearDown() {
 		AddressPGPChain.transport = savedTransport
 		BeamioConetChatModule.testMailboxRouteRetryScheduler = nil
+		BeamioConetChatModule.testMailboxRouteReconcileScheduler = nil
 		routeRetries.removeAll()
 		BeamioMailboxRouteReadiness.testKeyIdentity = nil
 		BeamioMailboxRouteReadiness.testEncryptionRecipient = nil
@@ -117,6 +119,49 @@ final class RestoreRouteReadinessTests: XCTestCase {
 			tail += Array(repeating: 0, count: (32 - bytes.count % 32) % 32)
 		}
 		return AddressPGPChain.hex(head + word(fields[2].isEmpty ? 0 : 1) + tail)
+	}
+
+	func testSuccessfulRestoreReturnsBeforeRouteWarmupRuns() {
+		var scheduled: (() -> Void)?
+		BeamioConetChatModule.testMailboxRouteReconcileScheduler = { scheduled = $0 }
+
+		XCTAssertEqual(BeamioConetChatModule.testFinishPGPRestore(eoa: account, evaluation: restore), "ok")
+		XCTAssertNotNil(scheduled, "route warm-up is queued after the local restore result")
+		XCTAssertFalse(calls.contains("eth_call"), "restore completion does not wait for route RPC")
+
+		scheduled?()
+		XCTAssertTrue(calls.contains("eth_call"), "the captured current owner performs route reconciliation asynchronously")
+	}
+
+	func testAlreadyExistsTerminalIsDeliveredBeforeRouteWarmupFinishes() throws {
+		XCTAssertEqual(BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: restore).code, "ok")
+		BeamioConetChatModule.testRestoreEvaluation = restore
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		var scheduled: (() -> Void)?
+		BeamioConetChatModule.testMailboxRouteReconcileScheduler = { scheduled = $0 }
+		let accepted = expectation(description: "restore accepted ACK")
+		let terminal = expectation(description: "already_exists terminal")
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestore", "reqId": "parallel-route", "accountKey": account + ":default"],
+			emit: { envelope in
+				guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "parallel-route" else { return }
+				XCTFail("restore response must use the request reply sink")
+			},
+			restoreReply: { envelope in
+				guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "parallel-route" else { return }
+				if (event["result"] as? [String: Any])?["accepted"] as? Bool == true { accepted.fulfill() }
+				if event["type"] as? String == "pgpRestoreResult" {
+					XCTAssertEqual(event["code"] as? String, "already_exists")
+					terminal.fulfill()
+				}
+			}
+		)
+		wait(for: [accepted, terminal], timeout: 5)
+		XCTAssertNotNil(scheduled, "route warm-up was queued")
+		XCTAssertFalse(calls.contains("eth_call"), "terminal delivery did not wait for the route RPC")
+
+		scheduled?()
+		XCTAssertTrue(calls.contains("eth_call"), "route warm-up continues after terminal delivery")
 	}
 
 	private func proof() throws -> BeamioMailboxRouteReadiness.VerifiedRoute {

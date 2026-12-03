@@ -11,14 +11,28 @@ final class StubChatBackend: URLProtocol {
 	static let host = "stub.invalid"
 	private static let lock = NSLock()
 	private static var uploadsByHash: [String: String] = [:]
+	private static var rpcUnavailable = false
 	/// The request record for the source coverage of the log scan (SRC-8,): method and path only, never a body.
 	private static var requests: [String] = []
 
 	static func reset() {
 		lock.lock()
 		uploadsByHash = [:]
+		rpcUnavailable = false
 		requests = []
 		lock.unlock()
+	}
+
+	static func setRpcUnavailable(_ unavailable: Bool) {
+		lock.lock()
+		rpcUnavailable = unavailable
+		lock.unlock()
+	}
+
+	private static func rpcIsUnavailable() -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		return rpcUnavailable
 	}
 
 	/// The requests this stub answered, as `METHOD path`, in order. Bodies are not recorded.
@@ -76,7 +90,12 @@ final class StubChatBackend: URLProtocol {
 			case "/api/setChatIndexPointer":
 				break
 			case "/rpc":
-				data = Self.rpcResponse(json)
+				if Self.rpcIsUnavailable() {
+					status = 503
+					data = Data()
+				} else {
+					data = Self.rpcResponse(json)
+				}
 			default:
 				status = 404
 			}
@@ -197,6 +216,98 @@ final class FragmentWriteRoundTripTests: XCTestCase {
 			revision: 0,
 			deleted: false
 		)
+	}
+
+	func testRemotePointerFailureDoesNotPublishAnEmptyTail() throws {
+		let root = try vectorRoot()
+		let inputs = try XCTUnwrap(root["inputs"] as? [String: Any])
+		let eoa = try XCTUnwrap(inputs["eoa"] as? String)
+		let chainId = try XCTUnwrap(inputs["chainId"] as? Int)
+		let privateKey = try XCTUnwrap(AddressPGPChain.bytes(fromHex: try XCTUnwrap(inputs["P"] as? String)))
+		let restoreG2 = WalletG2Gate.enter(account: eoa)
+		defer { restoreG2() }
+		let keys = ChatLocalWalletBoundaryTests.MemoryWalletKeyStore()
+		BeamioNativeWallet.keyStore = keys
+		BeamioConetChatSignBroker.keyStore = keys
+		XCTAssertTrue(keys.write(eoa: eoa, key: Data(privateKey)))
+		let store = BeamioConetChatHistoryStore(
+			eoa: eoa, chainId: chainId, conetRpcUrl: "https://\(StubChatBackend.host)/rpc",
+			ipfsBaseUrl: "https://\(StubChatBackend.host)/ipfs", ipfsWriteBaseUrl: nil,
+			apiBaseUrl: "https://\(StubChatBackend.host)/api", registryAddress: "0x1234567890123456789012345678901234567890",
+			openPgp: nil, log: { _, _ in }
+		)
+		let prepared = expectation(description: "history key prepared from a synthetic wallet")
+		store.prepare { ok in XCTAssertTrue(ok); prepared.fulfill() }
+		wait(for: [prepared], timeout: 30)
+		StubChatBackend.setRpcUnavailable(true)
+
+		let loaded = expectation(description: "failed source reported")
+		var outcome: BeamioConetChatHistoryStore.LoadOutcome?
+		var buffers: [(entries: [BeamioConetChatHistoryStore.Entry], tail: Bool)] = []
+		store.load(options: nil, emitBuffer: { _, entries, isTail in buffers.append((entries, isTail)) }) { result in
+			outcome = result
+			loaded.fulfill()
+		}
+		wait(for: [loaded], timeout: 30)
+		XCTAssertEqual(outcome, .sourceUnavailable)
+		XCTAssertTrue(buffers.isEmpty, "an unavailable chain source cannot be presented as an empty history tail")
+	}
+
+	func testExplicitlyEmptyRemotePointerPublishesAnEmptyTail() throws {
+		let root = try vectorRoot()
+		let inputs = try XCTUnwrap(root["inputs"] as? [String: Any])
+		let eoa = try XCTUnwrap(inputs["eoa"] as? String)
+		let chainId = try XCTUnwrap(inputs["chainId"] as? Int)
+		let privateKey = try XCTUnwrap(AddressPGPChain.bytes(fromHex: try XCTUnwrap(inputs["P"] as? String)))
+		let restoreG2 = WalletG2Gate.enter(account: eoa)
+		defer { restoreG2() }
+		let keys = ChatLocalWalletBoundaryTests.MemoryWalletKeyStore()
+		BeamioNativeWallet.keyStore = keys
+		BeamioConetChatSignBroker.keyStore = keys
+		XCTAssertTrue(keys.write(eoa: eoa, key: Data(privateKey)))
+		let store = BeamioConetChatHistoryStore(
+			eoa: eoa, chainId: chainId, conetRpcUrl: "https://\(StubChatBackend.host)/rpc",
+			ipfsBaseUrl: "https://\(StubChatBackend.host)/ipfs", ipfsWriteBaseUrl: nil,
+			apiBaseUrl: "https://\(StubChatBackend.host)/api", registryAddress: "0x1234567890123456789012345678901234567890",
+			openPgp: nil, log: { _, _ in }
+		)
+		let prepared = expectation(description: "history key prepared from a synthetic wallet")
+		store.prepare { ok in XCTAssertTrue(ok); prepared.fulfill() }
+		wait(for: [prepared], timeout: 30)
+
+		let loaded = expectation(description: "explicit empty pointer completes")
+		var outcome: BeamioConetChatHistoryStore.LoadOutcome?
+		var buffers: [(entries: [BeamioConetChatHistoryStore.Entry], tail: Bool)] = []
+		store.load(options: nil, emitBuffer: { _, entries, isTail in buffers.append((entries, isTail)) }) { result in
+			outcome = result
+			loaded.fulfill()
+		}
+		wait(for: [loaded], timeout: 30)
+		XCTAssertEqual(outcome, .complete)
+		XCTAssertEqual(buffers.count, 1)
+		XCTAssertTrue(buffers.first?.entries.isEmpty == true)
+		XCTAssertTrue(buffers.first?.tail == true, "only the validated zero pointer establishes an empty tail")
+		let read = expectation(description: "ready history read returns a verified empty corpus")
+		store.read(options: nil) { outcome in
+			if case .complete(let entries) = outcome, entries.isEmpty { read.fulfill() }
+			else { XCTFail("only a ready store with no records returns a valid empty array") }
+		}
+		wait(for: [read], timeout: 2)
+	}
+
+	func testHistoryReadBeforePrepareIsNotAnEmptyArray() {
+		let store = BeamioConetChatHistoryStore(
+			eoa: "0x1111111111111111111111111111111111111111", chainId: 1,
+			conetRpcUrl: "https://stub.invalid/rpc", ipfsBaseUrl: "https://stub.invalid/ipfs",
+			ipfsWriteBaseUrl: nil, apiBaseUrl: "https://stub.invalid/api",
+			registryAddress: "0x1234567890123456789012345678901234567890", openPgp: nil, log: { _, _ in }
+		)
+		let read = expectation(description: "history not ready")
+		store.read(options: nil) { outcome in
+			if case .notReady = outcome { read.fulfill() }
+			else { XCTFail("not-ready history must not return a valid empty array") }
+		}
+		wait(for: [read], timeout: 2)
 	}
 
 	/// Two appends through the production store, read back through `fetchVerifiedBody` with the store's own fetcher and index records.

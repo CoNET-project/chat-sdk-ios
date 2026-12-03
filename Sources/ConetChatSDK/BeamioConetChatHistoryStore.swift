@@ -41,6 +41,9 @@ public final class BeamioConetChatHistoryStore {
 		var ts: UInt64
 		var seq: UInt64
 	}
+	private enum PointerRead { case available(Pointer?), unavailable }
+	enum LoadOutcome: Equatable { case complete, notReady, sourceUnavailable }
+	enum ReadOutcome { case complete([Entry]), notReady, sourceUnavailable }
 
 	public typealias LogFn = (_ level: String, _ message: String) -> Void
 
@@ -239,32 +242,34 @@ public final class BeamioConetChatHistoryStore {
 	func load(
 		options: [String: Any]?,
 		emitBuffer: @escaping (_ peer: String, _ entries: [Entry], _ isTail: Bool) -> Void,
-		done: @escaping () -> Void
+		done: @escaping (LoadOutcome) -> Void
 	) {
 		stateLock.lock()
 		loadsInFlight += 1
 		stateLock.unlock()
 		queue.async { [weak self] in
-			guard let self else { done(); return }
+			guard let self else { done(.notReady); return }
+			var outcome: LoadOutcome = .complete
 			defer {
 				self.stateLock.lock()
 				self.loadsInFlight -= 1
 				self.stateLock.unlock()
-				done()
+				done(outcome)
 			}
-			guard self.isReady() else { return }
+			guard self.isReady() else { outcome = .notReady; return }
 			let tailOpt = Self.intValue(options?["tailCount"]) ?? 60
 			let tailCount = tailOpt > 0 ? tailOpt : 60
 			let localOnly = (options?["localOnly"] as? Bool) ?? false
 			let emitAll = (options?["emit"] as? String) == "all"
 			let peerRaw = String(options?["peer"] as? String ?? "").lowercased()
 			let peerFilter: String? = peerRaw.isEmpty ? nil : peerRaw
-			if !localOnly { self.syncFromHead() }
+			let sourceAvailable = localOnly || self.syncFromHead()
+			if !sourceAvailable { outcome = .sourceUnavailable }
 			var recs = self.records
 			if let peerFilter { recs = recs.filter { $0.peer == peerFilter } }
 			let peerKey = peerFilter ?? "all"
 			if recs.isEmpty {
-				emitBuffer(peerKey, [], true)
+				if sourceAvailable { emitBuffer(peerKey, [], true) }
 				return
 			}
 			let ordered = recs.sorted { $0.seq < $1.seq }
@@ -284,7 +289,7 @@ public final class BeamioConetChatHistoryStore {
 				}
 				if !entries.isEmpty { emitBuffer(peerKey, entries, isTail) }
 			}
-			publish(tail, isTail: true)
+			publish(tail, isTail: sourceAvailable)
 			var i = older.count
 			while i > 0, !self.isDestroyed {
 				publish(Array(older[max(0, i - Self.backfillBatch)..<i]), isTail: false)
@@ -295,9 +300,9 @@ public final class BeamioConetChatHistoryStore {
 
 	/// Global read of the decrypted corpus (does not refresh the head pointer). Runs on its own
 	/// lane from the last published snapshot, so it answers while an append is still uploading.
-	func read(options: [String: Any]?, completion: @escaping ([Entry]) -> Void) {
+	func read(options: [String: Any]?, completion: @escaping (ReadOutcome) -> Void) {
 		readQueue.async { [weak self] in
-			guard let self, self.isReady() else { completion([]); return }
+			guard let self, self.isReady() else { completion(.notReady); return }
 			// Read path: local snapshot only. No restore or sync wait (spec 9.1, T-15).
 			let peerRaw = String(options?["peer"] as? String ?? "").lowercased()
 			let query = String(options?["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -306,14 +311,16 @@ public final class BeamioConetChatHistoryStore {
 			self.stateLock.lock()
 			let candidates = self.snapshot.filter { peerRaw.isEmpty || $0.peer == peerRaw }
 			self.stateLock.unlock()
-			var entries = self.materializeAll(candidates).compactMap { $0 }.filter { entry in
+			let materialized = self.materializeAll(candidates)
+			guard materialized.allSatisfy({ $0 != nil }) else { completion(.sourceUnavailable); return }
+			var entries = materialized.compactMap { $0 }.filter { entry in
 				guard !terms.isEmpty else { return true }
 				let text = entry.body.lowercased()
 				return terms.allSatisfy { text.contains($0) }
 			}
 			entries.sort { $0.ts != $1.ts ? $0.ts < $1.ts : $0.seq < $1.seq }
 			if limit > 0, entries.count > limit { entries = Array(entries.suffix(limit)) }
-			completion(entries)
+			completion(.complete(entries))
 		}
 	}
 
@@ -398,33 +405,43 @@ public final class BeamioConetChatHistoryStore {
 	}
 
 	/// Adopt the remote chain, then re-append any local-only entries (fork repair).
-	private func syncFromHead() {
-		guard let key = indexKey else { return }
-		guard let pointer = readOnchainPointer() else { return }
-		if pointer.indexHash == syncedIndexHash { return }
+	private func syncFromHead() -> Bool {
+		guard let key = indexKey else { return false }
+		let pointer: Pointer
+		switch readOnchainPointer() {
+		case .unavailable: return false
+		case .available(nil): return true
+		case .available(let value?): pointer = value
+		}
+		if pointer.indexHash == syncedIndexHash { return true }
 		guard let cipher = fetchFragment(hash: pointer.indexHash) else {
 			log("warn", "[history] index fetch failed index=\(Self.shortCid(pointer.indexHash))")
-			return
+			return false
 		}
 		let remote: [String: Any]
 		do {
 			let json = try Self.aesGcmDecrypt(key: key, b64: cipher)
 			guard let obj = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else {
 				log("warn", "[history] index is not a JSON object")
-				return
+			return false
 			}
 			remote = obj
 		} catch {
 			log("warn", "[history] sync decrypt failed")
-			return
+			return false
 		}
 		guard Self.intValue(remote["v"]) == 1,
 		      String(remote["eoa"] as? String ?? "").lowercased() == eoa
 		else {
 			log("warn", "[history] index version/owner mismatch")
-			return
+			return false
 		}
-		let remoteRecords = Self.parseRecords(remote["records"])
+		guard let rawRecords = remote["records"] as? [Any],
+		      let remoteRecords = Self.parseVerifiedRecords(rawRecords)
+		else {
+			log("warn", "[history] index records unavailable")
+			return false
+		}
 		let remoteSendIds = Set(remoteRecords.map(\.sendId).filter { !$0.isEmpty })
 		let remoteCids = Set(remoteRecords.map(\.cid))
 		let localOnly = records.filter {
@@ -447,6 +464,7 @@ public final class BeamioConetChatHistoryStore {
 				"body": entry.body, "ts": NSNumber(value: entry.ts),
 			])
 		}
+		return true
 	}
 
 	private func persistManifest(key: Data) -> Bool {
@@ -532,19 +550,20 @@ public final class BeamioConetChatHistoryStore {
 
 	// MARK: - Chain / IPFS
 
-	private func readOnchainPointer() -> Pointer? {
+	private func readOnchainPointer() -> PointerRead {
 		guard let result = ethCall(to: registryAddress, data: Self.selGetPointer + padAddress(eoa)),
-		      result.hasPrefix("0x"),
-		      result.count >= 2 + 64 * 3
-		else { return nil }
+		      result.hasPrefix("0x"), result.count == 2 + 64 * 3
+		else { return .unavailable }
 		let hex = Array(result.dropFirst(2))
-		let indexHash = "0x" + String(hex[0..<64])
-		if indexHash == "0x" + String(repeating: "0", count: 64) { return nil }
-		func u64(_ offset: Int) -> UInt64 {
+		guard hex.allSatisfy({ $0.isHexDigit }) else { return .unavailable }
+		let indexWord = String(hex[0..<64])
+		func u64(_ offset: Int) -> UInt64? {
 			let digits = String(hex[offset..<offset + 64]).drop(while: { $0 == "0" })
-			return UInt64(digits.isEmpty ? "0" : String(digits), radix: 16) ?? 0
+			return UInt64(digits.isEmpty ? "0" : String(digits), radix: 16)
 		}
-		return Pointer(indexHash: indexHash, ts: u64(64), seq: u64(128))
+		guard let ts = u64(64), let seq = u64(128) else { return .unavailable }
+		if indexWord == String(repeating: "0", count: 64) { return .available(nil) }
+		return .available(Pointer(indexHash: "0x" + indexWord, ts: ts, seq: seq))
 	}
 
 	private func updateOnchainPointer(indexHash: String, recordCount: Int) -> Bool {
@@ -703,6 +722,24 @@ public final class BeamioConetChatHistoryStore {
 			))
 		}
 		return out.sorted { $0.seq != $1.seq ? $0.seq < $1.seq : $0.cid < $1.cid }
+	}
+
+	private static func parseVerifiedRecords(_ raw: [Any]) -> [IndexRecord]? {
+		for item in raw {
+			guard let record = item as? [String: Any],
+			      let seq = intValue(record["seq"]), seq >= 0,
+			      let cid = record["cid"] as? String, !cid.isEmpty,
+			      record["prevCid"] is String,
+			      int64Value(record["ts"]) != nil,
+			      let peer = record["peer"] as? String, !peer.isEmpty,
+			      let direction = record["dir"] as? String, direction == "in" || direction == "out",
+			      record["sendId"] == nil || record["sendId"] is String,
+			      record["preview"] == nil || record["preview"] is String
+			else { return nil }
+		}
+		let parsed = parseRecords(raw)
+		guard parsed.count == raw.count, Set(parsed.map(\.seq)).count == parsed.count else { return nil }
+		return parsed
 	}
 
 	static func encodeRecords(_ list: [IndexRecord]) -> [[String: Any]] {
