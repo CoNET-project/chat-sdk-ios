@@ -4936,6 +4936,35 @@ public enum BeamioConetChatModule {
 
 	// MARK: - Inbound
 
+	/// A voice offer fetched by the native call layer is the same recipient
+	/// armor the SI indexed and put in the mailbox. Feed it into the existing
+	/// verified inbox path, with the same armor hash used by mailbox SSE.
+	@discardableResult
+	public static func admitFetchedVoiceOffer(
+		armor: String, plaintext: String, eoa: String, callId: String, sessionId: String
+	) -> Bool {
+		guard let s = currentSession(), s.eoa == eoa,
+		      BeamioNativeAccountPointer.read() == .value(eoa),
+		      BeamioNativeWallet.isOpenPGPMessage(Data(armor.utf8)),
+		      case .success(let decrypted) = BeamioNativeWallet.pgpDecrypt(eoa: eoa, message: Data(armor.utf8)),
+		      let decryptedText = String(data: decrypted, encoding: .utf8),
+		      BeamioConetChatListenSession.normalizeInboundPlaintext(decryptedText) == plaintext,
+		      currentSession() === s, BeamioNativeAccountPointer.read() == .value(eoa),
+		      let envelope = BeamioConetChatListenSession.jsonObject(plaintext),
+		      let text = envelope["text"] as? String,
+		      let offer = BeamioConetChatListenSession.jsonObject(text),
+		      offer["callId"] as? String == callId, offer["sessionId"] as? String == sessionId,
+		      offer["from"] as? String == envelope["from"] as? String,
+		      BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+		else { return false }
+		let hash = BeamioConetChatListenSession.armorHash(armor)
+		var line = envelope
+		line["_beamioPgpArmorHash"] = hash
+		guard let data = try? JSONSerialization.data(withJSONObject: line) else { return false }
+		handleInbound(plaintext: String(decoding: data, as: UTF8.self), armorHash: hash, viaDomain: "", armor: armor)
+		return true
+	}
+
 	/// A frame the listen decrypted. The call-control signal goes first, and never depends on the store. Then the store, on
 	/// the inbox IO queue, one read and at most one write. A new frame is shown once stored, then acked. A copy
 	/// of a stored frame is acked, not shown. The ack is confirmed only by a 200 with ok:true.
