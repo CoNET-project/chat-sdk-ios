@@ -186,6 +186,12 @@ public final class BeamioConetChatListenSession {
 	}
 
 #if BEAMIO_TEST_HOOKS
+	func generationForTests() -> Int {
+		lock.lock()
+		defer { lock.unlock() }
+		return generation
+	}
+
 	/// Test build only: marks a run as started without the gate, so the stop path can be exercised. Returns its generation.
 	@discardableResult
 	func markRunningForTests() -> Int {

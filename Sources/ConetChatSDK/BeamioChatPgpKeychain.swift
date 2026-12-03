@@ -272,7 +272,7 @@ public enum BeamioChatPgpKeychain {
 		return BeamioMailboxRouteReadiness.armoredPublicBlock(route.routeArmor)
 	}
 
-	private static func readRouteItem(_ field: String, eoa: String) -> Result<String?, ExactReadError> {
+	private static func readScopedItem(_ field: String, eoa: String) -> Result<String?, ExactReadError> {
 		let account = scoped(field, eoa)
 		#if BEAMIO_TEST_HOOKS
 		if memory != nil, testUnreadableFields.contains(field) { return .failure(.unavailable) }
@@ -281,18 +281,18 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	private static func verifiedRouteArmor(eoa: String) -> String? {
-		guard case .success(let stored?) = readRouteItem(fieldVerifiedRoute, eoa: eoa) else { return nil }
+		guard case .success(let stored?) = readScopedItem(fieldVerifiedRoute, eoa: eoa) else { return nil }
 		return decodeVerifiedRoute(stored, eoa: eoa)
 	}
 
 	private static func preservesVerifiedRoute(_ armor: String, eoa: String) -> Bool {
-		guard case .success(nil) = readRouteItem(fieldRoute, eoa: eoa),
+		guard case .success(nil) = readScopedItem(fieldRoute, eoa: eoa),
 		      let verified = verifiedRouteArmor(eoa: eoa) else { return false }
 		return BeamioMailboxRouteReadiness.sameArmor(verified, armor)
 	}
 
 	private static func scopedRoute(eoa: String) -> String {
-		switch readRouteItem(fieldRoute, eoa: eoa) {
+		switch readScopedItem(fieldRoute, eoa: eoa) {
 		case .failure: return ""
 		case .success(let legacy?):
 			return BeamioMailboxRouteReadiness.armoredPublicBlock(legacy) == nil ? "" : legacy
@@ -300,19 +300,74 @@ public enum BeamioChatPgpKeychain {
 		}
 	}
 
+	private struct MailboxRouteIdentity: Equatable {
+		let keyID: String
+		let publicArmor: String
+	}
+
+	/// Read the committed user record without folding a failed Keychain read into "no record yet".
+	private static func readMailboxRouteIdentity(eoa: String) -> Result<MailboxRouteIdentity?, ExactReadError> {
+		guard case .success(let incomplete) = readScopedItem(fieldRestoreIncomplete, eoa: eoa)
+		else { return .failure(.unavailable) }
+		if incomplete != nil { return .success(nil) }
+		guard case .success(let activation) = readScopedItem(fieldActivationTransaction, eoa: eoa)
+		else { return .failure(.unavailable) }
+		if let activation {
+			guard let transaction = try? JSONDecoder().decode(ActivationTransaction.self, from: Data(activation.utf8)),
+			      transaction.version == 1 else { return .failure(.unavailable) }
+			guard transaction.committed else { return .success(nil) }
+		}
+
+		let keyID: String?
+		let publicArmor: String?
+		switch readK(eoa: eoa) {
+		case .unreadable:
+			return .failure(.unavailable)
+		case .record(let fields):
+			keyID = fields[jsonName(fieldKeyId)]
+			publicArmor = fields[jsonName(fieldPublic)]
+		case .absent:
+			guard case .success(let privateArmor) = readScopedItem(fieldPrivate, eoa: eoa)
+			else { return .failure(.unavailable) }
+			guard let privateArmor else { return .success(nil) }
+			guard privateArmor.contains("BEGIN PGP PRIVATE KEY"),
+			      case .success(let scopedID) = readScopedItem(fieldKeyId, eoa: eoa),
+			      case .success(let scopedPublic) = readScopedItem(fieldPublic, eoa: eoa)
+			else { return .failure(.unavailable) }
+			keyID = scopedID
+			publicArmor = scopedPublic
+		}
+		guard let keyID, !keyID.isEmpty, let publicArmor, !publicArmor.isEmpty else { return .success(nil) }
+		guard case .success(let owner) = readScopedItem(fieldEoa, eoa: eoa)
+		else { return .failure(.unavailable) }
+		guard owner.map(normalized) == eoa else { return .success(nil) }
+		return .success(MailboxRouteIdentity(keyID: keyID, publicArmor: publicArmor))
+	}
+
+	static func mailboxRouteIdentityReadiness(eoa: String) -> BeamioMailboxRouteReadiness.Outcome {
+		switch readMailboxRouteIdentity(eoa: eoa) {
+		case .failure: return .storageUnavailable
+		case .success(nil): return .recordNotReady
+		case .success(.some): return .unchanged
+		}
+	}
+
 	/// The route, account and integrity check are one item. A damaged supplemental item cannot be read as a legacy route.
 	static func completePublicRoute(_ proof: BeamioMailboxRouteReadiness.VerifiedRoute) -> BeamioMailboxRouteReadiness.Outcome {
 		let eoa = proof.eoa
-		let ownerField = scoped(fieldEoa, eoa)
-		guard case .success(let recordedOwner?) = readExact(account: ownerField), normalized(recordedOwner) == eoa,
-		      let record = publicRecord(eoa: eoa),
-		      BeamioMailboxRouteReadiness.keyID(record.pgpKeyId) == proof.userSubkeyID,
-		      let identity = BeamioMailboxRouteReadiness.keyIdentity(record.publicKeyArmor),
+		let record: MailboxRouteIdentity
+		switch readMailboxRouteIdentity(eoa: eoa) {
+		case .failure: return .storageUnavailable
+		case .success(nil): return .recordNotReady
+		case .success(let identity?): record = identity
+		}
+		guard BeamioMailboxRouteReadiness.keyID(record.keyID) == proof.userSubkeyID,
+		      let identity = BeamioMailboxRouteReadiness.keyIdentity(record.publicArmor),
 		      BeamioMailboxRouteReadiness.fingerprint(identity.fingerprint) == proof.userFingerprint,
 		      BeamioMailboxRouteReadiness.keyID(identity.subkeyKeyID) == proof.userSubkeyID
 		else { return .recordNotReady }
-		guard case .success(let legacy) = readRouteItem(fieldRoute, eoa: eoa),
-		      case .success(let stored) = readRouteItem(fieldVerifiedRoute, eoa: eoa)
+		guard case .success(let legacy) = readScopedItem(fieldRoute, eoa: eoa),
+		      case .success(let stored) = readScopedItem(fieldVerifiedRoute, eoa: eoa)
 		else { return .storageUnavailable }
 		if let legacy {
 			guard BeamioMailboxRouteReadiness.armoredPublicBlock(legacy) != nil else { return .storageUnavailable }
@@ -325,7 +380,7 @@ public enum BeamioChatPgpKeychain {
 
 		let value = StoredVerifiedRoute(
 			eoa: eoa, userKeyID: proof.userSubkeyID,
-			userPublicKeyDigest: StoredVerifiedRoute.digestUserPublicKey(record.publicKeyArmor),
+			userPublicKeyDigest: StoredVerifiedRoute.digestUserPublicKey(record.publicArmor),
 			routeArmor: proof.routeArmor, routeDigest: StoredVerifiedRoute.digest(proof.routeArmor)
 		)
 		guard let data = try? JSONEncoder().encode(value) else { return .storageUnavailable }
@@ -346,10 +401,8 @@ public enum BeamioChatPgpKeychain {
 		guard BeamioMailboxRouteReadiness.sameArmor(actual, proof.routeArmor) else {
 			return added ? .storageUnavailable : .conflict
 		}
-		guard case .success(let verifiedOwner?) = readExact(account: ownerField), normalized(verifiedOwner) == eoa,
-		      let verified = publicRecord(eoa: eoa),
-		      verified.pgpKeyId == record.pgpKeyId, verified.publicKeyArmor == record.publicKeyArmor,
-		      BeamioMailboxRouteReadiness.sameArmor(verified.routePublicKeyArmor, proof.routeArmor)
+		guard case .success(let verified?) = readMailboxRouteIdentity(eoa: eoa), verified == record,
+		      BeamioMailboxRouteReadiness.sameArmor(scopedRoute(eoa: eoa), proof.routeArmor)
 		else { return .storageUnavailable }
 		return added ? .saved : .unchanged
 	}
@@ -1019,6 +1072,7 @@ public enum BeamioChatPgpKeychain {
 		static var testFailWriteOnceContains: [String] = []
 		static var testFailWriteOnNth: (contains: String, nth: Int)?
 		static var testReadCorruptContains: [String] = []
+		static var testReadUnavailableAccounts: Set<String> = []
 		static var testLastUpdateStatus: OSStatus?
 		static var testForcedUpdateStatus: OSStatus?
 		static var testForcedAddStatus: OSStatus?
@@ -1047,6 +1101,7 @@ public enum BeamioChatPgpKeychain {
 	private static func readKAccount(_ account: String) -> KRead {
 		#if BEAMIO_TEST_HOOKS
 		if let memory {
+			if testReadUnavailableAccounts.contains(account) { return .unreadable }
 			guard let raw = memory.values[account] else { return .absent }
 			return decodeK(raw)
 		}
@@ -1210,6 +1265,7 @@ public enum BeamioChatPgpKeychain {
 	private static func readExact(account: String, service: String = BeamioChatPgpKeychain.service) -> Result<String?, ExactReadError> {
 		#if BEAMIO_TEST_HOOKS
 		if let memory {
+			if testReadUnavailableAccounts.contains(account) { return .failure(.unavailable) }
 			if testReadCorruptContains.contains(where: { account.contains($0) }), memory.values[account] != nil { return .success("corrupt-readback") }
 			return .success(memory.values[account])
 		}

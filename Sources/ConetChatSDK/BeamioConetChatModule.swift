@@ -408,14 +408,22 @@ public enum BeamioConetChatModule {
 	#endif
 
 	private struct PGPRestoreReplyOwner {
-		let account: String
+		let account: String?
 		let session: Session?
 		let inboxGeneration: Int
 		let walletSeq: Int64?
 
+		static func capture() -> PGPRestoreReplyOwner {
+			BeamioNativeKeySnapshot.withStableState {
+				PGPRestoreReplyOwner(account: BeamioNativeKeySnapshot.current()?.recordAccount,
+				                     session: currentSession(), inboxGeneration: BeamioInboxIO.generation,
+				                     walletSeq: BeamioPwaWalletSync.latestAcceptedSeq())
+			}
+		}
+
 		func isCurrent() -> Bool {
 			BeamioNativeKeySnapshot.withStableState {
-				recordAccount() == account && currentSession() === session
+				BeamioNativeKeySnapshot.current()?.recordAccount == account && currentSession() === session
 					&& BeamioInboxIO.generation == inboxGeneration && BeamioPwaWalletSync.latestAcceptedSeq() == walletSeq
 			}
 		}
@@ -435,9 +443,11 @@ public enum BeamioConetChatModule {
 
 	/// The P-IMP-PGP commands, see BeamioPGPRestoreCommands. Checks first (key fields, observedVersion, the
 	/// account, the lock), then the evaluation, which reads the chain on a background queue. An invalid reqId is `bad_request`.
-	private static func pgpRestoreCommand(_ body: [String: Any], type: String, emit: @escaping WebEmit) {
-		func reply(_ event: [String: Any], owner: PGPRestoreReplyOwner? = nil) {
-			emitRestoreReply(event, to: emit, owner: owner)
+	private static func pgpRestoreCommand(
+		_ body: [String: Any], type: String, emit: @escaping WebEmit, requestOwner: PGPRestoreReplyOwner?
+	) {
+		func reply(_ event: [String: Any]) {
+			emitRestoreReply(event, to: emit, owner: requestOwner)
 		}
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			reply(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
@@ -497,13 +507,11 @@ public enum BeamioConetChatModule {
 			}
 			return
 		}
-		let requestOwner = PGPRestoreReplyOwner(account: account, session: currentSession(),
-		                                       inboxGeneration: BeamioInboxIO.generation,
-		                                       walletSeq: BeamioPwaWalletSync.latestAcceptedSeq())
+		guard let requestOwner, requestOwner.account == account, requestOwner.isCurrent() else { return }
 		let routeOwner = type == "pgpRestore" ? mailboxRouteOwner(eoa: account) : nil
 		if type == "pgpRestore" {
 			// The request first gets an acknowledgement, before the chain read or local write.
-			reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["accepted": true], error: nil), owner: requestOwner)
+			reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["accepted": true], error: nil))
 		}
 		DispatchQueue.global(qos: .userInitiated).async {
 			let (evaluation, chainField) = evaluatePGPRestore(eoa: account)
@@ -512,11 +520,11 @@ public enum BeamioConetChatModule {
 				var result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
 				result["legacy"] = BeamioFirstIdentity.legacy(eoa: account).rawValue
 				result["chain"] = chainField.rawValue
-				reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil), owner: requestOwner)
+				reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil))
 				return
 			}
 			if evaluation.state == "first_identity" {
-				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "no_identity_yet", "state": "no_identity_yet"], owner: requestOwner)
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "no_identity_yet", "state": "no_identity_yet"])
 				return
 			}
 			let outcome: (code: String, state: String)
@@ -527,7 +535,7 @@ public enum BeamioConetChatModule {
 				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
 			}
 			if outcome.code == "cancelled" {
-				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"], owner: requestOwner)
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"])
 				return
 			}
 			var event: [String: Any] = ["type": "pgpRestoreResult", "reqId": echo, "code": outcome.code, "state": outcome.state]
@@ -535,7 +543,7 @@ public enum BeamioConetChatModule {
 				event["failureClass"] = evaluation.failureClass ?? NSNull()
 				event["uiKey"] = evaluation.uiKey ?? NSNull()
 			}
-			reply(event, owner: requestOwner)
+			reply(event)
 		}
 	}
 
@@ -807,13 +815,6 @@ public enum BeamioConetChatModule {
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
-		func answer(_ event: [String: Any]) {
-			if isRestoreRequest { emitRestoreReply(event, to: restoreReply) }
-			else { emitEvent(event) }
-		}
-		func refuse(_ error: String, reason: String? = nil) {
-			gateAck(body, error: error, reason: reason, deliver: answer)
-		}
 		self.emit = emit
 		DispatchQueue.main.async {
 			self.lock.lock()
@@ -826,6 +827,14 @@ public enum BeamioConetChatModule {
 		// 25.52Y.70 第 4 項 (takeover item 1): the session start establishes the native-key snapshot if it is unknown. With it unknown, the command
 		// is answered here: nothing is read from the store, nothing is written, and the startup steps below do not run.
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
+		let restoreOwner = isRestoreRequest ? PGPRestoreReplyOwner.capture() : nil
+		func answer(_ event: [String: Any]) {
+			if let restoreOwner { emitRestoreReply(event, to: restoreReply, owner: restoreOwner) }
+			else { emitEvent(event) }
+		}
+		func refuse(_ error: String, reason: String? = nil) {
+			gateAck(body, error: error, reason: reason, deliver: answer)
+		}
 		let snapshotUnknown = !BeamioNativeKeySnapshot.isKnown
 		// r2.5.17 (step 3, 第 48(5) 项, 第 58 项): the PWA sync commands and the preread are answered on their own lifecycle route, before the gate.
 		if BeamioPwaWalletSync.commands.contains(type) {
@@ -1126,7 +1135,8 @@ public enum BeamioConetChatModule {
 		case "historyDeleteConversation":
 			historyDeleteConversation(body)
 		case _ where BeamioPGPRestoreCommands.names.contains(type):
-			pgpRestoreCommand(body, type: type, emit: isRestoreRequest ? restoreReply : emit)
+			pgpRestoreCommand(body, type: type, emit: isRestoreRequest ? restoreReply : emit,
+			                  requestOwner: restoreOwner)
 		case "accountCleanupOld":
 			accountCleanupOld(body)
 		case "accountCreateRegister":
@@ -4952,8 +4962,9 @@ public enum BeamioConetChatModule {
 	private static func completeMailboxRoute(owner: MailboxRouteOwner) -> BeamioMailboxRouteReadiness.Outcome {
 		// A pre-restore listen can own a route before any PGP record exists. The restore path
 		// rechecks once the scoped record commits. A matching runtime listen can also finish a late read.
-		guard BeamioChatPgpKeychain.publicRecord(eoa: owner.eoa) != nil else { return .recordNotReady }
-		let preflight = withMailboxRouteOwner(owner) { .unchanged }
+		let preflight = withMailboxRouteOwner(owner) {
+			BeamioChatPgpKeychain.mailboxRouteIdentityReadiness(eoa: owner.eoa)
+		}
 		guard preflight == .unchanged else { return preflight }
 		let outcome: BeamioMailboxRouteReadiness.Outcome
 		switch BeamioMailboxRouteReadiness.read(eoa: owner.eoa) {
@@ -4968,6 +4979,8 @@ public enum BeamioConetChatModule {
 
 	#if BEAMIO_TEST_HOOKS
 	static var testMailboxRouteRetryScheduler: ((TimeInterval, @escaping @Sendable () -> Void) -> Void)?
+
+	static func testMailboxListenerGeneration() -> Int { listen.generationForTests() }
 
 	static func testFinishPGPRestore(eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation) -> String {
 		writeRestoredPGP(eoa: eoa, evaluation: evaluation, routeOwner: mailboxRouteOwner(eoa: eoa)).code

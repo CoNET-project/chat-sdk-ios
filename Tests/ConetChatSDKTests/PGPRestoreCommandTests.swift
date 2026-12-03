@@ -9,7 +9,12 @@ final class PGPRestoreCommandTests: XCTestCase {
 	final class MemoryKeyStore: BeamioChatWalletKeyStoring {
 		var keys: [String: Data] = [:]
 		var phases: [String: BeamioChatMigrationPhase] = [:]
-		func write(eoa: String, key: Data) -> Bool { keys[eoa.lowercased()] = key; return true }
+		private(set) var writes = 0
+		func write(eoa: String, key: Data) -> Bool {
+			writes += 1
+			keys[eoa.lowercased()] = key
+			return true
+		}
 		func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 		func delete(eoa: String) { keys[eoa.lowercased()] = nil }
