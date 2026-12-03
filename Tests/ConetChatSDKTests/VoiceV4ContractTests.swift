@@ -18,6 +18,89 @@ final class VoiceV4ContractTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root)) as? [String: Any])
     }
 
+    func testR4BuildsAndReverifiesCompleteAcceptAndPay() throws {
+        let wire = try fixture("wire/offer-accept.json")
+        let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
+        let frozen = try XCTUnwrap(wire["accept"] as? [String: Any])
+        let callee = try XCTUnwrap(offer["to"] as? String)
+        let generation = String(repeating: "a", count: 32)
+        let ev = try XCTUnwrap(frozen["ev"] as? [String: Any]).filter { $0.key != "auth" }
+        let eV = try XCTUnwrap(frozen["eV"] as? [String: Any]).filter { $0.key != "auth" }
+        let now: Int64 = 1_796_256_001_000
+        let sign: (String) -> String? = {
+            BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
+        }
+        let made = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+            callee: callee, generation: generation, currentGeneration: { generation },
+            createdAt: now, nowMs: now, sign: sign)
+        let accept = try XCTUnwrap(try made.get())
+        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer,
+            recipient: offer["from"] as! String, nowMs: now))
+        for role in ["cv", "cV", "ev", "eV"] {
+            let pay = try XCTUnwrap(accept[role + "_pay"] as? [String: Any])
+            XCTAssertEqual(Set(pay.keys), ["role", "temp", "notAfter", "maxBytes", "maxSeconds", "sig"])
+            XCTAssertEqual(pay["role"] as? String, role)
+        }
+        XCTAssertEqual(BeamioVoiceV4.acceptCanonical(accept, offer: offer),
+                       BeamioVoiceV4.acceptCanonical(frozen, offer: offer))
+
+        var duplicateSid = eV
+        duplicateSid["sid"] = ev["sid"]
+        let collision = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: duplicateSid,
+            callee: callee, generation: generation, currentGeneration: { generation },
+            createdAt: now, nowMs: now, sign: sign)
+        if case .failure(.invalidChannels) = collision {} else { XCTFail("duplicate sid accepted") }
+
+        var stale = generation
+        let rejected = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+            callee: callee, generation: generation, currentGeneration: { stale },
+            createdAt: now, nowMs: now, sign: sign)
+        XCTAssertNoThrow(try rejected.get())
+        stale = String(repeating: "b", count: 32)
+        let old = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+            callee: callee, generation: generation, currentGeneration: { stale },
+            createdAt: now, nowMs: now, sign: sign)
+        if case .failure(.staleGeneration) = old {} else { XCTFail("old generation accepted") }
+        stale = generation
+        var signCount = 0
+        let late = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+            callee: callee, generation: generation, currentGeneration: { stale },
+            createdAt: now, nowMs: now, sign: { message in
+                signCount += 1; stale = String(repeating: "c", count: 32); return sign(message)
+            })
+        if case .failure(.staleGeneration) = late {} else { XCTFail("generation changed during signing") }
+        XCTAssertEqual(signCount, 1)
+    }
+
+    func testR4ReceivedAcceptUsesOriginalOfferAndLiveGeneration() throws {
+        let wire = try fixture("wire/offer-accept.json")
+        let bridge = try fixture("lifecycle/native-bridge-r4.json")
+        let original = try XCTUnwrap(wire["offer"] as? [String: Any])
+        let accept = try XCTUnwrap(wire["accept"] as? [String: Any])
+        let generation = try XCTUnwrap(bridge["generation"] as? String)
+        let local = try XCTUnwrap(original["from"] as? String)
+        XCTAssertEqual(BeamioVoiceV4.offerSignatureSHA256(original),
+            ((bridge["acceptReady"] as? [String: Any])?["payload"] as? [String: Any])?["offerSigSha256"] as? String)
+        func check(_ bridged: [String: Any], _ accepted: [String: Any], _ active: String) -> Bool {
+            BeamioVoiceV4.verifyReceivedAccept(originalOffer: original, bridgedOffer: bridged,
+                accept: accepted, localEoa: local, generation: generation,
+                currentGeneration: { active }, nowMs: 1_796_256_001_000)
+        }
+        XCTAssertTrue(check(original, accept, generation))
+        var changed = original
+        changed["codec"] = "other"
+        XCTAssertFalse(check(changed, accept, generation))
+        XCTAssertFalse(check(original, accept, String(repeating: "f", count: 32)))
+        changed = accept
+        changed.removeValue(forKey: "eV_pay")
+        XCTAssertFalse(check(original, changed, generation))
+        changed = accept
+        var pay = try XCTUnwrap(changed["cv_pay"] as? [String: Any])
+        pay["sig"] = "0x" + String(repeating: "0", count: 130)
+        changed["cv_pay"] = pay
+        XCTAssertFalse(check(original, changed, generation))
+    }
+
     func testR3UnlockPhaseFixtureKeepsExternalClosedSet() throws {
         let vector = try fixture("lifecycle/route-unlock.json")
         XCTAssertEqual(vector["unlockPhase"] as? [String], ["load", "input"])

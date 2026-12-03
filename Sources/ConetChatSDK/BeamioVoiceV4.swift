@@ -166,6 +166,124 @@ public enum BeamioVoiceV4 {
         }
         return signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
     }
+
+    public enum AcceptBuildError: Error, Equatable {
+        case staleGeneration, invalidOffer, invalidChannels, signingFailed, invalidAccept
+    }
+
+    /// The host supplies its live wait-ledger generation. It must retain the signed result
+    /// and reuse it for retries; this method never sends a chat callback or opens media.
+    public static func buildVerifiedAccept(offer: [String: Any], ev: [String: Any], eV: [String: Any],
+                                           callee: String, generation: String,
+                                           currentGeneration: () -> String?, createdAt: Int64,
+                                           nowMs: Int64) -> Result<[String: Any], AcceptBuildError> {
+        buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee,
+            generation: generation, currentGeneration: currentGeneration,
+            createdAt: createdAt, nowMs: nowMs, sign: { message in
+                try? BeamioConetChatSignBroker.requestEip191Sync(message: message,
+                    expectedEoa: callee).get()
+            })
+    }
+
+    /// Internal signer seam lets frozen disposable-key vectors exercise the exact production builder.
+    static func buildVerifiedAccept(offer: [String: Any], ev: [String: Any], eV: [String: Any],
+                                    callee: String, generation: String,
+                                    currentGeneration: () -> String?, createdAt: Int64,
+                                    nowMs: Int64, sign: (String) -> String?) -> Result<[String: Any], AcceptBuildError> {
+        guard hex(generation, count: 32), currentGeneration() == generation else { return .failure(.staleGeneration) }
+        guard callee == string(offer, "to"), verifyOffer(offer, recipient: callee, nowMs: nowMs),
+              let caller = string(offer, "from"), let call = string(offer, "callId"),
+              let session = string(offer, "sessionId"), let expires = number(offer, "expiresAt"),
+              createdAt >= 0, createdAt <= safeMax, createdAt <= nowMs + 300_000,
+              createdAt <= expires, nowMs <= expires else { return .failure(.invalidOffer) }
+        let unsignedKeys: Set<String> = ["sid", "key", "wk", "temp", "tempPgpFpr", "tempPgpArmor"]
+        guard Set(ev.keys) == unsignedKeys, Set(eV.keys) == unsignedKeys,
+              let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
+              hex(evSid, count: 32), hex(eVSid, count: 32), evSid != eVSid,
+              let cv = offer["cv"] as? [String: Any], let cV = offer["cV"] as? [String: Any],
+              let cvSid = string(cv, "sid"), let cVSid = string(cV, "sid"),
+              Set([call, session, cvSid, cVSid, evSid, eVSid]).count == 6 else {
+            return .failure(.invalidChannels)
+        }
+        for source in [ev, eV] {
+            guard let key = Data(base64Encoded: string(source, "key") ?? ""), key.count == 32,
+                  let wk = Data(base64Encoded: string(source, "wk") ?? ""), wk.count == 32,
+                  address(string(source, "temp")),
+                  let fpr = string(source, "tempPgpFpr"), hex(fpr, count: 40),
+                  let armor = string(source, "tempPgpArmor"),
+                  BeamioVoiceEphemeral.fingerprint(armor: armor) == fpr else {
+                return .failure(.invalidChannels)
+            }
+        }
+        let expiresSeconds = expires / 1000
+        var accept: [String: Any] = ["type": "voice_call_accept_v1", "proto": 4,
+            "callId": call, "sessionId": session, "from": callee, "to": caller,
+            "createdAt": createdAt, "expiresAt": expires]
+        for (role, source) in [("ev", ev), ("eV", eV)] {
+            var channel = source
+            channel["auth"] = ["from": callee, "validUntil": expires]
+            guard let canonical = authCanonical(callId: call, sessionId: session,
+                                                 role: role, channel: channel) else { return .failure(.invalidChannels) }
+            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+            guard let sig = sign(canonical), signed(canonical, signature: sig, expected: callee) else {
+                return .failure(.signingFailed)
+            }
+            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+            channel["auth"] = ["from": callee, "validUntil": expires, "sig": sig]
+            accept[role] = channel
+        }
+        for role in ["cv", "cV", "ev", "eV"] {
+            let source = role.hasPrefix("c") ? offer : accept
+            guard let channel = source[role] as? [String: Any], let temp = string(channel, "temp") else {
+                return .failure(.invalidChannels)
+            }
+            var pay: [String: Any] = ["role": role, "temp": temp,
+                "notAfter": expiresSeconds, "maxBytes": 0, "maxSeconds": 0]
+            guard let canonical = payCanonical(pay) else { return .failure(.invalidChannels) }
+            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+            guard let sig = sign(canonical), signed(canonical, signature: sig, expected: callee) else {
+                return .failure(.signingFailed)
+            }
+            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+            pay["sig"] = sig
+            accept[role + "_pay"] = pay
+        }
+        guard let canonical = acceptCanonical(accept, offer: offer) else { return .failure(.invalidAccept) }
+        guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+        guard let sig = sign(canonical), signed(canonical, signature: sig, expected: callee) else {
+            return .failure(.signingFailed)
+        }
+        guard currentGeneration() == generation else { return .failure(.staleGeneration) }
+        accept["sig"] = sig
+        guard verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs) else {
+            return .failure(.invalidAccept)
+        }
+        return .success(accept)
+    }
+
+    /// For voiceV4AcceptReady. Hash the signed text bytes, not decoded signature bytes.
+    public static func offerSignatureSHA256(_ offer: [String: Any]) -> String? {
+        guard signature(string(offer, "sig")), let sig = string(offer, "sig") else { return nil }
+        return digest(sig)
+    }
+
+    /// Caller-side voiceV4AcceptReceived gate. `originalOffer` must come from the host's
+    /// in-memory call ledger; the bridge copy is compared before either object is trusted.
+    public static func verifyReceivedAccept(originalOffer: [String: Any], bridgedOffer: [String: Any],
+                                            accept: [String: Any], localEoa: String,
+                                            generation: String, currentGeneration: () -> String?,
+                                            nowMs: Int64) -> Bool {
+        guard hex(generation, count: 32), currentGeneration() == generation,
+              string(originalOffer, "from") == localEoa,
+              let originalBytes = try? JSONSerialization.data(withJSONObject: originalOffer, options: [.sortedKeys]),
+              let bridgedBytes = try? JSONSerialization.data(withJSONObject: bridgedOffer, options: [.sortedKeys]),
+              originalBytes == bridgedBytes,
+              let callee = string(originalOffer, "to"),
+              verifyOffer(originalOffer, recipient: callee, nowMs: nowMs),
+              verifyAccept(accept, offer: originalOffer, recipient: localEoa, nowMs: nowMs),
+              currentGeneration() == generation else { return false }
+        return true
+    }
     public static func validChatShape(_ object: [String: Any]) -> Bool {
         guard withinSize(object), let type = string(object,"type"), chatTypes.contains(type), number(object,"proto") == 4,
               let call = string(object,"callId"), hex(call,count:32), let session = string(object,"sessionId"), hex(session,count:32),
