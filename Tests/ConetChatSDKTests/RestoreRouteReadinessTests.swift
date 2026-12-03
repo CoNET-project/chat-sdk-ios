@@ -21,6 +21,7 @@ final class RestoreRouteReadinessTests: XCTestCase {
 	private var rpcRouteID: String?
 	private var rpcChain = "0x36ca6"
 	private var rpcUnavailable = false
+	private var routeRetries: [(delay: TimeInterval, run: @Sendable () -> Void)] = []
 	private var restore: BeamioPGPRestoreCommands.Evaluation {
 		.init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil,
 		      armor: "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsynthetic record marker",
@@ -49,10 +50,15 @@ final class RestoreRouteReadinessTests: XCTestCase {
 			return nil
 		}
 		BeamioMailboxRouteReadiness.testEncryptionRecipient = { [unowned self] _ in self.encryptionID ?? self.routeID }
+		BeamioConetChatModule.testMailboxRouteRetryScheduler = { [unowned self] delay, retry in
+			self.routeRetries.append((delay, retry))
+		}
 	}
 
 	override func tearDown() {
 		AddressPGPChain.transport = savedTransport
+		BeamioConetChatModule.testMailboxRouteRetryScheduler = nil
+		routeRetries.removeAll()
 		BeamioMailboxRouteReadiness.testKeyIdentity = nil
 		BeamioMailboxRouteReadiness.testEncryptionRecipient = nil
 		BeamioChatPgpKeychain.testWriteBudget = nil
@@ -114,6 +120,227 @@ final class RestoreRouteReadinessTests: XCTestCase {
 
 	private func proof() throws -> BeamioMailboxRouteReadiness.VerifiedRoute {
 		try XCTUnwrap(BeamioMailboxRouteReadiness.read(eoa: account).get())
+	}
+
+	func testIndependentExplicitReentryAfterTransientFailuresWritesOnlyTheMissingRoute() throws {
+		XCTAssertEqual(BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: restore).code, "ok")
+		rpcUnavailable = true
+		let complete = try XCTUnwrap(BeamioConetChatModule.testMailboxRouteCompletion(eoa: account))
+		XCTAssertEqual(complete(), .sourceUnavailable)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		rpcUnavailable = false
+		BeamioChatPgpKeychain.testWriteBudget = 0
+		XCTAssertEqual(complete(), .storageUnavailable)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		BeamioChatPgpKeychain.testWriteBudget = 1
+		XCTAssertEqual(complete(), .saved)
+		XCTAssertEqual(BeamioChatPgpKeychain.testWriteBudget, 0)
+		XCTAssertEqual(complete(), .unchanged)
+		XCTAssertEqual(BeamioChatPgpKeychain.testWriteBudget, 0)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.pgpKeyId, userID)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, route)
+	}
+
+	func testIndependentUnconfirmedWriteDoesNotPublishReady() throws {
+		XCTAssertEqual(BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: restore).code, "ok")
+		BeamioChatPgpKeychain.testReadCorruptContains = ["mailboxRoutePublicArmor"]
+		defer { BeamioChatPgpKeychain.testReadCorruptContains = [] }
+		let complete = try XCTUnwrap(BeamioConetChatModule.testMailboxRouteCompletion(eoa: account))
+		XCTAssertEqual(complete(), .storageUnavailable)
+		let reply = expectation(description: "identityPublic result")
+		BeamioConetChatModule.handleCommand(["type": "identityPublic", "reqId": "audit-public"], emit: { envelope in
+			guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "audit-public" else { return }
+			let result = event["result"] as? [String: Any]
+			XCTAssertEqual(result?["pgpReady"] as? Bool, false)
+			XCTAssertNil(result?["ownRouteArmoredPublicKey"])
+			reply.fulfill()
+		})
+		wait(for: [reply], timeout: 5)
+	}
+
+	func testIndependentRestoreResultCannotGoToAReplacementWalletEmitter() throws {
+		BeamioConetChatModule.testRestoreEvaluation = restore
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		let oldAccepted = expectation(description: "old wallet received its accepted ACK")
+		let newEmitter = expectation(description: "new wallet received its own identityPublic")
+		let wrongEmitter = expectation(description: "new wallet received old wallet restore result")
+		wrongEmitter.isInverted = true
+		let retiredEmitter = expectation(description: "retired old wallet received a result")
+		retiredEmitter.isInverted = true
+		beforeRouteReply = {
+			DispatchQueue.main.sync {
+				XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: self.account)?.pgpKeyId == self.userID)
+				XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: self.account)?.routePublicKeyArmor == "")
+				self.setWallet(self.other)
+				BeamioConetChatModule.handleCommand(["type": "identityPublic", "reqId": "audit-other"], emit: { envelope in
+					guard let event = envelope["event"] as? [String: Any] else { return }
+					if event["reqId"] as? String == "audit-other" {
+						XCTAssertEqual((event["result"] as? [String: Any])?["eoa"] as? String, self.other)
+						newEmitter.fulfill()
+					}
+					if event["reqId"] as? String == "audit-restore", event["type"] as? String == "pgpRestoreResult" {
+						XCTAssertEqual(event["code"] as? String, "ok")
+						wrongEmitter.fulfill()
+					}
+				})
+			}
+		}
+		BeamioConetChatModule.handleCommand(["type": "pgpRestore", "reqId": "audit-restore", "accountKey": account + ":default"], emit: { envelope in
+			guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "audit-restore" else { return }
+			if event["type"] as? String == "pgpRestoreResult" { retiredEmitter.fulfill() }
+			if (event["result"] as? [String: Any])?["accepted"] as? Bool == true { oldAccepted.fulfill() }
+		})
+		wait(for: [oldAccepted, newEmitter, wrongEmitter, retiredEmitter], timeout: 2)
+		XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor == "")
+		XCTAssertNil(BeamioChatPgpKeychain.publicRecord(eoa: other))
+	}
+
+	func testBoundedRouteRetryHealsRPCTimeoutThenUnreadableReadbackWithOneRouteWrite() throws {
+		rpcUnavailable = true
+		XCTAssertEqual(BeamioConetChatModule.testFinishPGPRestore(eoa: account, evaluation: restore), "ok")
+		XCTAssertEqual(routeRetries.map(\.delay), [0.25])
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		let previous = BeamioChatPgpKeychain.scopedSnapshot(eoa: account)
+		let first = routeRetries.removeFirst()
+		rpcUnavailable = false
+		BeamioChatPgpKeychain.testReadCorruptContains = ["mailboxRoutePublicArmor"]
+		defer { BeamioChatPgpKeychain.testReadCorruptContains = [] }
+		BeamioChatPgpKeychain.testWriteBudget = 1
+		first.run()
+		XCTAssertEqual(routeRetries.map(\.delay), [0.75])
+		XCTAssertEqual(BeamioChatPgpKeychain.testWriteBudget, 0)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		BeamioChatPgpKeychain.testReadCorruptContains = []
+		routeRetries.removeFirst().run()
+		XCTAssertTrue(routeRetries.isEmpty)
+		XCTAssertEqual(BeamioChatPgpKeychain.testWriteBudget, 0)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, route)
+		XCTAssertEqual(calls.filter { $0 == "eth_call" }.count, 3)
+		let after = BeamioChatPgpKeychain.scopedSnapshot(eoa: account)
+		XCTAssertEqual(after.filter { !$0.key.hasSuffix("VerifiedV1") }, previous)
+	}
+
+	func testRetryStopsAtTwoAndAnOldGenerationCannotRunItsPendingRead() {
+		BeamioPwaWalletSync.recordAccepted(10)
+		rpcUnavailable = true
+		XCTAssertEqual(BeamioConetChatModule.testFinishPGPRestore(eoa: account, evaluation: restore), "ok")
+		let oldRetry = routeRetries.removeFirst()
+		BeamioPwaWalletSync.recordAccepted(11)
+		XCTAssertEqual(BeamioConetChatModule.testFinishPGPRestore(eoa: account, evaluation: restore), "already_exists")
+		oldRetry.run()
+		XCTAssertEqual(calls.filter { $0 == "eth_call" }.count, 2)
+		XCTAssertEqual(routeRetries.map(\.delay), [0.25])
+		let first = routeRetries.removeFirst()
+		first.run()
+		first.run()
+		XCTAssertEqual(routeRetries.map(\.delay), [0.75])
+		routeRetries.removeFirst().run()
+		XCTAssertTrue(routeRetries.isEmpty)
+		XCTAssertEqual(calls.filter { $0 == "eth_call" }.count, 4)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+	}
+
+	func testSupplementRejectsAnotherWellFormedArmorAndCannotDowngradeToLegacy() throws {
+		XCTAssertEqual(BeamioConetChatModule.testFinishPGPRestore(eoa: account, evaluation: restore), "ok")
+		let memory = try XCTUnwrap(BeamioChatPgpKeychain.memory)
+		let accountItem = account + ":default|mailboxRoutePublicArmorVerifiedV1"
+		let stored = try XCTUnwrap(memory.values[accountItem])
+		let storedJSON = try JSONSerialization.jsonObject(with: Data(stored.utf8))
+		var mismatched = try XCTUnwrap(storedJSON as? [String: Any])
+		mismatched["routeArmor"] = OwnRouteCheckTests.routeOther
+		memory.values[accountItem] = String(decoding: try JSONSerialization.data(withJSONObject: mismatched), as: UTF8.self)
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		memory.values[accountItem] = OwnRouteCheckTests.routeOther
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, "")
+		memory.values[accountItem] = stored
+		XCTAssertEqual(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor, route)
+		XCTAssertEqual(BeamioChatPgpKeychain.loadRoutePublicArmor(eoa: account), route)
+	}
+
+	func testOriginalRestoreReplySurvivesAnotherCommandAndSharedEventsKeepTheirOwnSink() {
+		BeamioConetChatModule.testRestoreEvaluation = restore
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		let accepted = expectation(description: "original request accepted")
+		let terminal = expectation(description: "original request gets its terminal result")
+		let shared = expectation(description: "unsolicited event remains on current shared sink")
+		beforeRouteReply = {
+			DispatchQueue.main.sync {
+				BeamioConetChatModule.handleCommand(["type": "identityPublic", "reqId": "current"], emit: { envelope in
+					guard let event = envelope["event"] as? [String: Any] else { return }
+					XCTAssertNotEqual(event["reqId"] as? String, "original")
+					if event["type"] as? String == "inboundGeneration" { shared.fulfill() }
+				})
+				BeamioConetChatModule.announceInboundGeneration()
+			}
+		}
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestore", "reqId": "original", "accountKey": account + ":default"],
+			emit: { _ in XCTFail("restore replies must use the request sink") },
+			restoreReply: { envelope in
+				guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "original"
+				else { return XCTFail("unexpected event on restore sink") }
+				if event["type"] as? String == "ack" {
+					XCTAssertEqual((event["result"] as? [String: Any])?["accepted"] as? Bool, true)
+					accepted.fulfill()
+				} else {
+					XCTAssertEqual(event["type"] as? String, "pgpRestoreResult")
+					XCTAssertEqual(event["code"] as? String, "ok")
+					terminal.fulfill()
+				}
+			}
+		)
+		wait(for: [accepted, shared, terminal], timeout: 2, enforceOrder: true)
+	}
+
+	func testRestoreRefusalUsesTheRequestSinkBeforeDispatch() {
+		let requestReply = expectation(description: "credential refusal goes to originating document")
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestore", "reqId": "refused", "accountKey": account + ":default", "privateKeyArmor": "fixture"],
+			emit: { _ in XCTFail("refusal must not go to shared event sink") },
+			restoreReply: { envelope in
+				let event = envelope["event"] as? [String: Any]
+				XCTAssertEqual(event?["reqId"] as? String, "refused")
+				XCTAssertEqual(event?["error"] as? String, "key_over_bridge_refused")
+				requestReply.fulfill()
+			}
+		)
+		wait(for: [requestReply], timeout: 2)
+	}
+
+	func testRestoreEvaluateReturnsItsAckAndAnUnknownChainOnTheRequestSink() {
+		let requestReply = expectation(description: "evaluation reply stays on origin")
+		BeamioConetChatModule.testRestoreEvaluation = restore
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestoreEvaluate", "reqId": "evaluate", "accountKey": account + ":default"],
+			emit: { _ in XCTFail("evaluation must not go to shared event sink") },
+			restoreReply: { envelope in
+				let event = envelope["event"] as? [String: Any]
+				let result = event?["result"] as? [String: Any]
+				XCTAssertEqual(event?["reqId"] as? String, "evaluate")
+				XCTAssertEqual(event?["type"] as? String, "ack")
+				XCTAssertEqual(event?["ok"] as? Bool, true)
+				XCTAssertEqual(result?["chain"] as? String, "unknown")
+				requestReply.fulfill()
+			}
+		)
+		wait(for: [requestReply], timeout: 2)
+		XCTAssertNil(BeamioChatPgpKeychain.publicRecord(eoa: account))
+	}
+
+	func testNonG2AttachKeepsTheRouteAndMailboxAlreadyOwnedByTheNativeListen() {
+		let session = BeamioConetChatModule.Session()
+		session.eoa = account
+		session.ownRouteArmoredPublicKey = route
+		session.mailboxIp = "192.0.2.11"
+		let page: [String: Any] = ["eoa": account, "ownRouteArmoredPublicKey": OwnRouteCheckTests.routeOther, "mailboxIp": "192.0.2.22"]
+		XCTAssertFalse(session.ready)
+		BeamioConetChatModule.applyInitIdentity(page, to: session, attached: true)
+		XCTAssertEqual(session.ownRouteArmoredPublicKey, route)
+		XCTAssertEqual(session.mailboxIp, "192.0.2.11")
+		BeamioConetChatModule.applyInitIdentity(page, to: session, attached: false)
+		XCTAssertEqual(session.ownRouteArmoredPublicKey, OwnRouteCheckTests.routeOther)
+		XCTAssertEqual(session.mailboxIp, "192.0.2.22")
 	}
 
 	func testRouteSeenBeforeRestoreBecomesPublicAfterTheScopedRecordCommits() throws {

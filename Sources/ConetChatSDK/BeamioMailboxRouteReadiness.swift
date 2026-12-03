@@ -107,13 +107,21 @@ enum BeamioMailboxRouteReadiness {
 			? trimmed
 			: Data(base64Encoded: trimmed.components(separatedBy: .whitespacesAndNewlines).joined())
 				.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard let text, text.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+		return text.flatMap(armoredPublicBlock)
+	}
+
+	static func armoredPublicBlock(_ raw: String) -> String? {
+		let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard text.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
 		      text.hasSuffix("-----END PGP PUBLIC KEY BLOCK-----"), !text.contains("PRIVATE KEY BLOCK") else { return nil }
 		return text
 	}
 
+	static func canonicalArmor(_ armor: String) -> String {
+		armor.components(separatedBy: .whitespacesAndNewlines).joined()
+	}
+
 	static func sameArmor(_ first: String, _ second: String) -> Bool {
-		let canonical: (String) -> String = { $0.components(separatedBy: .whitespacesAndNewlines).joined() }
-		return canonical(first) == canonical(second)
+		canonicalArmor(first) == canonicalArmor(second)
 	}
 }

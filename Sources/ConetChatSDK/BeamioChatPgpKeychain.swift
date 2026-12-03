@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -19,10 +20,11 @@ public enum BeamioChatPgpKeychain {
 	private static let fieldPublic = "userPgpPublicArmor"
 	private static let fieldKeyId = "userPgpKeyId"
 	private static let fieldRoute = "mailboxRoutePublicArmor"
+	private static let fieldVerifiedRoute = "mailboxRoutePublicArmorVerifiedV1"
 	private static let fieldEntries = "entryDomainsJson"
 	private static let fieldEoa = "recipientEoa"
 	/// The private armor is copied last, so that its presence means that the copy is complete.
-	private static let recordFields = [fieldPublic, fieldKeyId, fieldRoute, fieldEntries, fieldEoa, fieldPrivate, fieldRestoreIncomplete]
+	private static let recordFields = [fieldPublic, fieldKeyId, fieldRoute, fieldVerifiedRoute, fieldEntries, fieldEoa, fieldPrivate, fieldRestoreIncomplete]
 	/// The marker of a restore whose rollback did not complete (spec (ii),): the scoped record may be mixed. While it is present,
 	/// no reader returns the scoped record and no restore writes over it. Only the record clear removes it.
 	private static let fieldRestoreIncomplete = "userPgpRestoreIncomplete"
@@ -98,7 +100,7 @@ public enum BeamioChatPgpKeychain {
 		return PublicRecord(
 			pgpKeyId: keyValue(fieldKeyId, eoa) ?? "",
 			publicKeyArmor: keyValue(fieldPublic, eoa) ?? "",
-			routePublicKeyArmor: read(account: scoped(fieldRoute, eoa)) ?? ""
+			routePublicKeyArmor: scopedRoute(eoa: eoa)
 		)
 	}
 
@@ -127,7 +129,7 @@ public enum BeamioChatPgpKeychain {
 			privateKeyArmor: privateArmor,
 			publicKeyArmor: keyValue(fieldPublic, eoa) ?? "",
 			pgpKeyId: keyValue(fieldKeyId, eoa) ?? "",
-			routePublicKeyArmor: read(account: scoped(fieldRoute, eoa)) ?? "",
+			routePublicKeyArmor: scopedRoute(eoa: eoa),
 			entryDomains: domains,
 			siNodes: loadSiNodes(),
 			mailboxIp: read(account: accountMailboxIp) ?? "",
@@ -178,7 +180,7 @@ public enum BeamioChatPgpKeychain {
 		if !secrets.pgpKeyId.isEmpty { fields["keyId"] = secrets.pgpKeyId }
 		// The key fields are one K item (25.52Y.77 第 2 条). Its scoped copies are removed only after it reads back.
 		var ok = writeK(eoa: eoa, fields: fields, replace: false)
-		if secrets.hasRoutePublic {
+		if secrets.hasRoutePublic, !preservesVerifiedRoute(secrets.routePublicKeyArmor, eoa: eoa) {
 			ok = write(account: scoped(fieldRoute, eoa), value: secrets.routePublicKeyArmor) && ok
 		}
 		if let data = try? JSONEncoder().encode(secrets.entryDomains),
@@ -243,7 +245,62 @@ public enum BeamioChatPgpKeychain {
 		return save(secrets)
 	}
 
-	/// Commit only the strictly absent, account-scoped route. SecItemAdd never updates a concurrently written item.
+	private struct StoredVerifiedRoute: Codable {
+		let eoa: String
+		let userKeyID: String
+		let userPublicKeyDigest: Data
+		let routeArmor: String
+		let routeDigest: Data
+
+		static func digest(_ value: String) -> Data {
+			Data(SHA256.hash(data: Data(value.utf8)))
+		}
+
+		static func digestUserPublicKey(_ value: String) -> Data {
+			digest(BeamioMailboxRouteReadiness.canonicalArmor(value))
+		}
+	}
+
+	private static func decodeVerifiedRoute(_ raw: String, eoa: String) -> String? {
+		guard let route = try? JSONDecoder().decode(StoredVerifiedRoute.self, from: Data(raw.utf8)),
+		      route.eoa == eoa,
+		      case .success(let owner?) = readExact(account: scoped(fieldEoa, eoa)), normalized(owner) == eoa,
+		      let localID = keyValue(fieldKeyId, eoa), BeamioMailboxRouteReadiness.keyID(localID) == route.userKeyID,
+		      let localPublic = keyValue(fieldPublic, eoa), StoredVerifiedRoute.digestUserPublicKey(localPublic) == route.userPublicKeyDigest,
+		      StoredVerifiedRoute.digest(route.routeArmor) == route.routeDigest
+		else { return nil }
+		return BeamioMailboxRouteReadiness.armoredPublicBlock(route.routeArmor)
+	}
+
+	private static func readRouteItem(_ field: String, eoa: String) -> Result<String?, ExactReadError> {
+		let account = scoped(field, eoa)
+		#if BEAMIO_TEST_HOOKS
+		if memory != nil, testUnreadableFields.contains(field) { return .failure(.unavailable) }
+		#endif
+		return readExact(account: account)
+	}
+
+	private static func verifiedRouteArmor(eoa: String) -> String? {
+		guard case .success(let stored?) = readRouteItem(fieldVerifiedRoute, eoa: eoa) else { return nil }
+		return decodeVerifiedRoute(stored, eoa: eoa)
+	}
+
+	private static func preservesVerifiedRoute(_ armor: String, eoa: String) -> Bool {
+		guard case .success(nil) = readRouteItem(fieldRoute, eoa: eoa),
+		      let verified = verifiedRouteArmor(eoa: eoa) else { return false }
+		return BeamioMailboxRouteReadiness.sameArmor(verified, armor)
+	}
+
+	private static func scopedRoute(eoa: String) -> String {
+		switch readRouteItem(fieldRoute, eoa: eoa) {
+		case .failure: return ""
+		case .success(let legacy?):
+			return BeamioMailboxRouteReadiness.armoredPublicBlock(legacy) == nil ? "" : legacy
+		case .success(nil): return verifiedRouteArmor(eoa: eoa) ?? ""
+		}
+	}
+
+	/// The route, account and integrity check are one item. A damaged supplemental item cannot be read as a legacy route.
 	static func completePublicRoute(_ proof: BeamioMailboxRouteReadiness.VerifiedRoute) -> BeamioMailboxRouteReadiness.Outcome {
 		let eoa = proof.eoa
 		let ownerField = scoped(fieldEoa, eoa)
@@ -254,24 +311,38 @@ public enum BeamioChatPgpKeychain {
 		      BeamioMailboxRouteReadiness.fingerprint(identity.fingerprint) == proof.userFingerprint,
 		      BeamioMailboxRouteReadiness.keyID(identity.subkeyKeyID) == proof.userSubkeyID
 		else { return .recordNotReady }
-		let account = scoped(fieldRoute, eoa)
-		guard itemReadable(field: fieldRoute, account: account),
-		      case .success(let previous) = readExact(account: account) else { return .storageUnavailable }
-		if let previous {
-			return BeamioMailboxRouteReadiness.sameArmor(previous, proof.routeArmor) ? .unchanged : .conflict
+		guard case .success(let legacy) = readRouteItem(fieldRoute, eoa: eoa),
+		      case .success(let stored) = readRouteItem(fieldVerifiedRoute, eoa: eoa)
+		else { return .storageUnavailable }
+		if let legacy {
+			guard BeamioMailboxRouteReadiness.armoredPublicBlock(legacy) != nil else { return .storageUnavailable }
+			return BeamioMailboxRouteReadiness.sameArmor(legacy, proof.routeArmor) ? .unchanged : .conflict
 		}
+		if let stored {
+			guard let armor = decodeVerifiedRoute(stored, eoa: eoa) else { return .storageUnavailable }
+			return BeamioMailboxRouteReadiness.sameArmor(armor, proof.routeArmor) ? .unchanged : .conflict
+		}
+
+		let value = StoredVerifiedRoute(
+			eoa: eoa, userKeyID: proof.userSubkeyID,
+			userPublicKeyDigest: StoredVerifiedRoute.digestUserPublicKey(record.publicKeyArmor),
+			routeArmor: proof.routeArmor, routeDigest: StoredVerifiedRoute.digest(proof.routeArmor)
+		)
+		guard let data = try? JSONEncoder().encode(value) else { return .storageUnavailable }
+		let account = scoped(fieldVerifiedRoute, eoa)
+		let encoded = String(decoding: data, as: UTF8.self)
 		let added: Bool
 		#if BEAMIO_TEST_HOOKS
 		if let memory {
 			guard memory.values[account] == nil else { return .conflict }
-			added = write(account: account, value: proof.routeArmor)
+			added = write(account: account, value: encoded)
 		} else {
-			added = addPublicRoute(account: account, armor: proof.routeArmor)
+			added = addPublicRoute(account: account, value: encoded)
 		}
 		#else
-		added = addPublicRoute(account: account, armor: proof.routeArmor)
+		added = addPublicRoute(account: account, value: encoded)
 		#endif
-		guard case .success(let actual?) = readExact(account: account) else { return .storageUnavailable }
+		guard let actual = verifiedRouteArmor(eoa: eoa) else { return .storageUnavailable }
 		guard BeamioMailboxRouteReadiness.sameArmor(actual, proof.routeArmor) else {
 			return added ? .storageUnavailable : .conflict
 		}
@@ -283,13 +354,13 @@ public enum BeamioChatPgpKeychain {
 		return added ? .saved : .unchanged
 	}
 
-	private static func addPublicRoute(account: String, armor: String) -> Bool {
+	private static func addPublicRoute(account: String, value: String) -> Bool {
 		let item: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-			kSecValueData as String: Data(armor.utf8),
+			kSecValueData as String: Data(value.utf8),
 		]
 		return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
 	}
@@ -394,7 +465,7 @@ public enum BeamioChatPgpKeychain {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty, !restoreIncomplete(eoa: eoa) else { return "" }
 		adoptLegacyRecord(eoa: eoa)
-		return read(account: scoped(fieldRoute, eoa)) ?? ""
+		return scopedRoute(eoa: eoa)
 	}
 
 	/// Chain refresh writer. Does not require a user PGP private key.
@@ -881,7 +952,7 @@ public enum BeamioChatPgpKeychain {
 	static func keptRouteAndEntries(eoa rawEoa: String) -> (route: String, entryDomains: [String]) {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return ("", []) }
-		let route = read(account: scoped(fieldRoute, eoa)) ?? ""
+		let route = scopedRoute(eoa: eoa)
 		var domains: [String] = []
 		if let json = read(account: scoped(fieldEntries, eoa)), let data = json.data(using: .utf8),
 		   let decoded = try? JSONDecoder().decode([String].self, from: data) {

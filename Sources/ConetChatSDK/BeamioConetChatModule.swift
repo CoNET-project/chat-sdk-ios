@@ -41,6 +41,7 @@ public enum BeamioConetChatModule {
 		public var mailboxIp: String = ""
 		/// Route key ID the running listen sent its last `mailbox_listen` to (log + handoff check).
 		public var listenRouteKeyId: String = ""
+		fileprivate var mailboxRouteRetry: MailboxRouteRetry?
 		public var nodes: [Node] = []
 		/// The peers' routes the page handed over by `setRoutes` (memory only). Read and written under `routesLock`.
 		public var routes: [[String: Any]] {
@@ -385,38 +386,71 @@ public enum BeamioConetChatModule {
 	/// is not answered, as before.
 	/// `not_ready` for a command that the gate would have answered no_key, because the key store could not be read: `notReadyReason` unreadable, the cause as a
 	/// category only, and `retryable` by cause (only device_locked can end by itself).
-	private static func unreadableNotReadyAck(_ body: [String: Any]) {
+	private static func unreadableNotReadyAck(_ body: [String: Any], deliver: ([String: Any]) -> Void = emitEvent) {
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
 		let cause = BeamioNativeKeySnapshot.current()?.unreadableCause ?? BeamioKeychainFailureNote.other
 		var ack = BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready")
 		ack["notReadyReason"] = BeamioShellRecord.notReadyUnreadable
 		ack["unreadableCause"] = cause
 		ack["retryable"] = BeamioKeychainFailureNote.retryable(cause)
-		emitEvent(ack)
+		deliver(ack)
 	}
 
-	private static func gateAck(_ body: [String: Any], error: String, reason: String? = nil) {
+	private static func gateAck(_ body: [String: Any], error: String, reason: String? = nil, deliver: ([String: Any]) -> Void) {
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
 		var envelope = BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: error)
 		if let reason { envelope["reason"] = reason }
-		emitEvent(envelope)
+		deliver(envelope)
+	}
+
+	#if BEAMIO_TEST_HOOKS
+	static var testRestoreEvaluation: BeamioPGPRestoreCommands.Evaluation?
+	#endif
+
+	private struct PGPRestoreReplyOwner {
+		let account: String
+		let session: Session?
+		let inboxGeneration: Int
+		let walletSeq: Int64?
+
+		func isCurrent() -> Bool {
+			BeamioNativeKeySnapshot.withStableState {
+				recordAccount() == account && currentSession() === session
+					&& BeamioInboxIO.generation == inboxGeneration && BeamioPwaWalletSync.latestAcceptedSeq() == walletSeq
+			}
+		}
+	}
+
+	private static func emitRestoreReply(_ event: [String: Any], to emit: @escaping WebEmit, owner: PGPRestoreReplyOwner? = nil) {
+		DispatchQueue.main.async {
+			if let owner, !owner.isCurrent() { return }
+			let envelope: [String: Any] = ["action": "chatModuleEvent", "event": event]
+			if let observer = nativeObserver {
+				observer(envelope)
+				if let owner, !owner.isCurrent() { return }
+			}
+			emit(envelope)
+		}
 	}
 
 	/// The P-IMP-PGP commands, see BeamioPGPRestoreCommands. Checks first (key fields, observedVersion, the
 	/// account, the lock), then the evaluation, which reads the chain on a background queue. An invalid reqId is `bad_request`.
-	private static func pgpRestoreCommand(_ body: [String: Any], type: String) {
+	private static func pgpRestoreCommand(_ body: [String: Any], type: String, emit: @escaping WebEmit) {
+		func reply(_ event: [String: Any], owner: PGPRestoreReplyOwner? = nil) {
+			emitRestoreReply(event, to: emit, owner: owner)
+		}
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
+			reply(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return
 		}
 		let refused = BeamioPGPRestoreCommands.refusal(type: type, body: body)
 		if refused != "not_supported" {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: refused))
+			reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: refused))
 			return
 		}
 		let account = recordAccount() ?? ""
 		guard !account.isEmpty, (body["accountKey"] as? String)?.lowercased() == account + ":default" else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "account_mismatch"))
+			reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "account_mismatch"))
 			return
 		}
 		// The request shape comes first: without an idempotency key the command is bad_request, whatever the local state.
@@ -463,49 +497,37 @@ public enum BeamioConetChatModule {
 			}
 			return
 		}
+		let requestOwner = PGPRestoreReplyOwner(account: account, session: currentSession(),
+		                                       inboxGeneration: BeamioInboxIO.generation,
+		                                       walletSeq: BeamioPwaWalletSync.latestAcceptedSeq())
 		let routeOwner = type == "pgpRestore" ? mailboxRouteOwner(eoa: account) : nil
 		if type == "pgpRestore" {
-			// the ack `accepted` once the gate and the parameters have passed and execution starts, before the chain read and
-			// before any local write. It is sent exactly once and never earlier. A lock after it gives one `cancelled` result.
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["accepted": true], error: nil))
+			// The request first gets an acknowledgement, before the chain read or local write.
+			reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["accepted": true], error: nil), owner: requestOwner)
 		}
 		DispatchQueue.global(qos: .userInitiated).async {
-			// One read of the configured endpoint serves the evaluation and the `chain` field (frozen protocol §13).
-			var chainField: AddressPGPChain.ChainStatus = .unknown
-			let evaluation: BeamioPGPRestoreCommands.Evaluation
-			if case .success(let snapshot) = AddressPGPChain.read(eoa: account) {
-				evaluation = BeamioPGPRestoreCommands.evaluate(eoa: account, snapshot: snapshot)
-				chainField = AddressPGPChain.chainStatus(from: snapshot)
-			} else {
-				evaluation = BeamioPGPRestoreCommands.retry()
-			}
+			let (evaluation, chainField) = evaluatePGPRestore(eoa: account)
 			if type == "pgpRestoreEvaluate" {
-				// `legacy` and `chain` (frozen protocol §13): judged natively, an unreadable source is never ABSENT / unregistered.
+				// An unreadable source is never ABSENT / unregistered (frozen protocol §13).
 				var result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
 				result["legacy"] = BeamioFirstIdentity.legacy(eoa: account).rawValue
 				result["chain"] = chainField.rawValue
-				DispatchQueue.main.async {
-					emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil))
-				}
+				reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil), owner: requestOwner)
 				return
 			}
-			// r3 (decision 15): a passcode lock does not cancel the restore. The local write needs no wallet key; the signature-free read is unchanged.
-			// no record and no backup. `accepted` was already sent, so the answer is the result event
-			// (`no_identity_yet`, state and code alike), not an ack.
 			if evaluation.state == "first_identity" {
-				DispatchQueue.main.async { emitEvent(["type": "pgpRestoreResult", "reqId": echo, "code": "no_identity_yet", "state": "no_identity_yet"]) }
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "no_identity_yet", "state": "no_identity_yet"], owner: requestOwner)
 				return
 			}
 			let outcome: (code: String, state: String)
 			if evaluation.state == "ok" {
-				// r3 (decision 15): no passcode lock is judged before the save
+				// r3: a passcode lock does not cancel this signature-free scoped write.
 				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner)
 			} else {
 				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
 			}
 			if outcome.code == "cancelled" {
-				// a lock before the local write: one result event, `cancelled`, no data (the same shape as the vector row C-28).
-				DispatchQueue.main.async { emitEvent(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"]) }
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"], owner: requestOwner)
 				return
 			}
 			var event: [String: Any] = ["type": "pgpRestoreResult", "reqId": echo, "code": outcome.code, "state": outcome.state]
@@ -513,9 +535,17 @@ public enum BeamioConetChatModule {
 				event["failureClass"] = evaluation.failureClass ?? NSNull()
 				event["uiKey"] = evaluation.uiKey ?? NSNull()
 			}
-			// `accepted` was sent before the read. The result is the only event here.
-			DispatchQueue.main.async { emitEvent(event) }
+			reply(event, owner: requestOwner)
 		}
+	}
+
+	private static func evaluatePGPRestore(eoa: String) -> (BeamioPGPRestoreCommands.Evaluation, AddressPGPChain.ChainStatus) {
+		#if BEAMIO_TEST_HOOKS
+		if let testRestoreEvaluation { return (testRestoreEvaluation, .unknown) }
+		#endif
+		guard case .success(let snapshot) = AddressPGPChain.read(eoa: eoa)
+		else { return (BeamioPGPRestoreCommands.retry(), .unknown) }
+		return (BeamioPGPRestoreCommands.evaluate(eoa: eoa, snapshot: snapshot), AddressPGPChain.chainStatus(from: snapshot))
 	}
 
 	/// Entry for the page commands `shellRecordRead` and `shellRecordWrite`. The shell calls it after its own origin
@@ -770,6 +800,20 @@ public enum BeamioConetChatModule {
 	}
 
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit) {
+		handleCommand(body, emit: emit, restoreReply: emit)
+	}
+
+	/// The host can scope restore/evaluate replies to their originating document while keeping a shared event sink.
+	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit) {
+		let type = String(body["type"] as? String ?? "")
+		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
+		func answer(_ event: [String: Any]) {
+			if isRestoreRequest { emitRestoreReply(event, to: restoreReply) }
+			else { emitEvent(event) }
+		}
+		func refuse(_ error: String, reason: String? = nil) {
+			gateAck(body, error: error, reason: reason, deliver: answer)
+		}
 		self.emit = emit
 		DispatchQueue.main.async {
 			self.lock.lock()
@@ -784,18 +828,18 @@ public enum BeamioConetChatModule {
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
 		let snapshotUnknown = !BeamioNativeKeySnapshot.isKnown
 		// r2.5.17 (step 3, 第 48(5) 项, 第 58 项): the PWA sync commands and the preread are answered on their own lifecycle route, before the gate.
-		if BeamioPwaWalletSync.commands.contains(String(body["type"] as? String ?? "")) {
+		if BeamioPwaWalletSync.commands.contains(type) {
 			let known = BeamioNativeKeySnapshot.isKnown
 			let locked = BeamioNativeKeySnapshot.current()?.storageLock != nil
 			// iOS review 2026-11-17, condition 1: a pwaEmptySignal's discard gate receives the seq of the native reading taken now. A reading that cannot be
 			// taken gives nil, and the discard is refused.
-			let isEmptySignal = String(body["type"] as? String ?? "") == BeamioPwaWalletSync.emptySignalCommand
+			let isEmptySignal = type == BeamioPwaWalletSync.emptySignalCommand
 			let readSeq = isEmptySignal
 				? BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: known, storageLocked: locked, store: BeamioNativeWallet.keyStore)
 				: nil
 			let syncAnswer = BeamioPwaWalletSync.answer(body, snapshotKnown: known, storageLocked: locked, nativeReadSeq: readSeq)
 #if BEAMIO_QA_BUILD
-			if String(body["type"] as? String ?? "") == BeamioPwaWalletSync.prereadCommand {
+			if type == BeamioPwaWalletSync.prereadCommand {
 				let line = qaPrereadLine(reqId: BeamioShellRecord.echoedReqId(body), snapshotKnown: known, storageLocked: locked, envelope: syncAnswer)
 				NSLog("[BeamioQAPreread] %@", line)
 				qaStateSink?("\(ISO8601DateFormatter().string(from: Date())) [BeamioQAPreread] \(line)")
@@ -806,7 +850,7 @@ public enum BeamioConetChatModule {
 		}
 		// The shell passcode commands (frozen protocol §12) are answered on their own route: no gate, no key-state refusal, and the account lock
 		// does not stop them (they are the way to unlock, to set and to repair). Their own field set and reqId range are checked inside.
-		if BeamioShellPasscodeCommands.names.contains(String(body["type"] as? String ?? "")) {
+		if BeamioShellPasscodeCommands.names.contains(type) {
 			// Reachable at G0 and while locked only. At G1 (a session start in progress, the account not established) the five commands answer not_ready;
 			// passcodeStatus keeps its read-only answer at G1 (frozen protocol §12; vector G1-NK-S2).
 			if nativeGate() == .g1 {
@@ -820,25 +864,25 @@ public enum BeamioConetChatModule {
 		// 25.52Y.70, Y.75, Y.83 and Y.88 (takeover): with the snapshot unknown or a storage-derived lock, each command is answered by its class.
 		// E5.1-1: a PHRASE_ONLY residue (pointer set, key record absent, phrase readable) answers the family commands not_ready, once. walletStatus keeps its
 		// own answer (locked with phrase_only in a ready session, G1 form otherwise).
-		if storageLockedFamilies.contains(String(body["type"] as? String ?? "")), BeamioPwaWalletSync.phraseOnlyResidueEOA(store: BeamioNativeWallet.keyStore) != nil,
+		if storageLockedFamilies.contains(type), BeamioPwaWalletSync.phraseOnlyResidueEOA(store: BeamioNativeWallet.keyStore) != nil,
 		   let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
+			answer(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
 			return
 		}
 		if snapshotUnknown || BeamioNativeKeySnapshot.current()?.storageLock != nil || settlementLockPending() {
-			if answerKeyStateRefusal(body, snapshotUnknown: snapshotUnknown) { return }
+			if answerKeyStateRefusal(body, snapshotUnknown: snapshotUnknown, deliver: answer) { return }
 		}
 		// §25.52PY.8 第 7 項: the startup redo runs once, before the first command, when an interrupted clear left copies behind.
 		runStartupClearRedoOnce()
-		if clearRedoBlocks(type: String(body["type"] as? String ?? "")), let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-			emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
+		if clearRedoBlocks(type: type), let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
+			let event = BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready")
+			if isRestoreRequest { answer(event) } else { emit(event) }
 			return
 		}
 		// (c): the start-up reconciliation of the import intents runs before any command reads a record (once per process).
 		BeamioNativeKeyImport.reconcileOnceAtStart()
 		// 第 59(3)(e)(7) 项: a marker of an interrupted PWA overwrite is settled once per process, before any record is read.
 		BeamioPwaPhraseOverwrite.settleOnceAtStart()
-		let type = String(body["type"] as? String ?? "")
 		if type == "chatRouteRegister" {
 			// Own answer path: the reqId may be a string, and the gate is judged inside.
 			chatRouteRegister(body)
@@ -856,18 +900,18 @@ public enum BeamioConetChatModule {
 		// The order of judgment: the envelope, then the credential fields, then the command name, then the gate, then the
 		// parameters, then execution. A missing or invalid reqId is answered bad_request with reqId null (T-179); the integer 0 is valid.
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
+			answer(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return
 		}
 		if let stray = BeamioShellPasscodeCommands.strayCredentialField(type: type, body: body) {
 			// only the six passcode commands may carry phrase / passcode / oldPasscode / newPasscode (frozen protocol §1.6). Names only.
-			emitEvent(["type": "ack", "reqId": echo, "ok": false, "error": "key_over_bridge_refused", "field": stray])
+			answer(["type": "ack", "reqId": echo, "ok": false, "error": "key_over_bridge_refused", "field": stray])
 			return
 		}
 		if let hit = credentialFieldHit(type: type, body: body) {
 			// the names sit in the ack's result (leaf paths). `field` is kept at the top for the identity vectors.
 			NSLog("[BeamioConetChat] %@ refused: a credential field came over the bridge", type)
-			emitEvent([
+			answer([
 				"type": "ack", "reqId": echo, "ok": false, "error": "key_over_bridge_refused",
 				"field": hit.field, "result": ["names": hit.paths],
 			])
@@ -875,7 +919,7 @@ public enum BeamioConetChatModule {
 		}
 		// A name outside the command table is unknown_command in every gate state, before the gate.
 		guard knownBridgeCommand(type) else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unknown_command"))
+			answer(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unknown_command"))
 			return
 		}
 		if !retiredCommands.contains(type), !gateExemptCommands.contains(type), !statusCommands.contains(type) {
@@ -888,16 +932,16 @@ public enum BeamioConetChatModule {
 			if type == "clearIdentity" {
 				switch BeamioNativeClearPending.read() {
 				case .unreadable:
-					gateAck(body, error: "unregister_refused")
+					refuse("unregister_refused")
 					return
 				case .set:
 					guard case .list(let recorded) = BeamioNativeClearPending.owners() else {
-						gateAck(body, error: "clear_incomplete")
+						refuse("clear_incomplete")
 						return
 					}
 					let current = clearOwners(signer: BeamioConetChatSignBroker.currentSignerEoa())
 					if !current.allSatisfy({ recorded.contains($0) }), clearIdentityIsKeyOnly() {
-						gateAck(body, error: "unregister_refused", reason: "key_only")
+						refuse("unregister_refused", reason: "key_only")
 						return
 					}
 				case .unset:
@@ -906,7 +950,7 @@ public enum BeamioConetChatModule {
 					let noCurrentAccount = clearOwners(signer: BeamioConetChatSignBroker.currentSignerEoa()).isEmpty
 					let clearedStrict = BeamioIdentityCleared.p3ExemptionHolds(store: BeamioNativeWallet.keyStore)
 					if clearIdentityIsKeyOnly(), !(noCurrentAccount && clearedStrict) {
-						gateAck(body, error: "unregister_refused", reason: "key_only")
+						refuse("unregister_refused", reason: "key_only")
 						return
 					}
 				}
@@ -922,15 +966,15 @@ public enum BeamioConetChatModule {
 				return
 			}
 			if gate == .g0, BeamioNativeKeySnapshot.current()?.unreadable == true, gateRefusal(type: type, gate: gate) == "no_key" {
-				unreadableNotReadyAck(body)
+				unreadableNotReadyAck(body, deliver: answer)
 				return
 			}
 			if gate == .g0, type == "identityPublic" {
-				if let answer = identityPublicNoKeyAnswer(body) { emitEvent(answer) }
+				if let event = identityPublicNoKeyAnswer(body) { answer(event) }
 				return
 			}
 			if let refusal = gateRefusal(type: type, gate: gate) {
-				gateAck(body, error: refusal)
+				refuse(refusal)
 				return
 			}
 			// the SDK keeps no application-level lock and no UI-lock rule: a valid command of the trusted UI is not refused `locked` and not
@@ -939,13 +983,13 @@ public enum BeamioConetChatModule {
 			// `passcode_not_provided` (retryable once the UI provides the passcode), never as `locked` or no key. A record that cannot be read at all is
 			// `unknown` in `appState` and is reported by the command's own check.
 			if gate == .g2, let account = recordAccount(), BeamioPasscodeSession.shared.appState(eoa: account) == .locked {
-				gateAck(body, error: "not_ready", reason: "passcode_not_provided")
+				refuse("not_ready", reason: "passcode_not_provided")
 				return
 			}
 			// at G2 the family commands answer not_ready, once, when the key record exists and cannot be read (before the parameters).
 			if gate == .g2, storageLockedFamilies.contains(type), let account = recordAccount(),
 			   BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable {
-				gateAck(body, error: "not_ready")
+				refuse("not_ready")
 				return
 			}
 			// at G2 a storage-derived Locked answers each history read `{ok:true, result:{source:"not_ready"}}`, once, with no
@@ -953,7 +997,7 @@ public enum BeamioConetChatModule {
 			if gate == .g2, historyReadCommands.contains(type), let account = recordAccount(),
 			   BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable {
 				if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-					emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
+					answer(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
 				}
 				return
 			}
@@ -961,11 +1005,11 @@ public enum BeamioConetChatModule {
 			// A stored record that cannot be read answers not_ready at G2 (the storage-derived Locked state).
 			if type == "init", gate == .g1 || gate == .g2, let account = recordAccount() {
 				if gate == .g2, BeamioNativeWallet.storageDerivedLocked(eoa: account) {
-					gateAck(body, error: "not_ready")
+					refuse("not_ready")
 					return
 				}
 				if let refusal = initGateRefusal(body, account: account) {
-					gateAck(body, error: refusal)
+					refuse(refusal)
 					return
 				}
 			}
@@ -1082,7 +1126,7 @@ public enum BeamioConetChatModule {
 		case "historyDeleteConversation":
 			historyDeleteConversation(body)
 		case _ where BeamioPGPRestoreCommands.names.contains(type):
-			pgpRestoreCommand(body, type: type)
+			pgpRestoreCommand(body, type: type, emit: isRestoreRequest ? restoreReply : emit)
 		case "accountCleanupOld":
 			accountCleanupOld(body)
 		case "accountCreateRegister":
@@ -1284,15 +1328,11 @@ public enum BeamioConetChatModule {
 		DispatchQueue.main.async { pauseOwed = false }
 
 		if let identity = payload["identity"] as? [String: Any] {
-			s.eoa = normalizeAddress(String(identity["eoaAddress"] as? String ?? identity["eoa"] as? String ?? ""))
-			s.pgpPublicKeyArmored = String(identity["pgpPublicKeyArmored"] as? String ?? "")
-			s.ownRouteArmoredPublicKey = String(identity["ownRouteArmoredPublicKey"] as? String
-				?? identity["routePublicKeyArmored"] as? String ?? "")
-			s.mailboxIp = String(identity["mailboxIp"] as? String ?? "")
+			applyInitIdentity(identity, to: s, attached: attach)
 		}
 		// The PGP record of the account this identity names; before an EOA is known, the native account pointer's.
 		let pgpOwner = s.eoa.isEmpty ? BeamioNativeAccountPointer.get() : normalizeAddress(s.eoa)
-		if s.ownRouteArmoredPublicKey.isEmpty {
+		if !attach, s.ownRouteArmoredPublicKey.isEmpty {
 			if let kc = BeamioChatPgpKeychain.load(eoa: pgpOwner) {
 				if s.pgpPublicKeyArmored.isEmpty { s.pgpPublicKeyArmored = kc.publicKeyArmor }
 				if s.ownRouteArmoredPublicKey.isEmpty { s.ownRouteArmoredPublicKey = kc.routePublicKeyArmor }
@@ -1385,6 +1425,16 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+
+	static func applyInitIdentity(_ identity: [String: Any], to session: Session, attached: Bool) {
+		session.eoa = normalizeAddress(String(identity["eoaAddress"] as? String ?? identity["eoa"] as? String ?? ""))
+		session.pgpPublicKeyArmored = identity["pgpPublicKeyArmored"] as? String ?? ""
+		// An attached native listen already owns the route and mailbox. The page may hold a stale snapshot.
+		guard !attached else { return }
+		session.ownRouteArmoredPublicKey = identity["ownRouteArmoredPublicKey"] as? String
+			?? identity["routePublicKeyArmored"] as? String ?? ""
+		session.mailboxIp = identity["mailboxIp"] as? String ?? ""
+	}
 
 	/// The launch id of this process: random, made once on first use. It ties the ack lines of one launch together. It carries no device or account value.
 	static let initLaunchId: String = String(UUID().uuidString.prefix(8))
@@ -3014,7 +3064,7 @@ public enum BeamioConetChatModule {
 	/// snapshot unknown, every other known name answers not_ready once; under the storage lock, the other names keep the normal path.
 	/// Nothing is read from the store or written by these answers. The envelope and the credential check keep their order.
 	/// Returns true when it answered.
-	private static func answerKeyStateRefusal(_ body: [String: Any], snapshotUnknown: Bool) -> Bool {
+	private static func answerKeyStateRefusal(_ body: [String: Any], snapshotUnknown: Bool, deliver: ([String: Any]) -> Void) -> Bool {
 		let type = String(body["type"] as? String ?? "")
 		if type == "shellRecordRead" || type == "shellRecordWrite" {
 			handleShellRecordCommand(body, originAllowed: true)
@@ -3022,19 +3072,19 @@ public enum BeamioConetChatModule {
 		}
 		if lifecycleAndStatusNames.contains(type) { return false }
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
+			deliver(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return true
 		}
 		if let hit = credentialFieldHit(type: type, body: body) {
 			NSLog("[BeamioConetChat] %@ refused: a credential field came over the bridge", type)
-			emitEvent([
+			deliver([
 				"type": "ack", "reqId": echo, "ok": false, "error": "key_over_bridge_refused",
 				"field": hit.field, "result": ["names": hit.paths],
 			])
 			return true
 		}
 		guard knownBridgeCommand(type) else {
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unknown_command"))
+			deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unknown_command"))
 			return true
 		}
 		if type == "walletStatus" {
@@ -3052,11 +3102,11 @@ public enum BeamioConetChatModule {
 		}
 		if historyReadCommands.contains(type) {
 			// 25.52DL: a history read answers ok with source not_ready and no data.
-			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
+			deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
 			return true
 		}
 		guard snapshotUnknown || keyStateAnsweredNames.contains(type) else { return false }
-		emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
+		deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
 		return true
 	}
 
@@ -4795,7 +4845,7 @@ public enum BeamioConetChatModule {
 			switch verdict {
 			case .match:
 				NSLog("[BeamioConetChat] own route check: route=%@ matches chain (%@)", wanted, reason)
-				if let owner { completeMailboxRoute(owner: owner) }
+				if let owner { reconcileMailboxRoute(owner: owner) }
 			case .noRoute:
 				NSLog("[BeamioConetChat] own route check: chain has no route; keeping route=%@", wanted)
 			case .switchTo(let chainId, let chainArmor):
@@ -4803,14 +4853,14 @@ public enum BeamioConetChatModule {
 				DispatchQueue.main.async {
 					if alive() { applyChainRoute(session: s, routeKeyId: chainId, routeArmor: chainArmor) }
 				}
-				if let owner { completeMailboxRoute(owner: owner) }
+				if let owner { reconcileMailboxRoute(owner: owner) }
 			case .retry:
 				break
 			}
 		}
 	}
 
-	private struct MailboxRouteOwner {
+	fileprivate struct MailboxRouteOwner {
 		let session: Session
 		let eoa: String
 		let inboxGeneration: Int
@@ -4831,9 +4881,71 @@ public enum BeamioConetChatModule {
 	) -> (code: String, state: String) {
 		let outcome = BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation)
 		if (outcome.code == "ok" || outcome.code == "already_exists"), let routeOwner {
-			completeMailboxRoute(owner: routeOwner)
+			reconcileMailboxRoute(owner: routeOwner)
 		}
 		return outcome
+	}
+
+	fileprivate struct MailboxRouteRetry {
+		static let delays: [TimeInterval] = [0.25, 0.75]
+		let inboxGeneration: Int
+		let walletSeq: Int64?
+		let passcodeGeneration: Int
+		var attempts = 0
+		var pending = false
+
+		init(_ owner: MailboxRouteOwner) {
+			inboxGeneration = owner.inboxGeneration
+			walletSeq = owner.walletSeq
+			passcodeGeneration = owner.passcodeGeneration
+		}
+
+		func matches(_ owner: MailboxRouteOwner) -> Bool {
+			inboxGeneration == owner.inboxGeneration && walletSeq == owner.walletSeq
+				&& passcodeGeneration == owner.passcodeGeneration
+		}
+	}
+
+	private static func reconcileMailboxRoute(owner: MailboxRouteOwner) {
+		let outcome = completeMailboxRoute(owner: owner)
+		var scheduledAttempt: Int?
+		// Reuse the commit guard to update the per-session retry window only for the current owner.
+		_ = withMailboxRouteOwner(owner) {
+			var retry = owner.session.mailboxRouteRetry ?? MailboxRouteRetry(owner)
+			if !retry.matches(owner) { retry = MailboxRouteRetry(owner) }
+			if outcome == .sourceUnavailable || outcome == .storageUnavailable {
+				if !retry.pending, retry.attempts < MailboxRouteRetry.delays.count {
+					retry.attempts += 1
+					retry.pending = true
+					scheduledAttempt = retry.attempts
+				}
+			} else if outcome != .recordNotReady {
+				retry.pending = false
+			}
+			owner.session.mailboxRouteRetry = retry
+			return outcome
+		}
+		guard let scheduledAttempt else { return }
+		let delay = MailboxRouteRetry.delays[scheduledAttempt - 1]
+		let retry: @Sendable () -> Void = {
+			let claimed = withMailboxRouteOwner(owner) {
+				guard var window = owner.session.mailboxRouteRetry, window.matches(owner),
+				      window.pending, window.attempts == scheduledAttempt
+				else { return .stale }
+				window.pending = false
+				owner.session.mailboxRouteRetry = window
+				return .unchanged
+			}
+			guard claimed == .unchanged else { return }
+			reconcileMailboxRoute(owner: owner)
+		}
+		#if BEAMIO_TEST_HOOKS
+		if let testMailboxRouteRetryScheduler {
+			testMailboxRouteRetryScheduler(delay, retry)
+			return
+		}
+		#endif
+		DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: retry)
 	}
 
 	@discardableResult
@@ -4855,6 +4967,8 @@ public enum BeamioConetChatModule {
 	}
 
 	#if BEAMIO_TEST_HOOKS
+	static var testMailboxRouteRetryScheduler: ((TimeInterval, @escaping @Sendable () -> Void) -> Void)?
+
 	static func testFinishPGPRestore(eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation) -> String {
 		writeRestoredPGP(eoa: eoa, evaluation: evaluation, routeOwner: mailboxRouteOwner(eoa: eoa)).code
 	}
