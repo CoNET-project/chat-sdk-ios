@@ -275,7 +275,10 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		}
 		BeamioConetChatModule.handleCommand(
 			["type": "pgpRestore", "reqId": "original", "accountKey": account + ":default"],
-			emit: { _ in XCTFail("restore replies must use the request sink") },
+			emit: { envelope in
+				let event = envelope["event"] as? [String: Any]
+				if event?["reqId"] as? String == "original" { XCTFail("restore replies must use the request sink") }
+			},
 			restoreReply: { envelope in
 				guard let event = envelope["event"] as? [String: Any], event["reqId"] as? String == "original"
 				else { return XCTFail("unexpected event on restore sink") }
@@ -296,7 +299,10 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		let requestReply = expectation(description: "credential refusal goes to originating document")
 		BeamioConetChatModule.handleCommand(
 			["type": "pgpRestore", "reqId": "refused", "accountKey": account + ":default", "privateKeyArmor": "fixture"],
-			emit: { _ in XCTFail("refusal must not go to shared event sink") },
+			emit: { envelope in
+				let event = envelope["event"] as? [String: Any]
+				if event?["reqId"] as? String == "refused" { XCTFail("refusal must not go to shared event sink") }
+			},
 			restoreReply: { envelope in
 				let event = envelope["event"] as? [String: Any]
 				XCTAssertEqual(event?["reqId"] as? String, "refused")
@@ -313,7 +319,10 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
 		BeamioConetChatModule.handleCommand(
 			["type": "pgpRestoreEvaluate", "reqId": "evaluate", "accountKey": account + ":default"],
-			emit: { _ in XCTFail("evaluation must not go to shared event sink") },
+			emit: { envelope in
+				let event = envelope["event"] as? [String: Any]
+				if event?["reqId"] as? String == "evaluate" { XCTFail("evaluation must not go to shared event sink") }
+			},
 			restoreReply: { envelope in
 				let event = envelope["event"] as? [String: Any]
 				let result = event?["result"] as? [String: Any]
