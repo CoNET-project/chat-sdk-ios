@@ -68,6 +68,9 @@ public final class BeamioGuardianNodeWatch {
 
 	/// On `queue`.
 	private func poll(reason: String) {
+		#if BEAMIO_TEST_HOOKS
+		if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" { return }
+		#endif
 		guard !running, Date() >= notBefore else { return }
 		running = true
 		lastPoll = Date()

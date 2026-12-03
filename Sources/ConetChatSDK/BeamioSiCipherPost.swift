@@ -74,6 +74,13 @@ public enum BeamioSiCipherPost {
 		return 80
 	}
 
+	private static func permittedInTest(ip: String) -> Bool {
+		#if BEAMIO_TEST_HOOKS
+		if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" { return ip == "127.0.0.1" }
+		#endif
+		return true
+	}
+
 	// MARK: - Entry scoring
 
 	/// Score one entry after a reachability test, POST or SSE open.
@@ -337,7 +344,8 @@ public enum BeamioSiCipherPost {
 	/// Open a TCP connection to `ip:80` and wait until it is ready. The warm pool
 	/// keeps one or two of these so a send skips the handshake. Nil on failure.
 	public static func openConnection(ip rawIp: String, timeout: TimeInterval) -> NWConnection? {
-		guard let ip = normalizeIp(rawIp), let port = NWEndpoint.Port(rawValue: 80) else { return nil }
+		guard let ip = normalizeIp(rawIp), permittedInTest(ip: ip),
+		      let port = NWEndpoint.Port(rawValue: relayPort(ip: ip)) else { return nil }
 		let params = NWParameters.tcp
 		if let tcp = params.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
 			tcp.connectionTimeout = max(1, Int(timeout.rounded(.up)))
@@ -415,6 +423,10 @@ public enum BeamioSiCipherPost {
 		func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
 		guard let ip = normalizeIp(rawIp), let port = NWEndpoint.Port(rawValue: relayPort(ip: ip)) else {
 			return RawResponse(status: 0, body: "", error: "bad_ip", ms: 0)
+		}
+		guard permittedInTest(ip: ip) else {
+			preopened?.cancel()
+			return RawResponse(status: 0, body: "", error: "test_non_loopback", ms: 0)
 		}
 
 		let hostHeader = ip.contains(":") ? "[\(ip)]" : ip
@@ -662,6 +674,10 @@ public enum BeamioSiCipherPost {
 		}
 		guard let host = url.host, let ip = normalizeIp(host) else {
 			onClosed("bad_ip")
+			return nil
+		}
+		guard permittedInTest(ip: ip) else {
+			onClosed("test_non_loopback")
 			return nil
 		}
 		var path = url.path.isEmpty ? "/" : url.path
