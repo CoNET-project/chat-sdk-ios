@@ -188,8 +188,8 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1, "the record is listed, so the device is G1 (as before)")
 		let got = gateAnswers(9500)
-		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9500,"result":{"notReadyReason":"unreadable","status":"not_ready"},"type":"ack"}"#,
-		               "the one change: the earlier answer was {\"status\":\"not_ready\"} without the reason")
+		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9500,"result":{"notReadyReason":"unreadable","reason":"markers_unreadable","status":"not_ready"},"type":"ack"}"#,
+		               "the one change: the earlier answer was {\"status\":\"not_ready\"} without the reason; the reason is the real one (the markers)")
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9501,"result":{"code":"migrating"},"type":"ack"}"#)
 		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9502,"result":{"hasKey":true,"locked":false,"nativeLocked":true,"set":false,"walletState":"not_ready"},"type":"ack"}"#)
 	}

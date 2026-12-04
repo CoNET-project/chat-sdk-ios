@@ -3389,7 +3389,27 @@ public enum BeamioConetChatModule {
 			// 25.52Y.117 / Y.118: the G1 form of `not_ready` names its reason, `g1_uninitialized` (no init has completed yet). A mnemonic that is readable but not verified, or not readable,
 			// is `unreadable` (v227 section 247.1).
 			let mnemonicVerified = account.map { BeamioNativeWallet.keyStore.mnemonicAccountState(owner: $0) == .valid } ?? true
-			reply(exit == "unreadable" || !mnemonicVerified ? unreadable : ["status": "not_ready", "notReadyReason": "g1_uninitialized"])
+			// Cold start with a local wallet that is temporarily unreadable (Peter ruling): `not_ready` / `unreadable`, with the real reason, when the
+			// wallet cannot be read: a record, markers or snapshot that cannot be read says so (the snapshot is judged at each event). A phrase that is not
+			// verified readable is unreadable, as before: the live key check's reason is kept when that check is unknown, else `mnemonic_unverified`. A readable
+			// phrase keeps `g1_uninitialized` whatever the key check says: a passcode-locked key restores through init, so it is not sent to onboarding.
+			// The check only reads: nothing is written, deleted or changed.
+			var unreadableReason: String? = recordState == .unreadable ? "record_unreadable"
+				: markersUnreadable ? "markers_unreadable"
+				: snapshotUnreadable ? "snapshot_unreadable" : nil
+			if unreadableReason == nil, !mnemonicVerified {
+				unreadableReason = "mnemonic_unverified"
+				if let account {
+					let check = BeamioNativeWallet.verifyKeyAccountWithReason(eoa: account)
+					if check.verdict == .unknown { unreadableReason = check.reason }
+				}
+			}
+			if let unreadableReason {
+				NSLog("[BeamioConetChat] walletStatus g1 local wallet unreadable: reason=%@", unreadableReason)
+				reply(["status": "not_ready", "notReadyReason": "unreadable", "reason": unreadableReason])
+				return
+			}
+			reply(["status": "not_ready", "notReadyReason": "g1_uninitialized"])
 		case .g2:
 			guard let eoa = recordAccount() else {
 				reply(["status": "no_key"])
