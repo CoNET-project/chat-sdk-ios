@@ -268,12 +268,14 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertEqual(try XCTUnwrap(BeamioChatPgpKeychain.load(eoa: eoa)).routePublicKeyArmor, routeArmor)
 	}
 
-	/// Without a route that was kept, a key found on the chain is not activated on a guess.
+	/// Without a route that was kept, a key found on the chain is not activated on a guess; the held key is kept locally without a route (route-only ruling r4).
 	func testAKeyFoundWithoutAKeptRouteIsNotActivatedOnAGuess() {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first")))
 		chain = [registered(publicA)]
 		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("route_unknown"))
-		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		// Peter-approved behaviour change (route-only ruling r4): the held key is kept as the local record, without a route; it is not activated.
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, privateA, "the held key is kept locally")
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.hasRoutePublic, false, "no route is guessed")
 		XCTAssertNotNil(pendingNow)
 	}
 

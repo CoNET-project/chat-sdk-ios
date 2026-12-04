@@ -212,6 +212,13 @@ public final class BeamioConetChatListenSession {
 		return generation
 	}
 
+	/// Test build only: the session the running listen belongs to (nil when it is not running), for the account-switch tests (T8).
+	func ownerForTests() -> BeamioConetChatModule.Session? {
+		lock.lock()
+		defer { lock.unlock() }
+		return running && loopActive ? loopSession : nil
+	}
+
 	/// Test build only: marks a run as started without the gate, so the stop path can be exercised. Returns its generation.
 	@discardableResult
 	func markRunningForTests(session: BeamioConetChatModule.Session? = nil) -> Int {

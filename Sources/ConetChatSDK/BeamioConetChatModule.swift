@@ -36,9 +36,9 @@ public enum BeamioConetChatModule {
 		/// Set when `init` completes for `eoa` (spec, G2).
 		public var ready = false
 		/// A session started without a page (wake, call push, pwaWalletSync): its wallet is usable, so the first-identity run may go on. G2 is not granted.
-		public var noPageWalletReady = false
-		/// The identity of this session for the first-identity schedule: a new session is a new token (S5).
-		public let token = UUID().uuidString
+		var noPageWalletReady = false
+		/// The identity of this session for the first-identity schedule: a new session is a new token (S5). Internal: no host reads it (F-B).
+		let token = UUID().uuidString
 		/// The first-identity run may act for this session: it is ready (G2), or a no-page session with a usable wallet.
 		var firstIdentityUsable: Bool { ready || noPageWalletReady }
 		public var eoa: String = ""
@@ -531,8 +531,9 @@ public enum BeamioConetChatModule {
 			}
 			if evaluation.state == "first_identity" {
 				// SDK initialization runs from finishInit; legacy restore callers see only a neutral pending result.
-				// P-G (protocol 3): a run of this account in flight, or a prepared key kept, is a neutral busy answer, never a terminal not_ready
-				let inFlight = BeamioFirstIdentityScheduler.isRunning(eoa: account) || BeamioChatPgpKeychain.loadPending(eoa: account) != nil
+				// P-G (protocol 3): a page command that meets an internal run of this account is a neutral busy answer, never a terminal not_ready.
+				// A prepared key kept without a run is not a conflict with a run (no P-G basis), so it does not count here (busy item, r4).
+				let inFlight = BeamioFirstIdentityScheduler.isRunning(eoa: account)
 				reply(["type": "pgpRestoreResult", "reqId": echo, "code": inFlight ? "busy" : "not_ready", "state": "undetermined"])
 				return
 			}
@@ -1709,13 +1710,30 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+	/// Stops the session of another account (CS-1): its listen, its history and local store, and the voice of the old account. The process
+	/// session is cleared, so nothing of that account keeps running.
+	private static func isolateSession(_ old: Session) {
+		lock.lock()
+		listen.stop()
+		old.history?.destroy()
+		old.history = nil
+		old.localStore?.lock()
+		BeamioVoiceEphemeral.clearAll()
+		session = nil
+		lock.unlock()
+	}
+
 	/// A session started without a page, from the stored wallet of `account` (addendum-4 S1, S2, S4, S7). A missing PGP record does not end the
 	/// start (protocol 3): the first-identity run makes or restores it, the history opens in parallel, and the listen starts once the session has its
 	/// route and a roster (S6). `old` is the session of another account that this start replaces.
 	private static func startNoPageSession(reason: String, account rawAccount: String, replacing old: Session?) -> Bool {
 		let account = normalizeAddress(rawAccount)
+		// F-A (CS-1): the old account stops before any refusal below. A pointer that moved to an account without a usable wallet, or to a
+		// refused one, must not leave the old account's session and listen running.
+		if let old { isolateSession(old) }
 		guard !account.isEmpty, BeamioChatWalletKeychain.hasKey(eoa: account, store: BeamioConetChatSignBroker.keyStore) else {
 			NSLog("[BeamioConetChat] no stored wallet for a no-page start (%@)", reason)
+			if old != nil { BeamioConetChatSignBroker.clearSigner() }
 			return false
 		}
 		if BeamioNativeWallet.sessionStartRefusal(eoa: account, place: "no-page listen") != nil {
@@ -1724,16 +1742,6 @@ public enum BeamioConetChatModule {
 			return false
 		}
 		restoreAddressPGPChainIfNeeded()
-		if let old {
-			lock.lock()
-			listen.stop()
-			old.history?.destroy()
-			old.history = nil
-			old.localStore?.lock()
-			BeamioVoiceEphemeral.clearAll()
-			session = nil
-			lock.unlock()
-		}
 		BeamioConetChatSignBroker.setSignerEoa(account)
 		guard enterIdentity(account) else { return false }
 		let s = Session()
@@ -1808,13 +1816,21 @@ public enum BeamioConetChatModule {
 	/// first-identity schedule without a page (S4).
 	static let addressPgpChainKey = "beamio.chat.addressPgpChain.v1"
 
+	/// The format of a chain endpoint that may be kept (persist and restore, item 7): https with a host, and no userinfo, query or fragment.
+	static func isKeepableChainEndpoint(_ url: URL) -> Bool {
+		guard url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
+		      url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+		      !url.absoluteString.contains("?"), !url.absoluteString.contains("#") else { return false }
+		return true
+	}
+
 	static func restoreAddressPGPChainIfNeeded() {
 		guard AddressPGPChain.configuration == nil,
 		      let stored = UserDefaults.standard.dictionary(forKey: addressPgpChainKey),
 		      let contract = stored["contract"] as? String,
 		      let chainId = stored["chainId"] as? Int,
 		      let rpcText = stored["rpc"] as? String,
-		      let rpc = URL(string: rpcText) else { return }
+		      let rpc = URL(string: rpcText), isKeepableChainEndpoint(rpc) else { return }
 		let candidate = AddressPGPChain.Configuration(contract: contract, chainId: chainId, rpcURL: rpc)
 		// revalidated at every no-page start: the same usable rule as the page init, and a positive chain id
 		if candidate.isUsable, chainId > 0 { AddressPGPChain.configuration = candidate }
@@ -2099,6 +2115,16 @@ public enum BeamioConetChatModule {
 		listen.stop()
 		session = nil
 		lock.unlock()
+	}
+
+	/// Test build only (T8): marks the listen as running for `s`, without the network, so an account switch can be checked for stopping it.
+	static func markListenRunningForTests(for s: Session) {
+		listen.markRunningForTests(session: s)
+	}
+
+	/// Test build only (T8): the session the running listen belongs to, nil when no listen runs.
+	static func listenOwnerForTests() -> Session? {
+		listen.ownerForTests()
 	}
 #endif
 
@@ -6284,7 +6310,8 @@ public enum BeamioConetChatModule {
 		else { return false }
 		let rpc = AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		let candidate = AddressPGPChain.Configuration(contract: contract, chainId: chainId, rpcURL: rpc)
-		guard candidate.isUsable else { return false }
+		// item 7: an endpoint that cannot be kept (userinfo, query, fragment, not https) does not replace an earlier value, and is not stored
+		guard candidate.isUsable, isKeepableChainEndpoint(rpc) else { return false }
 		// the account registry (the owner of a BeamioTag), when the page's init declares it: an unusable value does not replace an earlier one
 		if let registry = (payload["accountRegistryAddress"] as? String) ?? (payload["beamioAccountRegistryAddress"] as? String),
 		   registry.hasPrefix("0x"), registry.count == 42, registry.dropFirst(2).allSatisfy({ $0.isHexDigit }) {

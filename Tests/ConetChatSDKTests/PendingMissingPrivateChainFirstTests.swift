@@ -37,7 +37,9 @@ final class PendingMissingPrivateChainFirstTests: XCTestCase {
 		XCTAssertEqual(world.recoveries, 1, "the chain backup is the source")
 		XCTAssertEqual(world.generated, 0, "no key is made")
 		XCTAssertTrue(world.posts.isEmpty, "nothing is posted")
-		XCTAssertNil(world.record, "the new route is not misrepresented as the original registered route")
+		// Peter-approved behaviour change (route-only ruling r4): the recovered key is kept locally, without a route; the route is not guessed.
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateB, "the recovered key is kept as the local record")
+		XCTAssertEqual(world.record?.hasRoutePublic, false, "the new route is not misrepresented as the original registered route")
 		XCTAssertNotNil(world.pending)
 	}
 

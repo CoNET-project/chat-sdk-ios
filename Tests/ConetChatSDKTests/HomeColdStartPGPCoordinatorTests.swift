@@ -23,23 +23,34 @@ final class HomeColdStartPGPCoordinatorTests: XCTestCase {
 		super.tearDown()
 	}
 
-	/// T1: no local key, the chain holds a key whose backup opens with the account key and matches the chain: the key is restored, the record
-	/// keeps the chain's key, and the identity is activated (the listen may open after that).
-	func testT1LocalKeyMissingChainKeyRecoverableIsRestored() {
-		// Expected failure (open protocol decision, not a fix): PendingMissingPrivateChainFirstTests pins `route_unknown` when the original route is
-		// unknown, so a route cannot be taken from the chain registry here. Reported to the PM; remove the wrapper once Peter decides.
-		XCTExpectFailure("T1 blocked: the original route is unknown here; the 0.1.15 protocol pins route_unknown") {
-			world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
-			world.recovery = .init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil, armor: FirstIdentityWorld.privateA,
-			                       chainPublicArmor: FirstIdentityWorld.publicA, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
-			let result = BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa)
-			XCTAssertEqual(result, .activated(nil))
-			XCTAssertEqual(world.record?.publicKeyArmor, FirstIdentityWorld.publicA)
-			XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA)
-			XCTAssertEqual(world.record?.hasRoutePublic, true)
-			XCTAssertEqual(world.generated, 0)
-			XCTAssertEqual(world.posts.count, 0)
-		}
+	/// T1 (route-only ruling r4, a real assertion): no local key, the chain holds a key whose backup opens with the account key and matches the chain.
+	/// The recovered key is KEPT locally, as the prepared identity and as the local record, both without a route. No route is guessed, nothing is
+	/// activated, nothing is made or posted, and the answer is route_unknown (it blocks neither Home nor history). The route-only upgrade is out of scope.
+	func testT1LocalKeyMissingChainKeyRecoverableIsKeptWithoutRoute() {
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
+		world.recovery = .init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil, armor: FirstIdentityWorld.privateA,
+		                       chainPublicArmor: FirstIdentityWorld.publicA, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA, "the recovered private key is stored locally")
+		XCTAssertEqual(world.record?.publicKeyArmor, FirstIdentityWorld.publicA)
+		XCTAssertEqual(world.record?.hasRoutePublic, false, "no route is guessed")
+		XCTAssertEqual(world.pending?.privateArmor, FirstIdentityWorld.privateA, "the prepared identity keeps the recovered key too")
+		XCTAssertEqual(world.pending?.routeArmor, "")
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+	}
+
+	/// Ruling r4: a prepared key of another key is never replaced by a recovered one: it stays. No local record was held, so the recovered key is stored
+	/// as the record (without a route), and the answer is route_unknown.
+	func testRecoveredKeyWithoutRouteDoesNotReplaceAnotherPreparedKey() {
+		world.seedPending(privateArmor: FirstIdentityWorld.privateB, publicArmor: FirstIdentityWorld.publicB)
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
+		world.recovery = .init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil, armor: FirstIdentityWorld.privateA,
+		                       chainPublicArmor: FirstIdentityWorld.publicA, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		XCTAssertEqual(world.pending?.privateArmor, FirstIdentityWorld.privateB, "the other prepared key stays")
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA, "the recovered key is kept as the local record")
+		XCTAssertEqual(world.record?.hasRoutePublic, false)
 	}
 
 	/// T2a: no local key, the chain holds a key, and the chain read fails: nothing is submitted, nothing is made, nothing is replaced, and the state
