@@ -126,6 +126,7 @@ public enum BeamioPGPRegistrar {
 	static func submitAndVerify(eoa rawEoa: String, pending startPending: BeamioChatPgpKeychain.PendingIdentity, sendTransaction: Bool = true,
 	                            replacing: Bool = false, isCurrent: () -> Bool = { true }) -> Outcome {
 		let eoa = rawEoa.lowercased()
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .retryLater("qa_registration_suppressed") }
 		var pending = startPending
 		guard isCurrent() else { return .retryLater("stale_owner") }
 		// r3 (decision 15): a passcode lock does not stop the submission; the signature below needs the key, and that is the refusal
@@ -255,6 +256,15 @@ public enum BeamioFirstIdentityCoordinator {
 
 	/// The single read of the configured chain node. Replaced in tests.
 	static var readChain: (String) -> Result<AddressPGPChain.Single, Error> = { AddressPGPChain.readSingle(eoa: $0) }
+	/// Debug/QA-only startup guard. It permits reads but forbids pending-key creation, identity registration, recovery activation and rotation.
+	static var readOnlyQAPreflight: () -> Bool = {
+		#if DEBUG
+		ProcessInfo.processInfo.environment["BEAMIO_PGP_REGISTRATION_READONLY_QA"] == "1"
+		#else
+		false
+		#endif
+	}
+	static var readRouteSupplementSnapshot: (String) -> Swift.Result<BeamioRouteSupplementGate.ChainRead, Error> = { BeamioRouteSupplementGate.read(owner: $0) }
 	/// Whether this device holds an old chat key. Replaced in tests.
 	static var legacy: (String) -> BeamioFirstIdentity.Legacy = { BeamioFirstIdentity.legacy(eoa: $0) }
 	/// The recovery of the chain registration: its backup, opened with the account key, checked against the chain key. Replaced in tests.
@@ -268,13 +278,16 @@ public enum BeamioFirstIdentityCoordinator {
 	@discardableResult
 	public static func run(eoa rawEoa: String, onWork: @escaping (String?) -> Void = { _ in }, isCurrent: @escaping () -> Bool = { true }) -> Outcome {
 		let eoa = rawEoa.lowercased()
+		let readOnlyQA = readOnlyQAPreflight()
 		guard !eoa.isEmpty else { return .notReady("eoa") }
 		guard isCurrent() else { return .retryLater("stale_owner") }
 		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return .retryLater("busy") }
 		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
-		guard BeamioPGPIdentityCreate.recoverActivation(eoa: eoa) else { return .retryLater("activation_recovery") }
-		// an erase that was left behind comes first
-		guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryLater("cleanup") }
+		if !readOnlyQA {
+			guard BeamioPGPIdentityCreate.recoverActivation(eoa: eoa) else { return .retryLater("activation_recovery") }
+			// an erase that was left behind comes first
+			guard BeamioChatPgpKeychain.retryCleanup(eoa: eoa) else { return .retryLater("cleanup") }
+		}
 		guard !BeamioChatPgpKeychain.pendingUnreadable(eoa: eoa) else { return .retryLater("pending_unreadable") }
 		var announced = false
 		let announce: (String?) -> Void = { reason in
@@ -285,7 +298,8 @@ public enum BeamioFirstIdentityCoordinator {
 
 		// S0: the local state. A key that cannot be read is neither used nor replaced.
 		if BeamioChatPgpKeychain.recordState(eoa: eoa) == .unreadable { return .retryLater("local_key_unreadable") }
-		let record = BeamioChatPgpKeychain.load(eoa: eoa).flatMap { $0.hasUserPrivate ? $0 : nil }
+		let record = (readOnlyQA ? BeamioChatPgpKeychain.readOnlyRecord(eoa: eoa) : BeamioChatPgpKeychain.load(eoa: eoa))
+			.flatMap { $0.hasUserPrivate ? $0 : nil }
 		var pending = BeamioChatPgpKeychain.loadPending(eoa: eoa)
 		// a prepared identity whose private key is lost: it is not used; the chain is read before anything is made (S1)
 		if let lost = pending, lost.privateArmor.isEmpty { pending = nil }
@@ -300,14 +314,18 @@ public enum BeamioFirstIdentityCoordinator {
 				if let record, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) {
 					if record.hasRoutePublic { return .active }
 					if let held = pending, BeamioPGPRegistrar.sameKey(chain.publicArmor, held.publicArmor), !held.routeArmor.isEmpty {
+						if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 						return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil, isCurrent: isCurrent)
 					}
+					if readOnlyQA { return preflightMissingRoute(eoa: eoa, record: record, chain: chain, isCurrent: isCurrent) }
 					return .retryLater("route_unknown")
 				}
 				if let held = pending, !held.privateArmor.isEmpty, chain.exists, BeamioPGPRegistrar.sameKey(chain.publicArmor, held.publicArmor) {
+					if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 					// the very key that was submitted: its activation, with the route it was sent with (a route is never guessed)
 					return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil, isCurrent: isCurrent)
 				}
+				if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 				return recoverOrRotate(eoa: eoa, chain: chain, record: record, pending: pending, announce: announce, isCurrent: isCurrent)
 			}
 			// A local private key remains useful for historical ciphertext even without a mailbox route.
@@ -321,6 +339,7 @@ public enum BeamioFirstIdentityCoordinator {
 		} else {
 			guard let firstRead else { return .notReady("chain") }
 			guard legacy(eoa) == .absent else { return .notFirst }
+			if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 			guard isCurrent() else { return .retryLater("stale_owner") }
 			announce("no_record_confirmed")
 			guard case .success(let pair) = BeamioPGPIdentityCreate.generateKeyPair(eoa) else { return .notReady("generation") }
@@ -341,12 +360,15 @@ public enum BeamioFirstIdentityCoordinator {
 		let before = again.snapshot
 		if isRegistered(before) {
 			if before.exists, BeamioPGPRegistrar.sameKey(before.publicArmor, held.publicArmor) {
+				if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 				return activated(eoa: eoa, pending: held, routeArmor: held.routeArmor, reason: nil, isCurrent: isCurrent)
 			}
+			if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 			return recoverOrRotate(eoa: eoa, chain: before, record: record, pending: held, announce: announce, isCurrent: isCurrent)
 		}
 
 		// S4 and S5: sign, post, read back
+		if readOnlyQA { return .retryLater("qa_registration_suppressed") }
 		announce(nil)
 		switch BeamioPGPRegistrar.submitAndVerify(eoa: eoa, pending: held, isCurrent: isCurrent) {
 		case .verified(let armor):
@@ -359,6 +381,28 @@ public enum BeamioFirstIdentityCoordinator {
 		case .retryLater(let why): return .retryLater(why)
 		case .locked: return .notReady("locked")
 		case .notReady(let why): return .notReady(why)
+		}
+	}
+
+	private static func preflightMissingRoute(eoa: String, record: BeamioChatPgpKeychain.Secrets,
+	                                         chain: AddressPGPChain.Snapshot, isCurrent: () -> Bool) -> Outcome {
+		guard isCurrent(),
+		      let privateKey = BeamioPGPRegistrar.identityOf(record.privateKeyArmor),
+		      let localPublic = BeamioPGPRegistrar.identityOf(record.publicKeyArmor),
+		      privateKey.fingerprint == localPublic.fingerprint,
+		      privateKey.subkeyKeyID == localPublic.subkeyKeyID,
+	      BeamioPGPRegistrar.sameKey(chain.publicArmor, record.publicKeyArmor) else { return .retryLater("route_preflight_unknown") }
+		let local = BeamioRouteSupplementGate.LocalKey(
+			owner: eoa, privateKeyParsed: true,
+			privateIdentity: .init(fingerprint: privateKey.fingerprint, encryptionSubkeyID: privateKey.subkeyKeyID),
+			publicIdentity: .init(fingerprint: localPublic.fingerprint, encryptionSubkeyID: localPublic.subkeyKeyID)
+		)
+		guard case .success(let read) = readRouteSupplementSnapshot(eoa), isCurrent() else { return .retryLater("route_preflight_unknown") }
+		switch BeamioRouteSupplementGate.classify(owner: eoa, local: local, chain: read) {
+		case .routeMissingAtLatestNoWrite, .routeMissingAtFinalizedNoWrite: return .retryLater("route_writer_unavailable")
+		case .routeAlreadyMatches: return .retryLater("route_local_sync_pending")
+		case .conflict: return .retryLater("route_conflict")
+		case .unknown: return .retryLater("route_preflight_unknown")
 		}
 	}
 

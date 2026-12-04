@@ -12,6 +12,14 @@ final class FirstIdentitySafetyTests: XCTestCase {
 	}
 
 	override func tearDown() {
+		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = {
+			#if DEBUG
+			ProcessInfo.processInfo.environment["BEAMIO_PGP_REGISTRATION_READONLY_QA"] == "1"
+			#else
+			false
+			#endif
+		}
+		BeamioFirstIdentityCoordinator.readRouteSupplementSnapshot = { BeamioRouteSupplementGate.read(owner: $0) }
 		BeamioChatPgpKeychain.testWriteBudget = nil
 		BeamioChatPgpKeychain.testWriteBudgetExemptFields = []
 		BeamioChatPgpKeychain.testFailDeleteContains = []
@@ -32,6 +40,47 @@ final class FirstIdentitySafetyTests: XCTestCase {
 		let result = BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa)
 		XCTAssertEqual(result, .retryLater("record_unregistered"))
 		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA)
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+	}
+
+	func testReadOnlyQAPreflightKeepsOriginalKeyAndNeverPostsForConfirmedMissingRoute() {
+		world.seedRecord(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA, route: "")
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
+		let id = BeamioPGPRegistrar.identityOf(FirstIdentityWorld.publicA)!
+		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = { true }
+		BeamioFirstIdentityCoordinator.readRouteSupplementSnapshot = { owner in
+			.success(.init(owner: owner, identityBlockNumber: "0x10", identityBlockHash: "0x" + String(repeating: "a", count: 64),
+			              routeBlockNumber: "0x10", routeBlockHash: "0x" + String(repeating: "a", count: 64),
+			              identity: .init(fingerprint: id.fingerprint, encryptionSubkeyID: id.subkeyKeyID),
+			              routeSlot: "0x" + String(repeating: "0", count: 64)))
+		}
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_writer_unavailable"))
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA)
+		XCTAssertEqual(world.record?.routePublicKeyArmor, "")
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+		XCTAssertNil(world.pending)
+	}
+
+	func testReadOnlyQAPreflightSuppressesNewIdentityGenerationAndPost() {
+		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = { true }
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("qa_registration_suppressed"))
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+		XCTAssertNil(world.record)
+		XCTAssertNil(world.pending)
+	}
+
+	func testReadOnlyQAPreflightBlocksExplicitPrepareConfirmAndCancelWithoutTouchingPending() {
+		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = { true }
+		XCTAssertEqual(BeamioPGPIdentityCreate.prepare(eoa: FirstIdentityWorld.eoa, idempotencyKey: "qa-no-write"), .failed("qa_registration_suppressed"))
+		let pending = BeamioChatPgpKeychain.PendingIdentity(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA,
+			idempotencyKey: "already-pending", seen: "synthetic", mode: "first")
+		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: FirstIdentityWorld.eoa, pending))
+		XCTAssertEqual(BeamioPGPIdentityCreate.confirm(eoa: FirstIdentityWorld.eoa, idempotencyKey: pending.idempotencyKey), .failed("qa_registration_suppressed"))
+		XCTAssertFalse(BeamioPGPIdentityCreate.cancel(eoa: FirstIdentityWorld.eoa))
+		XCTAssertEqual(world.pending, pending)
 		XCTAssertEqual(world.generated, 0)
 		XCTAssertEqual(world.posts.count, 0)
 	}

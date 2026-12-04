@@ -168,6 +168,7 @@ public enum BeamioPGPIdentityCreate {
 	/// the marker stays and the temporary key stays blocked (`retry_write` at the next prepare or confirm). Nothing is read for any other purpose.
 	@discardableResult
 	public static func retryCleanupAtStart() -> Bool {
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return true }
 		guard case .value(let eoa) = BeamioNativeAccountPointer.read(), !eoa.isEmpty else { return true }
 		guard beginWrite(eoa: eoa) else { return false }
 		defer { endWrite(eoa: eoa) }
@@ -178,6 +179,7 @@ public enum BeamioPGPIdentityCreate {
 	/// The command (`pgpIdentityCreate`). The caller has checked the gate, the account and the lock.
 	public static func prepare(eoa rawEoa: String, idempotencyKey: String) -> PrepareOutcome {
 		let eoa = rawEoa.lowercased()
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .failed("qa_registration_suppressed") }
 		guard !idempotencyKey.isEmpty else { return .failed("bad_request") }
 		guard beginWrite(eoa: eoa) else { return .failed("retry_write") }
 		defer { endWrite(eoa: eoa) }
@@ -227,6 +229,7 @@ public enum BeamioPGPIdentityCreate {
 	/// The native confirmation. Synchronous; the shell calls it off the main queue.
 	public static func confirm(eoa rawEoa: String, idempotencyKey: String) -> ConfirmOutcome {
 		let eoa = rawEoa.lowercased()
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .failed("qa_registration_suppressed") }
 		guard beginWrite(eoa: eoa) else { return .idempotent }
 		defer { endWrite(eoa: eoa) }
 		guard recoverActivation(eoa: eoa) else { return .retryWrite }
@@ -399,6 +402,7 @@ public enum BeamioPGPIdentityCreate {
 	@discardableResult
 	public static func cancel(eoa rawEoa: String) -> Bool {
 		let eoa = rawEoa.lowercased()
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return false }
 		guard beginWrite(eoa: eoa) else { return false }
 		defer { endWrite(eoa: eoa) }
 		setInFlightIdentity(eoa: eoa, nil)

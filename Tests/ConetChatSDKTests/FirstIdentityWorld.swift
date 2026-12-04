@@ -59,6 +59,8 @@ final class FirstIdentityWorld {
 		if let recover = saved.recover { BeamioFirstIdentityCoordinator.recover = recover }
 		if let read = saved.readChainCoordinator { BeamioFirstIdentityCoordinator.readChain = read }
 		BeamioPGPRegistrar.post = BeamioPGPRegistrar.defaultPost
+		BeamioPGPRegistrar.readRegisteredRoute = { BeamioMailboxRouteReadiness.read(eoa: $0) }
+		BeamioMailboxRouteReadiness.testKeyIdentity = nil
 		BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
 		BeamioPGPRegistrar.identityOf = { BeamioPGPBackup.keyIdentity(armor: $0) }
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
@@ -80,6 +82,8 @@ final class FirstIdentityWorld {
 		BeamioPGPRegistrar.sleep = { _ in }
 		BeamioPGPRegistrar.readChain = { [unowned self] in self.read($0) }
 		BeamioFirstIdentityCoordinator.readChain = { [unowned self] in self.read($0) }
+		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = { false }
+		BeamioFirstIdentityCoordinator.readRouteSupplementSnapshot = { BeamioRouteSupplementGate.read(owner: $0) }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
 		BeamioFirstIdentityCoordinator.recover = { [unowned self] _, _ in
 			self.recoveries += 1
@@ -95,7 +99,13 @@ final class FirstIdentityWorld {
 			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
 			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
 		}
-		BeamioPGPRegistrar.chooseRoute = { ("node1.test", FirstIdentityWorld.routeArmor) }
+		BeamioMailboxRouteReadiness.testKeyIdentity = { BeamioPGPRegistrar.identityOf($0) }
+		BeamioPGPRegistrar.readRegisteredRoute = { [unowned self] eoa in
+			guard let user = BeamioPGPRegistrar.identityOf(self.onChain.publicArmor) else { return .success(nil) }
+			return .success(.init(eoa: eoa, userFingerprint: user.fingerprint, userSubkeyID: user.subkeyKeyID,
+			                      routeKeyID: "AAAAAAAAAAAAAAAA", routeArmor: FirstIdentityWorld.routeArmor))
+		}
+		BeamioPGPRegistrar.chooseRoute = { ("AAAAAAAAAAAAAAAA", FirstIdentityWorld.routeArmor) }
 		BeamioPGPRegistrar.sign = { [unowned self] account, privateArmor, request, _, _, nonce in
 			self.signedPublic = privateArmor == FirstIdentityWorld.privateB ? FirstIdentityWorld.publicB : FirstIdentityWorld.publicA
 			return .success(["wallet": account, "keyID": request.keyID, "publicKeyArmored": request.publicKeyArmored, "encrypKeyArmored": "backup",
