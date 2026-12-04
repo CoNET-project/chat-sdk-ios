@@ -295,6 +295,39 @@ final class FragmentWriteRoundTripTests: XCTestCase {
 		wait(for: [read], timeout: 2)
 	}
 
+	func testHistoryReadCacheMissReusesTheRemoteSyncPathWithoutWritingAnEmptyPointer() throws {
+		let root = try vectorRoot()
+		let inputs = try XCTUnwrap(root["inputs"] as? [String: Any])
+		let eoa = try XCTUnwrap(inputs["eoa"] as? String)
+		let chainId = try XCTUnwrap(inputs["chainId"] as? Int)
+		let privateKey = try XCTUnwrap(AddressPGPChain.bytes(fromHex: try XCTUnwrap(inputs["P"] as? String)))
+		let restoreG2 = WalletG2Gate.enter(account: eoa)
+		defer { restoreG2() }
+		let keys = ChatLocalWalletBoundaryTests.MemoryWalletKeyStore()
+		BeamioNativeWallet.keyStore = keys
+		BeamioConetChatSignBroker.keyStore = keys
+		XCTAssertTrue(keys.write(eoa: eoa, key: Data(privateKey)))
+		let store = BeamioConetChatHistoryStore(
+			eoa: eoa, chainId: chainId, conetRpcUrl: "https://\(StubChatBackend.host)/rpc",
+			ipfsBaseUrl: "https://\(StubChatBackend.host)/ipfs", ipfsWriteBaseUrl: nil,
+			apiBaseUrl: "https://\(StubChatBackend.host)/api", registryAddress: "0x1234567890123456789012345678901234567890",
+			openPgp: nil, log: { _, _ in }
+		)
+		let prepared = expectation(description: "history key prepared from a synthetic wallet")
+		store.prepare { ok in XCTAssertTrue(ok); prepared.fulfill() }
+		wait(for: [prepared], timeout: 30)
+
+		let read = expectation(description: "cache miss follows normal pointer/IPFS sync then rereads")
+		var outcome: BeamioConetChatHistoryStore.ReadOutcome?
+		store.read(options: nil) { result in outcome = result; read.fulfill() }
+		wait(for: [read], timeout: 60)
+		guard case .complete(let entries)? = outcome else { return XCTFail("confirmed empty remote index should read as an empty array") }
+		XCTAssertTrue(entries.isEmpty)
+		let requests = StubChatBackend.requestLog()
+		XCTAssertTrue(requests.contains("POST /rpc"), "historyRead cache miss must trigger the existing chain/IPFS sync path")
+		XCTAssertFalse(requests.contains("POST /api/setChatIndexPointer"), "an empty read must never write an empty history pointer")
+	}
+
 	func testHistoryReadBeforePrepareIsNotAnEmptyArray() {
 		let store = BeamioConetChatHistoryStore(
 			eoa: "0x1111111111111111111111111111111111111111", chainId: 1,

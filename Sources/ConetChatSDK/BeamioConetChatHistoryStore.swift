@@ -313,24 +313,74 @@ public final class BeamioConetChatHistoryStore {
 	func read(options: [String: Any]?, completion: @escaping (ReadOutcome) -> Void) {
 		readQueue.async { [weak self] in
 			guard let self, self.isReady() else { completion(.notReady); return }
-			// Read path: local snapshot only. No restore or sync wait (spec 9.1, T-15).
-			let peerRaw = String(options?["peer"] as? String ?? "").lowercased()
-			let query = String(options?["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-			let limit = Self.intValue(options?["limit"]) ?? 0
-			let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
-			self.stateLock.lock()
-			let candidates = self.snapshot.filter { peerRaw.isEmpty || $0.peer == peerRaw }
-			self.stateLock.unlock()
-			let materialized = self.materializeAll(candidates)
-			guard materialized.allSatisfy({ $0 != nil }) else { completion(.sourceUnavailable); return }
-			var entries = materialized.compactMap { $0 }.filter { entry in
-				guard !terms.isEmpty else { return true }
-				let text = entry.body.lowercased()
-				return terms.allSatisfy { text.contains($0) }
+			let initial = self.readSnapshot(options: options)
+			guard self.needsRemoteRecovery(initial, options: options) else {
+				completion(initial)
+				return
 			}
-			entries.sort { $0.ts != $1.ts ? $0.ts < $1.ts : $0.seq < $1.seq }
-			if limit > 0, entries.count > limit { entries = Array(entries.suffix(limit)) }
-			completion(.complete(entries))
+
+			// Reuse the startup historyLoad if it is already syncing. If that read still has no
+			// usable rows, make one normal load kick; it reads the on-chain pointer and IPFS index,
+			// publishes the EOA-scoped snapshot, and never writes an empty pointer.
+			self.awaitRestoreIdle(timeout: Self.readRestoreWait)
+			let afterStartupLoad = self.readSnapshot(options: options)
+			guard self.needsRemoteRecovery(afterStartupLoad, options: options) else {
+				completion(afterStartupLoad)
+				return
+			}
+			self.load(options: nil, emitBuffer: { _, _, _ in }) { loadOutcome in
+				self.readQueue.async {
+					let reread = self.readSnapshot(options: options)
+					switch reread {
+					case .complete(let entries) where !entries.isEmpty:
+						completion(.complete(entries))
+					case .complete where loadOutcome == .sourceUnavailable:
+						completion(.sourceUnavailable)
+					case .complete:
+						completion(reread)
+					case .notReady:
+						completion(.notReady)
+					case .sourceUnavailable:
+						completion(.sourceUnavailable)
+					}
+				}
+			}
+		}
+	}
+
+	private func readSnapshot(options: [String: Any]?) -> ReadOutcome {
+		guard isReady() else { return .notReady }
+		let peerRaw = String(options?["peer"] as? String ?? "").lowercased()
+		let query = String(options?["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+		let limit = Self.intValue(options?["limit"]) ?? 0
+		let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+		stateLock.lock()
+		let candidates = snapshot.filter { peerRaw.isEmpty || $0.peer == peerRaw }
+		stateLock.unlock()
+		let materialized = materializeAll(candidates)
+		guard materialized.allSatisfy({ $0 != nil }) else { return .sourceUnavailable }
+		var entries = materialized.compactMap { $0 }.filter { entry in
+			guard !terms.isEmpty else { return true }
+			let text = entry.body.lowercased()
+			return terms.allSatisfy { text.contains($0) }
+		}
+		entries.sort { $0.ts != $1.ts ? $0.ts < $1.ts : $0.seq < $1.seq }
+		if limit > 0, entries.count > limit { entries = Array(entries.suffix(limit)) }
+		return .complete(entries)
+	}
+
+	private func needsRemoteRecovery(_ outcome: ReadOutcome, options: [String: Any]?) -> Bool {
+		switch outcome {
+		case .notReady: return false
+		case .sourceUnavailable: return true
+		case .complete(let entries):
+			guard entries.isEmpty else { return false }
+			let peerRaw = String(options?["peer"] as? String ?? "").lowercased()
+			stateLock.lock()
+			let hasLocalCandidates = snapshot.contains { peerRaw.isEmpty || $0.peer == peerRaw }
+			stateLock.unlock()
+			// A query with no matches against a populated local conversation is not a cache miss.
+			return !hasLocalCandidates
 		}
 	}
 
