@@ -45,6 +45,16 @@ public final class BeamioConetChatHistoryStore {
 	enum LoadOutcome: Equatable { case complete, notReady, sourceUnavailable }
 	enum ReadOutcome { case complete([Entry]), notReady, sourceUnavailable }
 
+	/// The PWA bridge consumes an explicit history array. Unavailable source states stay internal
+	/// (and are logged by the command handler); an empty display array is never a pointer write or
+	/// proof that the RPC returned no history.
+	static func displayEntries(_ outcome: ReadOutcome) -> [Entry] {
+		switch outcome {
+		case .complete(let entries): return entries
+		case .notReady, .sourceUnavailable: return []
+		}
+	}
+
 	public typealias LogFn = (_ level: String, _ message: String) -> Void
 
 	private let eoa: String

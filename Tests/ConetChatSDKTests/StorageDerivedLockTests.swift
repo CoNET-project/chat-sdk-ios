@@ -209,7 +209,7 @@ final class StorageDerivedLockTests: XCTestCase {
 	}
 
 	/// Y.88 class D (storage lock): a history read answers ok with source not_ready and no data (25.52DL).
-	func testClassDHistoryReadAnswersSourceNotReadyUnderTheStorageLock() {
+	func testHistoryReadAnswersEmptyArrayUnderTheStorageLock() {
 		let store = MarkStore()
 		store.keys[account] = keyData
 		store.items["mnemonic:\(account)"] = Data("synthetic phrase for the test only".utf8)
@@ -217,7 +217,7 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioNativeKeySnapshot.markStore = store
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		XCTAssertEqual(answer(send(["type": "historyRead", "reqId": 9950]), 9950),
-		               #"{"ok":true,"reqId":9950,"result":{"source":"not_ready"},"type":"ack"}"#)
+		               #"{"ok":true,"reqId":9950,"result":[],"type":"ack"}"#)
 	}
 
 	/// Y.88 class B (storage lock): the three entry commands answer not_ready once, and nothing is read or written.

@@ -215,14 +215,16 @@ final class PGPRestoreChainTests: XCTestCase {
 		XCTAssertEqual(r["uiKey"] as? String, "chat.restore_failed.body")
 	}
 
-	func testC02NoRecordIsTheFirstIdentityNotAFailure() throws {
+	func testC02NoRecordIsInternalAndNotExposedAsFirstIdentity() throws {
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_EMPTY")
 		let r = try XCTUnwrap(dispatch("pgpRestoreEvaluate", reqId: "c3-c-02", expectingEvents: 1).first?["result"] as? [String: Any])
-		XCTAssertEqual(r["state"] as? String, "first_identity")
+		XCTAssertEqual(r["state"] as? String, "undetermined")
 		XCTAssertNil(r["failureClass"] as? String)
-		XCTAssertEqual(r["uiKey"] as? String, "chat.first_identity.body")
+		XCTAssertEqual(r["code"] as? String, "identity_initializing")
+		XCTAssertEqual(r["offerEntry"] as? Bool, false)
+		XCTAssertNil(r["uiKey"] as? String)
 	}
 
 	func testC03AReadFailureIsUndeterminedAndNeverANoRecord() throws {

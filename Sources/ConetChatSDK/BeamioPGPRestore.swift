@@ -100,12 +100,16 @@ enum BeamioPGPRestoreCommands {
 
 	/// The `result` of `pgpRestoreEvaluate`: no key material.
 	static func evaluationResult(_ e: Evaluation) -> [String: Any] {
-		[
-			"state": e.state,
+		// The SDK owns first-identity initialization. The page only sees an unavailable/pending
+		// evaluation while the coordinator reuses, restores or creates the account's identity.
+		let state = e.state == "first_identity" ? "undetermined" : e.state
+		let code = e.state == "first_identity" ? "identity_initializing" : e.code
+		return [
+			"state": state,
 			"failureClass": e.failureClass as Any? ?? NSNull(),
-			"code": e.code as Any? ?? NSNull(),
-			"offerEntry": e.offerEntry,
-			"uiKey": e.uiKey as Any? ?? NSNull(),
+			"code": code as Any? ?? NSNull(),
+			"offerEntry": e.state == "first_identity" ? false : e.offerEntry,
+			"uiKey": e.state == "first_identity" ? NSNull() : (e.uiKey as Any? ?? NSNull()),
 		]
 	}
 

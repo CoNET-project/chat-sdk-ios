@@ -310,6 +310,13 @@ final class FragmentWriteRoundTripTests: XCTestCase {
 		wait(for: [read], timeout: 2)
 	}
 
+	func testHistoryReadPresentationUsesArrayForUnavailableSourcesWithoutChangingStoreOutcome() {
+		let entry = BeamioConetChatHistoryStore.Entry(seq: 7, ts: 11, peer: "0xpeer", dir: "in", sendId: "send-7", body: "visible")
+		XCTAssertEqual(BeamioConetChatHistoryStore.displayEntries(.complete([entry])).map(\.seq), [7])
+		XCTAssertTrue(BeamioConetChatHistoryStore.displayEntries(.notReady).isEmpty)
+		XCTAssertTrue(BeamioConetChatHistoryStore.displayEntries(.sourceUnavailable).isEmpty)
+	}
+
 	/// Two appends through the production store, read back through `fetchVerifiedBody` with the store's own fetcher and index records.
 	func testWrittenFragmentsReadBackThroughTheProductionReadPoint() throws {
 		let root = try vectorRoot()

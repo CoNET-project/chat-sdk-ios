@@ -5,6 +5,20 @@ import XCTest
 /// The first-identity judgement (frozen protocol §13): `chain` from two endpoints at one block, `legacy` from every local source, and the native
 /// eligibility at the prepare. Mock transport; no test reaches a chain. Synthetic data only.
 final class FirstIdentityTests: XCTestCase {
+	func testEmptyChainEvaluationIsNotExposedAsFirstIdentity() {
+		let internalEvaluation = BeamioPGPRestoreCommands.Evaluation(
+			state: "first_identity", failureClass: nil, code: nil, offerEntry: true,
+			uiKey: "chat.first_identity.body", armor: nil, chainPublicArmor: nil,
+			chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil
+		)
+		let result = BeamioPGPRestoreCommands.evaluationResult(internalEvaluation)
+		XCTAssertEqual(result["state"] as? String, "undetermined")
+		XCTAssertEqual(result["code"] as? String, "identity_initializing")
+		XCTAssertEqual(result["offerEntry"] as? Bool, false)
+		XCTAssertNil(result["uiKey"] as? String)
+		XCTAssertFalse(result.values.contains { ($0 as? String) == "first_identity" })
+	}
+
 	private let urlA = URL(string: "https://rpc-a.invalid")!
 	private let urlB = URL(string: "https://rpc-b.invalid")!
 	private let contract = "0x1111111111111111111111111111111111111111"

@@ -111,8 +111,8 @@ final class StorageLockedVectorTests: XCTestCase {
 		XCTAssertEqual(result?["status"] as? String, "not_ready", "the status is not_ready")
 		XCTAssertNil(result?["accountKey"], "no accountKey is returned")
 	}
-	/// under a storage-derived Locked the five history reads answer `{ok:true, result:{source:"not_ready"}}`, once, with no data.
-	func testHistoryReadsAnswerNotReadyAsABusinessResult() {
+	/// under a storage-derived Locked the whole-history read returns its PWA display array; paging APIs retain typed not_ready.
+	func testHistoryReadsKeepTheirPwaResultShapes() {
 		let names = ["historyRead", "historyLoad", "historyLoadOlder", "historyListConversations", "historyOpenConversation"]
 		for (index, name) in names.enumerated() {
 			let restore = arrangeStorageLocked()
@@ -124,9 +124,13 @@ final class StorageLockedVectorTests: XCTestCase {
 			XCTAssertEqual(ack?["type"] as? String, "ack", name)
 			XCTAssertEqual(ack?["ok"] as? Bool, true, "\(name): ok")
 			XCTAssertNil(ack?["error"], "\(name): no error")
-			let result = ack?["result"] as? [String: Any]
-			XCTAssertEqual(result?["source"] as? String, "not_ready", "\(name): source not_ready")
-			XCTAssertEqual(result?.keys.sorted(), ["source"], "\(name): no data")
+			if name == "historyRead" {
+				XCTAssertEqual((ack?["result"] as? [Any])?.count, 0, "\(name): valid empty array")
+			} else {
+				let result = ack?["result"] as? [String: Any]
+				XCTAssertEqual(result?["source"] as? String, "not_ready", "\(name): source not_ready")
+				XCTAssertEqual(result?.keys.sorted(), ["source"], "\(name): no data")
+			}
 		}
 	}
 

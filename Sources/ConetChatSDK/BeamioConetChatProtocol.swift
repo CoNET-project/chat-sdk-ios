@@ -53,6 +53,8 @@ public enum BeamioConetChatProtocol {
 		"identity.first.status.v1",
 		// V4 wire validation, EIP-191 signing/recovery, temporary inner PGP, and the four ephemeral entries are implemented and tested.
 		"voiceCallV4",
+		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
+		"shell.chat.local-first.v1",
 	] + qaCapabilities
 
 	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.

@@ -116,13 +116,13 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 		XCTAssertNotEqual(answer(status, 9721), #"{"error":"not_ready","ok":false,"reqId":9721,"type":"ack"}"#, "passcodeStatus is not not_ready")
 	}
 
-	/// Y.88 class D (unknown snapshot): a history read answers ok with source not_ready and no data (25.52DL).
-	func testClassDHistoryReadAnswersSourceNotReadyWhileUnknown() {
+	/// Whole-history read keeps the PWA array shape under an unknown snapshot.
+	func testHistoryReadAnswersEmptyArrayWhileUnknown() {
 		BeamioNativeWallet.keyStore = CountingStore(account: account, key: keyData)
 		BeamioNativeKeySnapshot.pinUnknownForTests(true)
 		defer { BeamioNativeKeySnapshot.pinUnknownForTests(false) }
 		XCTAssertEqual(answer(send(["type": "historyRead", "reqId": 9722]), 9722),
-		               #"{"ok":true,"reqId":9722,"result":{"source":"not_ready"},"type":"ack"}"#)
+		               #"{"ok":true,"reqId":9722,"result":[],"type":"ack"}"#)
 	}
 
 	/// Y.88 class E (unknown snapshot): a key-store command answers not_ready once, reads nothing and writes nothing.
