@@ -6,7 +6,8 @@ import XCTest
 /// The route armor of the mailbox route read: `BeamioMailboxRouteReadiness.read` → `decode` → `publicArmor`, through a fake node.
 /// Synthetic, non-secret fixtures only: the armor bodies are marker text; the PGP identity and the encryption recipient come from the test hooks.
 /// So no real key, account or node record is used. The base64 layer and the armor checks are the real code.
-/// Missing `=` padding is restored for the route armor only (`publicArmor(_:allowMissingPadding:)`); every other rejection stays as it was.
+/// Missing `=` padding is restored for the route armor only (`publicArmor(_:allowMissingPadding:)`). Excess padding is rejected (D3, approved by Peter 2026-12-04);
+/// every other rejection stays as it was.
 final class MailboxRouteArmorPaddingTests: XCTestCase {
 	private let eoa = "0x3333333333333333333333333333333333333333"
 	private let routeID = "B6FF020087998A06"
@@ -170,7 +171,7 @@ final class MailboxRouteArmorPaddingTests: XCTestCase {
 		}
 	}
 
-	// MARK: - Rejections that stay (green before and after the change)
+	// MARK: - Rejections that stay (green on the base and with the change)
 
 	func testUnrestorableRouteFieldsAreRejected() {
 		let base = variant(of: armor(routeMarker), remainder: 2).unpadded
@@ -179,11 +180,31 @@ final class MailboxRouteArmorPaddingTests: XCTestCase {
 			("non-base64 character", replacing(base, at: 4, with: "*")),
 			("embedded equals sign", inserting(base, at: 4, "=")),
 			("one pad on remainder two", base + "="),
-			("three pads on remainder two", base + "==="),
 			("leading equals sign", "=" + base),
 		]
 		for (label, field) in cases {
 			XCTAssertTrue(isMalformedRejection(read(routeField: field)), "rejected: \(label)")
+		}
+	}
+
+	// MARK: - Behaviour tightening (D3, approved by Peter 2026-12-04): excess padding is rejected
+
+	/// D3: the base accepted some route armor with excess padding; the change rejects it. Every case is a real armor with a wrong padding count.
+	/// Red on the base where the base accepts the case, green with the change. A bare fragment such as "ABCD=" or "====" is not armor and is
+	/// rejected by the armor check on every tree, so the cases below are built from the real armor instead.
+	func testExcessPaddingOnTheRouteArmorIsRejected() {
+		let complete = variant(of: armor(routeMarker), remainder: 0).padded
+		let remainderTwo = variant(of: armor(routeMarker), remainder: 2).unpadded
+		let remainderThree = variant(of: armor(routeMarker), remainder: 3).unpadded
+		let cases: [(String, String)] = [
+			("complete length, one extra pad", complete + "="),
+			("complete length, two extra pads", complete + "=="),
+			("complete length, four pads", complete + "===="),
+			("remainder two, three pads", remainderTwo + "==="),
+			("remainder three, two pads", remainderThree + "=="),
+		]
+		for (label, field) in cases {
+			XCTAssertTrue(isMalformedRejection(read(routeField: field)), "D3 tightening, rejected: \(label)")
 		}
 	}
 
@@ -222,7 +243,15 @@ final class MailboxRouteArmorPaddingTests: XCTestCase {
 		XCTAssertTrue(isMalformedRejection(read(routeField: route.padded, userField: userArmor)), "user subkey differs from the user id")
 	}
 
-	/// Only the route segment is restored. A user segment with missing padding stays rejected, as before.
+	/// S3 positive control: a user segment with complete padding is accepted. So the rejection of an unpadded user segment (below) comes from the
+	/// padding rule, not from the user field being unreadable.
+	func testUserSegmentWithCompletePaddingIsAccepted() {
+		let route = variant(of: armor(routeMarker), remainder: 2)
+		let userPadded = variant(of: armor(userMarker), remainder: 2).padded
+		XCTAssertEqual(acceptedRouteArmor(read(routeField: route.padded, userField: userPadded)), armor(routeMarker), "user segment with complete padding is accepted")
+	}
+
+	/// Only the route segment is restored. A user segment with missing padding stays rejected (not relaxed by this change).
 	func testUserSegmentWithMissingPaddingStaysRejected() {
 		let route = variant(of: armor(routeMarker), remainder: 2)
 		let userUnpadded = variant(of: armor(userMarker), remainder: 2).unpadded
