@@ -222,9 +222,20 @@ final class PGPRestoreChainTests: XCTestCase {
 		let r = try XCTUnwrap(dispatch("pgpRestoreEvaluate", reqId: "c3-c-02", expectingEvents: 1).first?["result"] as? [String: Any])
 		XCTAssertEqual(r["state"] as? String, "undetermined")
 		XCTAssertNil(r["failureClass"] as? String)
-		XCTAssertEqual(r["code"] as? String, "identity_initializing")
+		XCTAssertEqual(r["code"] as? String, "not_ready")
 		XCTAssertEqual(r["offerEntry"] as? Bool, false)
 		XCTAssertNil(r["uiKey"] as? String)
+	}
+
+	func testRestoreNoRecordReturnsNeutralPendingWhileSDKInitializerOwnsCreation() throws {
+		try loadVectors()
+		try installAccountKey()
+		try setChain(identity: nil, blob: "B_EMPTY")
+		let events = dispatch("pgpRestore", reqId: "c3-c-02-restore", expectingEvents: 2)
+		let result = try XCTUnwrap(events.first { $0["type"] as? String == "pgpRestoreResult" })
+		XCTAssertEqual(result["code"] as? String, "not_ready")
+		XCTAssertEqual(result["state"] as? String, "undetermined")
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "a neutral response must not invent a local key")
 	}
 
 	func testC03AReadFailureIsUndeterminedAndNeverANoRecord() throws {

@@ -103,7 +103,7 @@ enum BeamioPGPRestoreCommands {
 		// The SDK owns first-identity initialization. The page only sees an unavailable/pending
 		// evaluation while the coordinator reuses, restores or creates the account's identity.
 		let state = e.state == "first_identity" ? "undetermined" : e.state
-		let code = e.state == "first_identity" ? "identity_initializing" : e.code
+		let code = e.state == "first_identity" ? "not_ready" : e.code
 		return [
 			"state": state,
 			"failureClass": e.failureClass as Any? ?? NSNull(),

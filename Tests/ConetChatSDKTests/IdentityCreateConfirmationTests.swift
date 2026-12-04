@@ -86,8 +86,8 @@ final class IdentityCreateConfirmationTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPIdentityCreate.eventCode(.failed("already_exists")), "already_exists")
 		XCTAssertEqual(BeamioConetChatModule.identityCreateResultState(code: "already_exists"), "ok")
 		XCTAssertEqual(BeamioConetChatModule.identityCreateResultState(code: "not_ready"), "undetermined")
-		XCTAssertEqual(BeamioConetChatModule.identityCreateResultState(code: "no_identity_yet"), "no_identity_yet")
-		for code in ["retry_write", "write_reverted", "cas_conflict", "idempotent", "cancelled", "pending_exists"] {
+		XCTAssertNil(BeamioConetChatModule.identityCreateResultState(code: "no_identity_yet"), "deprecated first-identity state is never exposed")
+		for code in ["no_identity_yet", "retry_write", "write_reverted", "cas_conflict", "idempotent", "cancelled", "pending_exists"] {
 			XCTAssertNil(BeamioConetChatModule.identityCreateResultState(code: code), "\(code) carries no state")
 		}
 		XCTAssertEqual(BeamioPGPIdentityCreate.eventCode(.failed("write_reverted")), "write_reverted", "the rollback of a failed save")

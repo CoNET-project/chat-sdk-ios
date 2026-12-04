@@ -524,7 +524,8 @@ public enum BeamioConetChatModule {
 				return
 			}
 			if evaluation.state == "first_identity" {
-				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "no_identity_yet", "state": "no_identity_yet"])
+				// SDK initialization runs from finishInit; legacy restore callers see only a neutral pending result.
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "not_ready", "state": "undetermined"])
 				return
 			}
 			let outcome: (code: String, state: String)
@@ -741,13 +742,12 @@ public enum BeamioConetChatModule {
 		emitEvent(event)
 	}
 
-	/// The state that a `pgpIdentityCreateResult` carries: only the codes that the spec names (already_exists is `ok`, not_ready is `undetermined`,
-	/// no_identity_yet). Every other code carries none (retry_write and write_reverted included).
+	/// The state that a `pgpIdentityCreateResult` carries: already_exists is `ok`, not_ready is `undetermined`.
+	/// Every other code carries none (retry_write and write_reverted included).
 	static func identityCreateResultState(code: String) -> String? {
 		switch code {
 		case "already_exists": return "ok"
 		case "not_ready": return "undetermined"
-		case "no_identity_yet": return "no_identity_yet"
 		default: return nil
 		}
 	}

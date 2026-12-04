@@ -611,5 +611,27 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor == "")
 	}
 
+	func testFirstIdentityRestoreResultIsNeutralAndDoesNotClaimAKey() {
+		BeamioConetChatModule.testRestoreEvaluation = .init(
+			state: "first_identity", failureClass: nil, code: nil, offerEntry: true, uiKey: nil,
+			armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil
+		)
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		let terminal = expectation(description: "neutral restore result")
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestore", "reqId": "first-identity-neutral", "accountKey": account + ":default"],
+			emit: { _ in },
+			restoreReply: { envelope in
+				guard let event = envelope["event"] as? [String: Any], event["type"] as? String == "pgpRestoreResult" else { return }
+				XCTAssertEqual(event["code"] as? String, "not_ready")
+				XCTAssertEqual(event["state"] as? String, "undetermined")
+				XCTAssertNil(event["first_identity"])
+				terminal.fulfill()
+			}
+		)
+		wait(for: [terminal], timeout: 5)
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "neutral restore never creates or claims a key")
+	}
+
 }
 #endif

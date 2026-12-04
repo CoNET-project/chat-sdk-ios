@@ -13,7 +13,7 @@ final class FirstIdentityTests: XCTestCase {
 		)
 		let result = BeamioPGPRestoreCommands.evaluationResult(internalEvaluation)
 		XCTAssertEqual(result["state"] as? String, "undetermined")
-		XCTAssertEqual(result["code"] as? String, "identity_initializing")
+		XCTAssertEqual(result["code"] as? String, "not_ready")
 		XCTAssertEqual(result["offerEntry"] as? Bool, false)
 		XCTAssertNil(result["uiKey"] as? String)
 		XCTAssertFalse(result.values.contains { ($0 as? String) == "first_identity" })
