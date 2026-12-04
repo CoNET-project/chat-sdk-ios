@@ -3337,16 +3337,14 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// The read categories of the init gate that the G1 answer of walletStatus reports as unreadable (seventh item). The missing-key categories
-	/// (`key_read_nil`, `record_absent`, `multi_key_no_pointer`) are not here: they keep g1_uninitialized.
-	static let g1UnreadableReadCategories: Set<String> = ["mnemonic_unreadable", "mnemonic_invalid", "enumerate_nil", "key_read_failed", "key_other", "empty_account"]
+	/// The phrase categories that make the G1 answer of walletStatus unreadable (seventh item, PM 2026-12-04 ruling 1). Only the phrase is judged here.
+	/// A readable phrase whose key record is missing or cannot be read keeps g1_uninitialized: a key-level failure is not a reason to go to onboarding.
+	static let g1UnreadableReadCategories: Set<String> = ["mnemonic_unreadable", "mnemonic_invalid"]
 
-	/// The read category of the account's local wallet for the G1 answer, or nil when the wallet is readable or only missing. Reads only.
+	/// The read category of the account's phrase for the G1 answer, or nil when the phrase is readable. Reads the phrase and record states only; no key is read.
 	static func g1UnreadableReadCategory(eoa: String) -> String? {
-		if let category = identityUnreadableReason(eoa: eoa), g1UnreadableReadCategories.contains(category) { return category }
-		let check = BeamioNativeWallet.verifyKeyAccountWithReason(eoa: eoa)
-		if check.verdict == .unknown, g1UnreadableReadCategories.contains(check.reason) { return check.reason }
-		return nil
+		guard let category = identityUnreadableReason(eoa: eoa), g1UnreadableReadCategories.contains(category) else { return nil }
+		return category
 	}
 
 	/// The exit of the G1 branch of `walletStatus` (Y.163, draft §23.1, §24.2 P2): `unreadable` when the shell record cannot be read, its markers
@@ -3428,16 +3426,14 @@ public enum BeamioConetChatModule {
 			// is `unreadable` (v227 section 247.1).
 			let mnemonicVerified = account.map { BeamioNativeWallet.keyStore.mnemonicAccountState(owner: $0) == .valid } ?? true
 			// Cold start with a local wallet that is temporarily unreadable (Peter ruling): `not_ready` / `unreadable`, with the real reason, when the
-			// wallet cannot be read: a record, markers or snapshot that cannot be read says so (the snapshot is judged at each event). A phrase that is not
-			// verified readable is unreadable, as before: the live key check's reason is kept when that check is unknown, else `mnemonic_unverified`. A readable
-			// phrase keeps `g1_uninitialized` whatever the key check says: a passcode-locked key restores through init, so it is not sent to onboarding.
-			// The check only reads: nothing is written, deleted or changed.
+			// phrase, the record, the markers or the snapshot cannot be read (the snapshot is judged at each event). A phrase that is not verified readable
+			// is unreadable, as before (`mnemonic_unverified`). A readable phrase keeps `g1_uninitialized` whatever its key record says: a missing key, or a key
+			// that cannot be read, is not an unreadable wallet (PM 2026-12-04 ruling 1). walletStatus reads no key. The checks only read: nothing is written.
 			var unreadableReason: String? = recordState == .unreadable ? "record_unreadable"
 				: markersUnreadable ? "markers_unreadable"
 				: snapshotUnreadable ? "snapshot_unreadable" : nil
-			// Seventh item (PM 2026-12-04): the categories that init answers as unreadable (silentSelect, keyCheck, sessionStartRefusal) are unreadable here too,
-			// whatever the phrase says. A passcode-locked account keeps its own answer. Missing-key categories (the 25.52Y.117 residue) keep g1_uninitialized.
-			// Only reads: the decision is made without any write.
+			// Seventh item (PM 2026-12-04): the phrase categories that init answers as unreadable (silentSelect, keyCheck) are unreadable here too.
+			// A passcode-locked account keeps its own answer. Only reads: the decision is made without any write and without a key read.
 			let passcodeLocked = BeamioNativeKeySnapshot.current()?.accountLocked == true
 			if unreadableReason == nil, !passcodeLocked, let account {
 				unreadableReason = g1UnreadableReadCategory(eoa: account)
@@ -3448,10 +3444,6 @@ public enum BeamioConetChatModule {
 			}
 			if unreadableReason == nil, !mnemonicVerified {
 				unreadableReason = "mnemonic_unverified"
-				if let account {
-					let check = BeamioNativeWallet.verifyKeyAccountWithReason(eoa: account)
-					if check.verdict == .unknown { unreadableReason = check.reason }
-				}
 			}
 			if let unreadableReason {
 				NSLog("[BeamioConetChat] walletStatus g1 local wallet unreadable: reason=%@", unreadableReason)
