@@ -3,7 +3,7 @@ import XCTest
 @testable import ConetChatSDK
 
 /// Account switch of a no-page start (CS-1, T8), history in parallel with the first-identity run (T5), and the format of the kept chain endpoint
-/// (item 7). Synthetic accounts and the test seams only: no chain, no network, no real keychain (the test key store and the memory records).
+/// (endpoint keep rule). Synthetic accounts and the test seams only: no chain, no network, no real keychain (the test key store and the memory records).
 final class HomeNoPageAccountSwitchTests: XCTestCase {
 	// The old account (A) has a session; B holds the key of the pair 1ab42… (the address 0x9858…, as the key-account check needs); C holds nothing.
 	private let accountA = "0x2222222222222222222222222222222222222222"

@@ -1262,11 +1262,14 @@ public enum BeamioConetChatModule {
 		// any key, armor or passphrase.
 		// Y.163 第 4 至 8 項: several native keys and no account pointer are chosen silently here, the first by creation time, and the pointer is
 		// written and read back. A choice that cannot be decided is not_ready, unreadable; nothing is written, deleted or created.
-		switch BeamioNativeSilentSelect.run(store: BeamioNativeWallet.keyStore) {
+		// Seventh item (PM 2026-12-04): the unreadable exit carries its category in `reason` (a code only). walletStatus answers the same wallet as unreadable.
+		let selection = BeamioNativeSilentSelect.runWithReason(store: BeamioNativeWallet.keyStore)
+		switch selection.decision {
 		case .unreadable:
-			initStageLog(reqId, "silentSelect", "exit=unreadable")
+			let category = selection.reason ?? "unclassified"
+			initStageLog(reqId, "silentSelect", "exit=unreadable reason=\(category)")
 			initAnswerLog(reqId, ok: false, code: "not_ready", since: initStarted)
-			ackFailure(reqId, error: "not_ready")
+			ackFailure(reqId, error: "not_ready", extra: ["reason": category])
 			return
 		case .selected:
 			initStageLog(reqId, "silentSelect", "result=selected")
@@ -1274,7 +1277,8 @@ public enum BeamioConetChatModule {
 			break
 		}
 		if let account = capabilityAccount {
-			let keyCheck = identityKeyCheck(eoa: account)
+			let keyCheckDetail = identityKeyCheckWithReason(eoa: account)
+			let keyCheck = keyCheckDetail.check
 			initStageLog(reqId, "keyCheck", "result=\(keyCheck)")
 			switch keyCheck {
 			case .ready: break
@@ -1289,7 +1293,7 @@ public enum BeamioConetChatModule {
 				if BeamioCipherUnlock.cipherAccount(store: BeamioNativeWallet.keyStore) == account.lowercased(), !BeamioCipherUnlock.isUnlocked(eoa: account) {
 					ackFailure(reqId, error: "not_ready", extra: ["reason": "passcode_not_provided"]); return
 				}
-				ackFailure(reqId, error: "not_ready"); return
+				ackFailure(reqId, error: "not_ready", extra: ["reason": keyCheckDetail.reason ?? "unclassified"]); return
 			case .mismatch:
 				NSLog("[BeamioConetChat] init: the stored key does not derive the account; nothing changed, the gate stays G1")
 				initStageLog(reqId, "keyCheck", "exit=not_ready")
@@ -1414,11 +1418,12 @@ public enum BeamioConetChatModule {
 		// the X-21 one-time transfer is retired, so no request is opened and no key is asked for over the bridge.
 		// 10633 key-level check: a native key that is not the page copy's account is refused here. No signer, no pointer, nothing created,
 		// deleted or changed. The page gets the native recovery answer.
-		if let refusal = BeamioNativeWallet.sessionStartRefusal(eoa: s.eoa, place: "session start") {
-			initStageLog(reqId, "sessionStart", "exit=\(refusal)")
+		if let refusal = BeamioNativeWallet.sessionStartRefusalWithReason(eoa: s.eoa, place: "session start") {
+			initStageLog(reqId, "sessionStart", "exit=\(refusal.code) reason=\(refusal.reason)")
 			BeamioConetChatSignBroker.clearSigner()
-			initAnswerLog(reqId, ok: false, code: refusal, since: initStarted)
-			ack(reqId, ok: false, error: refusal)
+			initAnswerLog(reqId, ok: false, code: refusal.code, since: initStarted)
+			// the reason is named for a not_ready refusal only: a mismatch (needs_native_recovery) keeps its answer unchanged
+			ack(reqId, ok: false, error: refusal.code, reason: refusal.code == "not_ready" ? refusal.reason : nil)
 			return
 		}
 		initStageLog(reqId, "sessionStart", "result=pass")
@@ -1816,7 +1821,7 @@ public enum BeamioConetChatModule {
 	/// first-identity schedule without a page (S4).
 	static let addressPgpChainKey = "beamio.chat.addressPgpChain.v1"
 
-	/// The format of a chain endpoint that may be kept (persist and restore, item 7): https with a host, and no userinfo, query or fragment.
+	/// The format of a chain endpoint that may be kept (persist and restore, endpoint keep rule): https with a host, and no userinfo, query or fragment.
 	static func isKeepableChainEndpoint(_ url: URL) -> Bool {
 		guard url.scheme?.lowercased() == "https", let host = url.host, !host.isEmpty,
 		      url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
@@ -2880,23 +2885,44 @@ public enum BeamioConetChatModule {
 
 	/// The record state first: absent has no key, unreadable is not ready. A present key is read once, wiped, and must derive `eoa`.
 	static func identityKeyCheck(eoa: String) -> IdentityKeyCheck {
+		identityKeyCheckWithReason(eoa: eoa).check
+	}
+
+	/// The state reads of the identity check, with the category of an unreadable state (a code only; no key is read here). nil when the mnemonic is
+	/// valid and its key record is present: only then is the key read.
+	private static func identityStateCheck(eoa: String) -> (check: IdentityKeyCheck, reason: String?)? {
 		let store = BeamioConetChatSignBroker.keyStore
 		// Y.163 第 31、32 項: the account is its valid mnemonic. No mnemonic is no key; one that cannot be judged, or is invalid, is unreadable.
 		// A valid mnemonic whose key record is missing is an inconsistent store, not "no key": unreadable.
 		switch store.mnemonicAccountState(owner: eoa) {
-		case .absent: return .absent
-		case .unreadable, .invalid: return .unreadable
+		case .absent: return (.absent, nil)
+		case .unreadable: return (.unreadable, "mnemonic_unreadable")
+		case .invalid: return (.unreadable, "mnemonic_invalid")
 		case .valid: break
 		}
 		switch store.keyRecordState(eoa: eoa) {
-		case .absent, .unreadable: return .unreadable
-		case .present: break
+		case .absent: return (.unreadable, "record_absent")
+		case .unreadable: return (.unreadable, "record_unreadable")
+		case .present: return nil
 		}
-		guard var stored = store.read(eoa: eoa) else { return .unreadable }
+	}
+
+	/// The identity check of the account, with the category of an unreadable answer (`key_read_nil` when the key cannot be read). Init uses it for its
+	/// diagnostics and for the `reason` of its refusal. A code only: never a key, an address or a record.
+	static func identityKeyCheckWithReason(eoa: String) -> (check: IdentityKeyCheck, reason: String?) {
+		if let state = identityStateCheck(eoa: eoa) { return state }
+		let store = BeamioConetChatSignBroker.keyStore
+		guard var stored = store.read(eoa: eoa) else { return (.unreadable, "key_read_nil") }
 		var key = [UInt8](stored)
 		BeamioNativeWallet.wipe(&stored)
 		defer { BeamioNativeEthSigner.wipe(&key) }
-		return BeamioNativeEthSigner.address(privateKey: key)?.lowercased() == eoa.lowercased() ? .ready : .mismatch
+		return BeamioNativeEthSigner.address(privateKey: key)?.lowercased() == eoa.lowercased() ? (.ready, nil) : (.mismatch, nil)
+	}
+
+	/// The category of the state that makes the identity unreadable, for walletStatus. nil when the state is readable (no key is read here).
+	static func identityUnreadableReason(eoa: String) -> String? {
+		guard let state = identityStateCheck(eoa: eoa), state.check == .unreadable else { return nil }
+		return state.reason
 	}
 
 	/// `walletAddress` (spec, vectors U-1 to U-5): the account of the native record. No record: `no_key`, with no
@@ -3311,6 +3337,18 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+	/// The read categories of the init gate that the G1 answer of walletStatus reports as unreadable (seventh item). The missing-key categories
+	/// (`key_read_nil`, `record_absent`, `multi_key_no_pointer`) are not here: they keep g1_uninitialized.
+	static let g1UnreadableReadCategories: Set<String> = ["mnemonic_unreadable", "mnemonic_invalid", "enumerate_nil", "key_read_failed", "key_other", "empty_account"]
+
+	/// The read category of the account's local wallet for the G1 answer, or nil when the wallet is readable or only missing. Reads only.
+	static func g1UnreadableReadCategory(eoa: String) -> String? {
+		if let category = identityUnreadableReason(eoa: eoa), g1UnreadableReadCategories.contains(category) { return category }
+		let check = BeamioNativeWallet.verifyKeyAccountWithReason(eoa: eoa)
+		if check.verdict == .unknown, g1UnreadableReadCategories.contains(check.reason) { return check.reason }
+		return nil
+	}
+
 	/// The exit of the G1 branch of `walletStatus` (Y.163, draft §23.1, §24.2 P2): `unreadable` when the shell record cannot be read, its markers
 	/// cannot be read, or the snapshot judged it unreadable; otherwise `g1_uninitialized`. Pure, so the rule is tested without a store.
 	static func walletStatusG1Exit(recordState: BeamioChatWalletKeyRecordState?, markersUnreadable: Bool, snapshotUnreadable: Bool) -> String {
@@ -3397,6 +3435,17 @@ public enum BeamioConetChatModule {
 			var unreadableReason: String? = recordState == .unreadable ? "record_unreadable"
 				: markersUnreadable ? "markers_unreadable"
 				: snapshotUnreadable ? "snapshot_unreadable" : nil
+			// Seventh item (PM 2026-12-04): the categories that init answers as unreadable (silentSelect, keyCheck, sessionStartRefusal) are unreadable here too,
+			// whatever the phrase says. A passcode-locked account keeps its own answer. Missing-key categories (the 25.52Y.117 residue) keep g1_uninitialized.
+			// Only reads: the decision is made without any write.
+			let passcodeLocked = BeamioNativeKeySnapshot.current()?.accountLocked == true
+			if unreadableReason == nil, !passcodeLocked, let account {
+				unreadableReason = g1UnreadableReadCategory(eoa: account)
+			}
+			if unreadableReason == nil, !passcodeLocked {
+				let silent = BeamioNativeSilentSelect.currentDecision(store: BeamioNativeWallet.keyStore)
+				if case .unreadable = silent.decision { unreadableReason = silent.reason ?? "unclassified" }
+			}
 			if unreadableReason == nil, !mnemonicVerified {
 				unreadableReason = "mnemonic_unverified"
 				if let account {
@@ -6330,7 +6379,7 @@ public enum BeamioConetChatModule {
 		else { return false }
 		let rpc = AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		let candidate = AddressPGPChain.Configuration(contract: contract, chainId: chainId, rpcURL: rpc)
-		// item 7: an endpoint that cannot be kept (userinfo, query, fragment, not https) does not replace an earlier value, and is not stored
+		// endpoint keep rule: an endpoint that cannot be kept (userinfo, query, fragment, not https) does not replace an earlier value, and is not stored
 		guard candidate.isUsable, isKeepableChainEndpoint(rpc) else { return false }
 		// the account registry (the owner of a BeamioTag), when the page's init declares it: an unusable value does not replace an earlier one
 		if let registry = (payload["accountRegistryAddress"] as? String) ?? (payload["beamioAccountRegistryAddress"] as? String),

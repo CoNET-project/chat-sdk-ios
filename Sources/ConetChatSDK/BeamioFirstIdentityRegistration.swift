@@ -440,7 +440,8 @@ public enum BeamioFirstIdentityCoordinator {
 		// a key is never replaced.
 		let current = BeamioChatPgpKeychain.load(eoa: eoa)
 		let recordFree = current == nil || (current?.hasUserPrivate == false && BeamioPGPRegistrar.sameKey(current?.publicKeyArmor ?? "", publicArmor))
-		if recordFree {
+		// Review r7 (5): a pending migration of the account keeps its own copy: no formal record is written here, the prepared identity stays.
+		if recordFree, !BeamioPGPRestoreCommands.migrationPending(eoa: eoa) {
 			let record = BeamioChatPgpKeychain.Secrets(
 				privateKeyArmor: privateArmor, publicKeyArmor: publicArmor, pgpKeyId: identity.subkeyKeyID,
 				routePublicKeyArmor: "", entryDomains: current?.entryDomains ?? [], siNodes: [], mailboxIp: "", eoa: eoa
@@ -482,14 +483,15 @@ public enum BeamioFirstIdentityCoordinator {
 			} else { route = "" }
 			// Ruling (route-only, r4): a recovered key whose route is unknown is kept as the prepared key, so it is not lost. The route is never guessed and
 			// nothing is activated; the route-only upgrade stays out of this change. Its answer is route_unknown, which blocks neither Home nor history.
+			// Review r7 (e): the chain is read again before a key is kept without a route, so a key is written only while the chain still says what was read.
+			guard case .success(let latest) = readChain(eoa) else { return .retryLater("chain_read") }
+			if latest.snapshot != chain { return recoverOrRotate(eoa: eoa, chain: latest.snapshot, record: record, pending: pending, announce: announce, depth: depth + 1, isCurrent: isCurrent) }
 			guard !route.isEmpty else {
 				guard keepKeyWithoutRoute(eoa: eoa, privateArmor: armor, publicArmor: chainPublic, seen: BeamioPGPIdentityCreate.seenToken(chain),
 				                           pending: pending, isCurrent: isCurrent) != .failed
 				else { return .notReady("pending_write") }
 				return .retryLater("route_unknown")
 			}
-			guard case .success(let latest) = readChain(eoa) else { return .retryLater("chain_read") }
-			if latest.snapshot != chain { return recoverOrRotate(eoa: eoa, chain: latest.snapshot, record: record, pending: pending, announce: announce, depth: depth + 1, isCurrent: isCurrent) }
 			announce(nil)
 			let restored = BeamioChatPgpKeychain.PendingIdentity(privateArmor: armor, publicArmor: chainPublic, idempotencyKey: UUID().uuidString,
 				seen: BeamioPGPIdentityCreate.seenToken(chain), mode: "recover", routeKeyID: pending?.routeKeyID ?? "", routeArmor: route)

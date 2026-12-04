@@ -27,38 +27,45 @@ enum BeamioNativeSilentSelect {
 	/// address. The first ranked account must judge valid; if it does not, the whole choice is unreadable and no later account is tried (SS-11, SS-12).
 	/// A single account must be valid (SS-05, SS-06). Several accounts need every creation time (SS-13).
 	static func decide(inventory: BeamioNativeMnemonicInventory, pointer: String, pointerReadOk: Bool, probeFailed: Bool, current: String? = nil) -> Decision {
-		guard pointerReadOk, !probeFailed, !inventory.readFailed else { return .unreadable }
+		decideWithReason(inventory: inventory, pointer: pointer, pointerReadOk: pointerReadOk, probeFailed: probeFailed, current: current).decision
+	}
+
+	/// `decide` with the category of an unreadable outcome (init diagnostics and the walletStatus reason). `reason` is nil for every other decision.
+	/// A category only: never an address, a key or a record. The decision is the same as `decide`.
+	static func decideWithReason(inventory: BeamioNativeMnemonicInventory, pointer: String, pointerReadOk: Bool, probeFailed: Bool,
+	                             current: String? = nil) -> (decision: Decision, reason: String?) {
+		guard pointerReadOk else { return (.unreadable, "pointer_unreadable") }
+		guard !probeFailed else { return (.unreadable, "probe_failed") }
+		guard !inventory.readFailed else { return (.unreadable, "enumerate_read_failed") }
 		let named = pointer.lowercased()
 		// 第 34(3) 項: a pointer that names a valid account is kept; one that names an invalid or unreadable account is unreadable (SS-19, PT-03).
 		// A pointer that names no mnemonic account (absent, or a private-key record only) is no usable pointer: the choice below decides (PK-04, PT-01).
 		if !named.isEmpty, let target = inventory.accounts.first(where: { $0.eoa == named }) {
-			return target.state == .valid ? .pointerKept(named) : .unreadable
+			return target.state == .valid ? (.pointerKept(named), nil) : (.unreadable, "pointer_account_unreadable")
 		}
 		let all = inventory.accounts
-		guard !all.isEmpty else { return .none }
+		guard !all.isEmpty else { return (.none, nil) }
 		// method Y: with no usable pointer the device's current record decides, whatever the other accounts' creation times are: the first-entry rule below
 		// does not apply while a current record names an account of the inventory. A current that is not valid is unreadable; nothing else is selected.
 		if let followed = current?.lowercased(), !followed.isEmpty, let target = all.first(where: { $0.eoa == followed }) {
-			return target.state == .valid ? .selected(followed) : .unreadable
+			return target.state == .valid ? (.selected(followed), nil) : (.unreadable, "current_account_unreadable")
 		}
 		if all.count == 1 {
-			return all[0].state == .valid ? .single(all[0].eoa) : .unreadable
+			return all[0].state == .valid ? (.single(all[0].eoa), nil) : (.unreadable, "single_account_unreadable")
 		}
 		// 第 7 項: every account needs its creation time; nothing is ranked on an address or on the enumeration order.
-		guard all.allSatisfy({ $0.created != nil }) else { return .unreadable }
+		guard all.allSatisfy({ $0.created != nil }) else { return (.unreadable, "created_time_missing") }
 		let ranked = all.sorted { a, b in
 			let x = a.created ?? 0, y = b.created ?? 0
 			return x != y ? x < y : a.eoa < b.eoa
 		}
-		guard let first = ranked.first, first.state == .valid else { return .unreadable }
-		return .selected(first.eoa)
+		guard let first = ranked.first, first.state == .valid else { return (.unreadable, "first_account_unreadable") }
+		return (.selected(first.eoa), nil)
 	}
 
-	/// The live decision for `init`: reads the inventory, the pointer and the residue probe, decides, and for a selection writes the pointer and
-	/// reads it back (Y.163 第 8 項). A failed or mismatched write is unreadable; the pointer is then not known to be set, and the next `init`
-	/// decides again from the same accounts.
-	static func run(store: BeamioChatWalletKeyStoring,
-	                writePointer: (String) -> BeamioNativeAccountPointer.WriteCheck = { BeamioNativeAccountPointer.writeChecked($0) }) -> Decision {
+	/// The live inputs of the decision, read without any write: the inventory, the device's current record account (method Y) and the residue probe.
+	/// `walletStatus` calls it read-only; `run` adds the pointer write for a selection.
+	static func currentDecision(store: BeamioChatWalletKeyStoring) -> (decision: Decision, reason: String?) {
 		let inventory = BeamioNativeMnemonicInventory.read(store: store)
 		var followed: String?
 		if let raw = store as? BeamioChatRawItemStoring {
@@ -67,12 +74,27 @@ enum BeamioNativeSilentSelect {
 			default: break
 			}
 		}
-		let decision = decide(inventory: inventory, pointer: BeamioNativeAccountPointer.get(), pointerReadOk: true,
-		                      probeFailed: BeamioResidueProbe.probe() == .failed, current: followed)
-		guard case .selected(let eoa) = decision else { return decision }
+		return decideWithReason(inventory: inventory, pointer: BeamioNativeAccountPointer.get(), pointerReadOk: true,
+		                        probeFailed: BeamioResidueProbe.probe() == .failed, current: followed)
+	}
+
+	/// The live decision for `init`: reads the inventory, the pointer and the residue probe, decides, and for a selection writes the pointer and
+	/// reads it back (Y.163 第 8 項). A failed or mismatched write is unreadable; the pointer is then not known to be set, and the next `init`
+	/// decides again from the same accounts.
+	static func run(store: BeamioChatWalletKeyStoring,
+	                writePointer: (String) -> BeamioNativeAccountPointer.WriteCheck = { BeamioNativeAccountPointer.writeChecked($0) }) -> Decision {
+		runWithReason(store: store, writePointer: writePointer).decision
+	}
+
+	/// `run` with the category of an unreadable outcome. A failed pointer write is `pointer_write_failed`.
+	static func runWithReason(store: BeamioChatWalletKeyStoring,
+	                          writePointer: (String) -> BeamioNativeAccountPointer.WriteCheck = { BeamioNativeAccountPointer.writeChecked($0) })
+	-> (decision: Decision, reason: String?) {
+		let outcome = currentDecision(store: store)
+		guard case .selected(let eoa) = outcome.decision else { return outcome }
 		switch writePointer(eoa) {
-		case .written: return .selected(eoa)
-		case .mismatch, .unreadable: return .unreadable
+		case .written: return (.selected(eoa), nil)
+		case .mismatch, .unreadable: return (.unreadable, "pointer_write_failed")
 		}
 	}
 

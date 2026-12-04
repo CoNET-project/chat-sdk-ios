@@ -28,6 +28,8 @@ final class AccountSelectV2HarnessTests: XCTestCase {
 	static let knownDeviations: [String: String] = [
 		"CL-03": "同一地址的无效助记词条目仍在：按第 12(c) 项不得覆盖，本实现答 not_ready；向量答 ok 且 overwritten false，需裁定条目槽位设计",
 		"PS-02": "2026-11-17 项目常设约束（33(5) 不删）：向量期望窄丢弃删除仅私钥记录（deletedIds 非空）；本实现不删除、不改名，记录原样保留。向量未改，原稿按对照表 v2 改写 DR 类期望。",
+		"LG-06": "2026-12-04 第七项裁定（冷启本地钱包暂时读不到进入 onboarding）：助记词可读、钥匙读取失败（key_read_failed）时 walletStatus 答 not_ready/unreadable 并带 reason；本向量期望 g1_uninitialized，待项目方重新钉版。",
+		"RM-03": "2026-12-04 第七项裁定：同 LG-06，助记词可读、钥匙读取失败时 walletStatus 答 not_ready/unreadable 并带 reason；本向量期望 g1_uninitialized，待项目方重新钉版。",
 	]
 
 	/// The address every creation vector uses for the new account (synthetic).
