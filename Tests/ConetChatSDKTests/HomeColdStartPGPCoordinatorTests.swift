@@ -53,6 +53,37 @@ final class HomeColdStartPGPCoordinatorTests: XCTestCase {
 		XCTAssertEqual(world.record?.hasRoutePublic, false)
 	}
 
+	/// Checklist ⑩: the kept key is read back by the next run from the protected record, so it is not restored from the chain again. The memory store
+	/// survives within this process only; this is a second run, not a process restart (the restart itself is not covered by a unit test).
+	func testKeptKeyIsReadBackOnTheNextRunWithoutAnotherChainRestore() {
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
+		world.recovery = .init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil, armor: FirstIdentityWorld.privateA,
+		                       chainPublicArmor: FirstIdentityWorld.publicA, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		XCTAssertEqual(world.recoveries, 1)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		XCTAssertEqual(world.recoveries, 1, "the kept key is read from the record: no second chain restore")
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA, "the kept key is still readable")
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+	}
+
+	/// Checklist ⑬: a failed chain read after the key is kept loses nothing; the next window reads the chain again and answers route_unknown again.
+	func testKeptKeySurvivesAFailedChainReadAndTheNextWindow() {
+		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
+		world.recovery = .init(state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil, armor: FirstIdentityWorld.privateA,
+		                       chainPublicArmor: FirstIdentityWorld.publicA, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		world.chainFails = true
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("chain_read"))
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA, "the key is not lost to the failed read")
+		world.chainFails = false
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa), .retryLater("route_unknown"))
+		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateA)
+		XCTAssertEqual(world.generated, 0)
+		XCTAssertEqual(world.posts.count, 0)
+	}
+
 	/// T2a: no local key, the chain holds a key, and the chain read fails: nothing is submitted, nothing is made, nothing is replaced, and the state
 	/// stays unknown (retry later).
 	func testT2aLocalKeyMissingChainReadFailsChangesNothing() {

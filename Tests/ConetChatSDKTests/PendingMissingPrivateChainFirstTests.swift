@@ -40,7 +40,8 @@ final class PendingMissingPrivateChainFirstTests: XCTestCase {
 		// Peter-approved behaviour change (route-only ruling r4): the recovered key is kept locally, without a route; the route is not guessed.
 		XCTAssertEqual(world.record?.privateKeyArmor, FirstIdentityWorld.privateB, "the recovered key is kept as the local record")
 		XCTAssertEqual(world.record?.hasRoutePublic, false, "the new route is not misrepresented as the original registered route")
-		XCTAssertNotNil(world.pending)
+		// Content, not presence: the fixture seeds a pending identity with an empty private key, so only the recovered key itself can satisfy this.
+		XCTAssertEqual(world.pending?.privateArmor, FirstIdentityWorld.privateB, "the recovered key is also held as the prepared identity")
 	}
 
 	func testKnownOriginalRouteResumesTheSameKeyWithoutPost() {

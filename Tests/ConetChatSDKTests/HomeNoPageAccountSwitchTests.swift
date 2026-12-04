@@ -128,6 +128,22 @@ final class HomeNoPageAccountSwitchTests: XCTestCase {
 		XCTAssertEqual(runCount, 1, "the first-identity run was attempted once and answered retry")
 	}
 
+	/// Checklist ⑫ (no-page start): a kept key with no mailbox route does not block the start. The session opens, its history is prepared, and the
+	/// first-identity run is attempted once. Only the no-page path is run here; the init path's `ready` (finishInit) is not exercised by a unit test.
+	func testRouteMissingDoesNotBlockTheNoPageStartOrHistory() {
+		let kept = BeamioChatPgpKeychain.Secrets(
+			privateKeyArmor: FirstIdentityWorld.privateA, publicKeyArmor: FirstIdentityWorld.publicA, pgpKeyId: "", routePublicKeyArmor: "",
+			entryDomains: [], siNodes: [], mailboxIp: "", eoa: accountB
+		)
+		XCTAssertTrue(BeamioChatPgpKeychain.save(kept), "premise: the kept key without a route is stored")
+		BeamioNativeAccountPointer.set(accountB)
+		XCTAssertTrue(BeamioConetChatModule.startFromStore(reason: "route-missing"))
+		XCTAssertEqual(BeamioConetChatModule.testCurrentSession()?.eoa, accountB)
+		XCTAssertNotNil(BeamioConetChatModule.testCurrentSession()?.history, "the history is prepared while the route is missing")
+		XCTAssertEqual(runCount, 1, "the first-identity run is attempted once and nothing waits for the route")
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: accountB)?.privateKeyArmor, FirstIdentityWorld.privateA, "the kept key is still readable")
+	}
+
 	/// Item 7: a kept chain endpoint is written only when it is https with a host and no userinfo, query or fragment; an endpoint that is not keepable
 	/// does not replace an earlier value and is not stored.
 	func testKeptChainEndpointWritesOnlyHTTPSWithoutUserinfoQueryOrFragment() {

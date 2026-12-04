@@ -276,7 +276,8 @@ final class NewAccountRegistrationTests: XCTestCase {
 		// Peter-approved behaviour change (route-only ruling r4): the held key is kept as the local record, without a route; it is not activated.
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, privateA, "the held key is kept locally")
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.hasRoutePublic, false, "no route is guessed")
-		XCTAssertNotNil(pendingNow)
+		// The held prepared key is still the same key (the fixture seeds it, so this alone does not show the fix; the record assertion above does).
+		XCTAssertEqual(pendingNow?.privateArmor, privateA, "the held prepared key is kept")
 	}
 
 	/// A 4xx other than 409 is refused: no read back loop, nothing is sent again at once, the pending key stays.
