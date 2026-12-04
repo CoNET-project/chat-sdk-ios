@@ -128,7 +128,7 @@ enum BeamioMailboxRouteReadiness {
 			return .failure(malformed)
 		}
 		if noRoute { return .success(nil) }
-		guard let routeID = keyID(fields[2]), let routeArmor = publicArmor(fields[3]),
+		guard let routeID = keyID(fields[2]), let routeArmor = publicArmor(fields[3], allowMissingPadding: true),
 		      let route = keyIdentity(routeArmor), let primary = fingerprint(route.fingerprint),
 		      routeID != String(primary.suffix(16)), routeID != String(primary.prefix(16)),
 		      keyID(route.subkeyKeyID) == routeID,
@@ -153,13 +153,30 @@ enum BeamioMailboxRouteReadiness {
 		return upper
 	}
 
-	private static func publicArmor(_ value: String) -> String? {
+	/// `allowMissingPadding` is set for the route armor only: the chain may hold its standard base64 without the trailing `=` padding.
+	/// The user armor keeps the strict decoding it had before.
+	private static func publicArmor(_ value: String, allowMissingPadding: Bool = false) -> String? {
 		let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-		let text = trimmed.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----")
-			? trimmed
-			: Data(base64Encoded: trimmed.components(separatedBy: .whitespacesAndNewlines).joined())
-				.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+		let text: String?
+		if trimmed.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----") {
+			text = trimmed
+		} else {
+			let compact = trimmed.components(separatedBy: .whitespacesAndNewlines).joined()
+			let data = allowMissingPadding ? paddedBase64(compact) : Data(base64Encoded: compact)
+			text = data.flatMap { String(data: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines)
+		}
 		return text.flatMap(armoredPublicBlock)
+	}
+
+	/// Standard base64 with the tail padding restored when it is missing (length mod 4 of 2 or 3). Any `=` that is present must be exactly the
+	/// canonical tail: a `=` in the middle, a wrong count, or length mod 4 of 1 gives nil. Input that is already complete is decoded unchanged.
+	private static func paddedBase64(_ compact: String) -> Data? {
+		let pads = compact.reversed().prefix(while: { $0 == "=" }).count
+		let body = String(compact.dropLast(pads))
+		guard !body.contains("="), body.count % 4 != 1 else { return nil }
+		let expected = body.count % 4 == 0 ? 0 : 4 - body.count % 4
+		guard pads == 0 || pads == expected else { return nil }
+		return Data(base64Encoded: body + String(repeating: "=", count: expected))
 	}
 
 	static func armoredPublicBlock(_ raw: String) -> String? {
