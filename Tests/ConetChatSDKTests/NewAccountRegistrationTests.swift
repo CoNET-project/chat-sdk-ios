@@ -18,6 +18,8 @@ final class NewAccountRegistrationTests: XCTestCase {
 	private var savedSecond: URL?
 	private var savedApi: URL?
 	private var savedGenerate: ((String) -> Result<(privateArmor: String, publicArmor: String), Error>)!
+	private var savedRegisteredRoute: ((String) -> Result<BeamioMailboxRouteReadiness.VerifiedRoute?, Error>)!
+	private var savedRouteIdentity: ((String) -> (fingerprint: String, subkeyKeyID: String)?)?
 
 	// the world of one test
 	private var chain: [AddressPGPChain.Snapshot] = []          // answers of the agreed read, in order; the last one repeats
@@ -29,6 +31,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 	private var legacyState: BeamioFirstIdentity.Legacy = .absent
 	private var locked = false
 	private var signCount = 0
+	private var routeRead: Result<BeamioMailboxRouteReadiness.VerifiedRoute?, Error>!
 
 	override func setUp() {
 		super.setUp()
@@ -37,6 +40,8 @@ final class NewAccountRegistrationTests: XCTestCase {
 		savedSecond = AddressPGPChain.shellEndpointSecond
 		savedApi = BeamioPGPRegistrar.apiBase
 		savedGenerate = BeamioPGPIdentityCreate.generateKeyPair
+		savedRegisteredRoute = BeamioPGPRegistrar.readRegisteredRoute
+		savedRouteIdentity = BeamioMailboxRouteReadiness.testKeyIdentity
 		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 		AddressPGPChain.configuration = AddressPGPChain.Configuration(contract: "0x" + String(repeating: "1", count: 40), chainId: 224422, rpcURL: URL(string: "https://rpc1.test.invalid")!)
 		AddressPGPChain.shellEndpointSecond = URL(string: "https://rpc2.test.invalid")
@@ -52,6 +57,14 @@ final class NewAccountRegistrationTests: XCTestCase {
 			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
 		}
 		BeamioPGPRegistrar.chooseRoute = { [unowned self] in ("node1.test", self.routeArmor) }
+		BeamioMailboxRouteReadiness.testKeyIdentity = { armor in
+			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
+			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
+		}
+		routeRead = .success(BeamioMailboxRouteReadiness.VerifiedRoute(
+			eoa: eoa, userFingerprint: String(BeamioChatRouteRegister.normalizedArmor(publicA).hashValue.magnitude, radix: 16).uppercased(),
+			userSubkeyID: "AAAAAAAAAAAAAAAA", routeKeyID: "AAAAAAAAAAAAAAAA", routeArmor: routeArmor))
+		BeamioPGPRegistrar.readRegisteredRoute = { [unowned self] _ in self.routeRead }
 		BeamioPGPRegistrar.sign = { [unowned self] account, privateArmor, request, _, _, nonce in
 			self.signCount += 1
 			return .success(["wallet": account, "keyID": request.keyID, "publicKeyArmored": request.publicKeyArmored, "encrypKeyArmored": "backup", "routeKeyID": request.routeKeyID,
@@ -76,7 +89,9 @@ final class NewAccountRegistrationTests: XCTestCase {
 		BeamioPGPRegistrar.pollDelays = [2, 4, 8, 16, 32]
 		BeamioPGPRegistrar.sleep = { Thread.sleep(forTimeInterval: $0) }
 		BeamioPGPRegistrar.readChain = { AddressPGPChain.readSingle(eoa: $0) }
+		BeamioPGPRegistrar.readRegisteredRoute = { BeamioMailboxRouteReadiness.read(eoa: $0) }
 		BeamioPGPRegistrar.identityOf = { BeamioPGPBackup.keyIdentity(armor: $0) }
+		BeamioMailboxRouteReadiness.testKeyIdentity = savedRouteIdentity
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
 		BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
 		BeamioFirstIdentityCoordinator.readChain = { AddressPGPChain.readSingle(eoa: $0) }
@@ -113,6 +128,74 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertEqual(record.routePublicKeyArmor, routeArmor, "the record holds the route it was registered with")
 		XCTAssertNil(pendingNow, "the pending key is erased")
 		XCTAssertNotNil(BeamioChatPgpKeychain.publicRecord(eoa: eoa).flatMap { $0.routePublicKeyArmor.isEmpty ? nil : $0 }, "identityPublic has the three parts")
+	}
+
+	func testAReadBackWithoutExactAccountRouteNeverActivates() {
+		chain = [empty, empty, registered(publicA)]
+		routeRead = .success(nil)
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		XCTAssertNotNil(pendingNow)
+	}
+
+	func testAReadBackForDifferentUserOrDifferentRouteNeverActivates() {
+		chain = [empty, empty, registered(publicA)]
+		routeRead = .success(BeamioMailboxRouteReadiness.VerifiedRoute(
+			eoa: eoa, userFingerprint: "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", userSubkeyID: "AAAAAAAAAAAAAAAA",
+			routeKeyID: "AAAAAAAAAAAAAAAA", routeArmor: routeArmor))
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		XCTAssertNotNil(pendingNow)
+
+		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
+		reads = 0
+		chain = [empty, empty, registered(publicA)]
+		routeRead = .success(BeamioMailboxRouteReadiness.VerifiedRoute(
+			eoa: eoa, userFingerprint: String(BeamioChatRouteRegister.normalizedArmor(publicA).hashValue.magnitude, radix: 16).uppercased(),
+			userSubkeyID: "AAAAAAAAAAAAAAAA", routeKeyID: "AAAAAAAAAAAAAAAA", routeArmor: publicB))
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+	}
+
+	func testAReadBackRouteRpcFailureIsUnknownAndDoesNotActivate() {
+		chain = [empty, empty, registered(publicA)]
+		routeRead = .failure(AddressPGPChain.ReadError.transport("down"))
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("readback_timeout"))
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		XCTAssertNotNil(pendingNow)
+	}
+
+	func testAtoBtoAStaleOwnerCannotPostOrActivate() {
+		chain = [empty, empty, registered(publicA)]
+		let capturedGeneration = BeamioInboxIO.generation
+		let stillOwner = { BeamioInboxIO.generation == capturedGeneration }
+		BeamioPGPRegistrar.sign = { account, _, request, _, _, nonce in
+			_ = BeamioInboxIO.wipeNow { true } // A→B
+			_ = BeamioInboxIO.wipeNow { true } // B→A: same EOA, new session generation
+			return .success(["wallet": account, "keyID": request.keyID, "publicKeyArmored": request.publicKeyArmored,
+			                "encrypKeyArmored": "backup", "routeKeyID": request.routeKeyID, "timestamp": 1,
+			                "nonce": "0x" + nonce.map { String(format: "%02x", $0) }.joined(), "signature": "0xsig"])
+		}
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa, isCurrent: stillOwner), .retryLater("stale_owner"))
+		XCTAssertTrue(posts.isEmpty, "stale signature is not transported")
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa), "stale work cannot activate the same EOA after it returns")
+		XCTAssertNotNil(pendingNow)
+	}
+
+	func testAtoBtoAWhileRouteReadbackIsPendingCannotActivateOldA() {
+		chain = [empty, empty, registered(publicA)]
+		let capturedGeneration = BeamioInboxIO.generation
+		let stillOwner = { BeamioInboxIO.generation == capturedGeneration }
+		let validProof = try! XCTUnwrap(routeRead.get())
+		BeamioPGPRegistrar.readRegisteredRoute = { _ in
+			_ = BeamioInboxIO.wipeNow { true } // A→B
+			_ = BeamioInboxIO.wipeNow { true } // B→A, but the captured operation is stale
+			return .success(validProof)
+		}
+		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa, isCurrent: stillOwner), .retryLater("stale_owner"))
+		XCTAssertEqual(posts.count, 1, "the old owner submitted before the switch; no later activation is allowed")
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
+		XCTAssertNotNil(pendingNow)
 	}
 
 	/// The chain already holds a registration at S1 and no local key: its backup is the recovery; the backup cannot be read here, so nothing is made or sent.

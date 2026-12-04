@@ -11,11 +11,13 @@ enum BeamioMailboxRouteReadiness {
 		let eoa: String
 		let userFingerprint: String
 		let userSubkeyID: String
+		let routeKeyID: String
 		let routeArmor: String
-		fileprivate init(eoa: String, userFingerprint: String, userSubkeyID: String, routeArmor: String) {
+		init(eoa: String, userFingerprint: String, userSubkeyID: String, routeKeyID: String, routeArmor: String) {
 			self.eoa = eoa
 			self.userFingerprint = userFingerprint
 			self.userSubkeyID = userSubkeyID
+			self.routeKeyID = routeKeyID
 			self.routeArmor = routeArmor
 		}
 	}
@@ -85,8 +87,9 @@ enum BeamioMailboxRouteReadiness {
 		guard let routeID = keyID(fields[2]), let routeArmor = publicArmor(fields[3]),
 		      let route = keyIdentity(routeArmor), let primary = fingerprint(route.fingerprint),
 		      routeID != String(primary.suffix(16)), routeID != String(primary.prefix(16)),
+		      keyID(route.subkeyKeyID) == routeID,
 		      encryptionRecipient(routeArmor) == routeID else { return .failure(malformed) }
-		return .success(VerifiedRoute(eoa: eoa, userFingerprint: userFingerprint, userSubkeyID: userID, routeArmor: routeArmor))
+		return .success(VerifiedRoute(eoa: eoa, userFingerprint: userFingerprint, userSubkeyID: userID, routeKeyID: routeID, routeArmor: routeArmor))
 	}
 
 	static func fingerprint(_ value: String) -> String? {

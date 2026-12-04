@@ -5128,6 +5128,21 @@ public enum BeamioConetChatModule {
 		publishVerifiedRoute(owner: owner, expectedArmor: expectedArmor, allowReplace: true)
 	}
 
+	/// Capture an unambiguous session owner for asynchronous SDK identity work. EOA equality alone is insufficient after A→B→A.
+	static func captureFirstIdentityOwner(eoa: String) -> (() -> Bool)? {
+		guard let captured = currentSession(), captured.ready, captured.eoa == eoa,
+		      BeamioConetChatSignBroker.currentSignerEoa() == eoa,
+	      recordAccount() == eoa else { return nil }
+		let generation = BeamioInboxIO.generation
+		let walletSeq = BeamioPwaWalletSync.latestAcceptedSeq()
+		return {
+			currentSession() === captured && captured.ready && captured.eoa == eoa
+				&& BeamioInboxIO.generation == generation
+				&& BeamioPwaWalletSync.latestAcceptedSeq() == walletSeq
+				&& BeamioConetChatSignBroker.currentSignerEoa() == eoa && recordAccount() == eoa
+		}
+	}
+
 	#if BEAMIO_TEST_HOOKS
 	static var testMailboxRouteRetryScheduler: ((TimeInterval, @escaping @Sendable () -> Void) -> Void)?
 	static var testMailboxRouteListenerWakeScheduler: ((@escaping () -> Void) -> Void)?

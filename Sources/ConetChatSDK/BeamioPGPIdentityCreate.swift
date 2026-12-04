@@ -322,7 +322,9 @@ public enum BeamioPGPIdentityCreate {
 		return BeamioChatPgpKeychain.clearActivationTransaction(eoa: eoa)
 	}
 
-	static func activate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String) -> ConfirmOutcome {
+	static func activate(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String,
+	                     isCurrent: () -> Bool = { true }) -> ConfirmOutcome {
+		guard isCurrent() else { return .failed("stale_owner") }
 		guard recoverActivation(eoa: eoa) else { return .failed("rollback_pending") }
 		guard !pending.privateArmor.isEmpty, !pending.publicArmor.isEmpty, !routeArmor.isEmpty,
 		      let publicIdentity = BeamioPGPRegistrar.identityOf(pending.publicArmor),
@@ -336,16 +338,18 @@ public enum BeamioPGPIdentityCreate {
 		var candidate = pending
 		candidate.routeArmor = routeArmor
 		let oldDomains = BeamioChatPgpKeychain.load(eoa: eoa)?.entryDomains ?? []
-		guard BeamioChatPgpKeychain.savePending(eoa: eoa, candidate),
+		guard isCurrent(), BeamioChatPgpKeychain.savePending(eoa: eoa, candidate),
 		      BeamioChatPgpKeychain.loadPending(eoa: eoa) == candidate,
 		      let old = BeamioChatPgpKeychain.recordImage(eoa: eoa) else { return .failed("write_failed") }
 		var transaction = BeamioChatPgpKeychain.ActivationTransaction(old: old, candidate: candidate, routeArmor: routeArmor)
+		guard isCurrent() else { return .failed("stale_owner") }
 		guard BeamioChatPgpKeychain.saveActivationTransaction(eoa: eoa, transaction) else { return .failed("write_failed") }
 		let record = BeamioChatPgpKeychain.Secrets(
 			privateKeyArmor: candidate.privateArmor, publicKeyArmor: candidate.publicArmor, pgpKeyId: keyId,
 			routePublicKeyArmor: routeArmor,
 			entryDomains: oldDomains, siNodes: [], mailboxIp: "", eoa: eoa
 		)
+		guard isCurrent() else { return recoverActivation(eoa: eoa) ? .failed("stale_owner") : .failed("rollback_pending") }
 		guard BeamioChatPgpKeychain.save(record) else {
 			return recoverActivation(eoa: eoa) ? .failed("write_reverted") : .failed("rollback_pending")
 		}
@@ -358,6 +362,7 @@ public enum BeamioPGPIdentityCreate {
 			return recoverActivation(eoa: eoa) ? .failed("readback_failed") : .failed("rollback_pending")
 		}
 		transaction.committed = true
+		guard isCurrent() else { return recoverActivation(eoa: eoa) ? .failed("stale_owner") : .failed("rollback_pending") }
 		guard BeamioChatPgpKeychain.saveActivationTransaction(eoa: eoa, transaction) else {
 			if BeamioChatPgpKeychain.activationTransaction(eoa: eoa)?.committed == true {
 				_ = recoverActivation(eoa: eoa)

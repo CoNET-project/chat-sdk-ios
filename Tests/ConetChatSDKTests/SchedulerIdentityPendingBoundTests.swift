@@ -20,9 +20,10 @@ final class SchedulerIdentityPendingBoundTests: XCTestCase {
 		BeamioFirstIdentityScheduler.resetForTests()
 		BeamioFirstIdentityScheduler.synchronous = true
 		BeamioFirstIdentityScheduler.gate = { _ in true }
+		BeamioFirstIdentityScheduler.captureOwner = { _ in { true } }
 		BeamioFirstIdentityScheduler.now = { [unowned self] in self.base.addingTimeInterval(self.clock) }
 		BeamioFirstIdentityScheduler.sleep = { [unowned self] in self.clock += $0 }
-		BeamioFirstIdentityScheduler.run = { [unowned self] _, _ in
+		BeamioFirstIdentityScheduler.run = { [unowned self] _, _, _ in
 			self.runAt.append(self.clock)
 			return self.script.isEmpty ? .retryLater("chain_read") : self.script.removeFirst()
 		}
