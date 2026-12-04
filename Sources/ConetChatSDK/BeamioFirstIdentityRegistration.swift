@@ -126,7 +126,12 @@ public enum BeamioPGPRegistrar {
 	static func submitAndVerify(eoa rawEoa: String, pending startPending: BeamioChatPgpKeychain.PendingIdentity, sendTransaction: Bool = true,
 	                            replacing: Bool = false, isCurrent: () -> Bool = { true }) -> Outcome {
 		let eoa = rawEoa.lowercased()
-		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .retryLater("qa_registration_suppressed") }
+		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.readOnlyGateHit()
+#endif
+			return .retryLater("qa_registration_suppressed")
+		}
 		var pending = startPending
 		guard isCurrent() else { return .retryLater("stale_owner") }
 		// r3 (decision 15): a passcode lock does not stop the submission; the signature below needs the key, and that is the refusal

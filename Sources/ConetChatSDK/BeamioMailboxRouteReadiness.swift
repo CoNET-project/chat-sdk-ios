@@ -47,18 +47,42 @@ enum BeamioMailboxRouteReadiness {
 	}
 
 	static func read(eoa: String) -> Result<VerifiedRoute?, Error> {
+#if BEAMIO_QA
+		return BeamioMailboxRouteQAScope.bindRead { readUnlogged(eoa: eoa) }
+#else
+		return readUnlogged(eoa: eoa)
+#endif
+	}
+
+	/// The body of `read`, unchanged. Under BEAMIO_QA the stages record their codes through `BeamioMailboxRouteQAScope`.
+	static func readUnlogged(eoa: String) -> Result<VerifiedRoute?, Error> {
 		guard eoa == eoa.lowercased(), let call = BeamioOwnRouteCheck.searchKeyCallData(eoa: eoa)
-		else { return .failure(AddressPGPChain.ReadError.malformed) }
+		else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.callBuild)
+#endif
+			return .failure(AddressPGPChain.ReadError.malformed)
+		}
 		// Do not reuse AddressPGPChain.configuration: its contract comes from page init.
 		let config = AddressPGPChain.Configuration(
 			contract: BeamioOwnRouteCheck.addressPgp, chainId: 224422,
 			rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		)
-		guard config.isUsable else { return .failure(AddressPGPChain.ReadError.unconfigured) }
+		guard config.isUsable else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.configUnusable)
+#endif
+			return .failure(AddressPGPChain.ReadError.unconfigured)
+		}
 		return AddressPGPChain.validatedBlock(using: config).flatMap { block in
 			AddressPGPChain.rpc("eth_call", [["to": config.contract, "data": call], block], using: config).flatMap { value in
 				guard let text = value as? String, let bytes = AddressPGPChain.rpcBytes(fromHex: text)
-				else { return .failure(AddressPGPChain.ReadError.malformed) }
+				else {
+#if BEAMIO_QA
+					BeamioMailboxRouteQAScope.record(.callResultMalformed)
+#endif
+					return .failure(AddressPGPChain.ReadError.malformed)
+				}
 				return decode(bytes, eoa: eoa)
 			}
 		}
@@ -67,28 +91,53 @@ enum BeamioMailboxRouteReadiness {
 	private static func decode(_ bytes: [UInt8], eoa: String) -> Result<VerifiedRoute?, Error> {
 		let malformed = AddressPGPChain.ReadError.malformed
 		guard bytes.count >= 160, let online = AddressPGPChain.word(bytes, at: 128), online == 0 || online == 1
-		else { return .failure(malformed) }
+		else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.decodeHeader)
+#endif
+			return .failure(malformed)
+		}
 		var offset = 160
 		var fields: [String] = []
 		for headOffset in [0, 32, 64, 96] {
 			guard AddressPGPChain.word(bytes, at: headOffset) == offset,
 			      let (field, end) = AddressPGPChain.decodedString(bytes, headOffset: headOffset, minimumOffset: 160)
-			else { return .failure(malformed) }
+			else {
+#if BEAMIO_QA
+				BeamioMailboxRouteQAScope.record(.decodeField)
+#endif
+				return .failure(malformed)
+			}
 			fields.append(field)
 			offset = end
 		}
-		guard offset == bytes.count else { return .failure(malformed) }
+		guard offset == bytes.count else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.decodeTail)
+#endif
+			return .failure(malformed)
+		}
 		let noRoute = fields[2].isEmpty && fields[3].isEmpty && online == 0
 		if noRoute && fields[0].isEmpty && fields[1].isEmpty { return .success(nil) }
 		guard let userID = keyID(fields[0]), let userArmor = publicArmor(fields[1]),
 		      let user = keyIdentity(userArmor), keyID(user.subkeyKeyID) == userID,
-		      let userFingerprint = fingerprint(user.fingerprint) else { return .failure(malformed) }
+		      let userFingerprint = fingerprint(user.fingerprint) else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.decodeUser)
+#endif
+			return .failure(malformed)
+		}
 		if noRoute { return .success(nil) }
 		guard let routeID = keyID(fields[2]), let routeArmor = publicArmor(fields[3]),
 		      let route = keyIdentity(routeArmor), let primary = fingerprint(route.fingerprint),
 		      routeID != String(primary.suffix(16)), routeID != String(primary.prefix(16)),
 		      keyID(route.subkeyKeyID) == routeID,
-		      encryptionRecipient(routeArmor) == routeID else { return .failure(malformed) }
+		      encryptionRecipient(routeArmor) == routeID else {
+#if BEAMIO_QA
+			BeamioMailboxRouteQAScope.record(.decodeRoute)
+#endif
+			return .failure(malformed)
+		}
 		return .success(VerifiedRoute(eoa: eoa, userFingerprint: userFingerprint, userSubkeyID: userID, routeKeyID: routeID, routeArmor: routeArmor))
 	}
 

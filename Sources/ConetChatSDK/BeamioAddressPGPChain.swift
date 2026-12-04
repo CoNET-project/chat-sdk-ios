@@ -202,7 +202,20 @@ public enum AddressPGPChain {
 		return text
 	}
 
+	/// The one RPC call of the reads. Under BEAMIO_QA it records the reason code of the answer while a mailbox route read is bound to this thread.
+	/// The answer is returned unchanged in every build.
 	static func rpc(_ method: String, _ params: [Any], using config: Configuration? = nil) -> Result<Any, Error> {
+#if BEAMIO_QA
+		let result = rpcUnlogged(method, params, using: config)
+		BeamioMailboxRouteQAScope.recordRPC(method: method, expectedChainID: (config ?? Self.configuration)?.chainId, result: result)
+		return result
+#else
+		return rpcUnlogged(method, params, using: config)
+#endif
+	}
+
+	/// The body of `rpc`, unchanged.
+	static func rpcUnlogged(_ method: String, _ params: [Any], using config: Configuration? = nil) -> Result<Any, Error> {
 		guard let configuration = config ?? Self.configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
 		let requestID = UUID().uuidString
 		let body: [String: Any] = ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]
