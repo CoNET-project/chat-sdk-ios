@@ -60,6 +60,8 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		AddressPGPChain.transport = savedTransport
 		BeamioConetChatModule.testMailboxRouteRetryScheduler = nil
 		BeamioConetChatModule.testMailboxRouteReconcileScheduler = nil
+		BeamioConetChatModule.testMailboxRouteListenerWakeScheduler = nil
+		BeamioConetChatModule.testMailboxRouteListenerWake = nil
 		routeRetries.removeAll()
 		BeamioMailboxRouteReadiness.testKeyIdentity = nil
 		BeamioMailboxRouteReadiness.testEncryptionRecipient = nil
@@ -507,9 +509,17 @@ final class RestoreRouteReadinessTests: XCTestCase {
 
 	func testRouteSeenAfterRestoreStillBecomesPublicWhenTheRunningRouteAlreadyMatches() throws {
 		XCTAssertEqual(BeamioPGPRestoreCommands.writeLocal(eoa: account, evaluation: restore).code, "ok")
+		let session = try XCTUnwrap(BeamioConetChatModule.testCurrentSession())
+		XCTAssertTrue(session.ownRouteArmoredPublicKey.isEmpty, "the init session keeps the pre-warm route snapshot")
+		var wakeCount = 0
+		BeamioConetChatModule.testMailboxRouteListenerWakeScheduler = { $0() }
+		BeamioConetChatModule.testMailboxRouteListenerWake = { wakeCount += 1 }
 		XCTAssertEqual(BeamioOwnRouteCheck.verdict(listenArmor: route, chain: .ok(routeKeyId: routeID, routeArmor: route)), .match)
 		XCTAssertEqual(try XCTUnwrap(BeamioConetChatModule.testMailboxRouteCompletion(eoa: account))(), .saved)
 		XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor == route)
+		XCTAssertEqual(session.ownRouteArmoredPublicKey, route, "the verified route is published to the existing session")
+		XCTAssertEqual(session.pgpPublicKeyArmored, BeamioChatPgpKeychain.publicRecord(eoa: account)?.publicKeyArmor ?? "")
+		XCTAssertEqual(wakeCount, 1, "a stale listener is scheduled to retry with the refreshed route")
 	}
 
 	func testAlreadyExistingUserPGPCompletesTheMissingRouteAndRepeatedReadDoesNotWrite() throws {
@@ -567,6 +577,8 @@ final class RestoreRouteReadinessTests: XCTestCase {
 			self.setWallet(self.account)
 		}
 		XCTAssertEqual(pending(), .stale)
+		XCTAssertTrue(try XCTUnwrap(BeamioConetChatModule.testCurrentSession()).ownRouteArmoredPublicKey.isEmpty,
+		              "a replaced session cannot consume the older route proof")
 		XCTAssertTrue(BeamioChatPgpKeychain.publicRecord(eoa: account)?.routePublicKeyArmor == "")
 		XCTAssertNil(BeamioChatPgpKeychain.publicRecord(eoa: other))
 		beforeRouteReply = nil

@@ -362,6 +362,7 @@ public enum BeamioPGPIdentityCreate {
 			if BeamioChatPgpKeychain.activationTransaction(eoa: eoa)?.committed == true {
 				_ = recoverActivation(eoa: eoa)
 				setCompletedIdentity(eoa: eoa, CompletedIdentity(idempotencyKey: pending.idempotencyKey, mode: Mode(rawValue: pending.mode) ?? .replace))
+				BeamioConetChatModule.refreshActiveSessionRoute(eoa: eoa, expectedArmor: routeArmor)
 				return .ok
 			}
 			return recoverActivation(eoa: eoa) ? .failed("write_reverted") : .failed("rollback_pending")
@@ -369,6 +370,7 @@ public enum BeamioPGPIdentityCreate {
 		// A committed identity remains active if cleanup fails; the transaction drives a retry on the next start.
 		_ = recoverActivation(eoa: eoa)
 		setCompletedIdentity(eoa: eoa, CompletedIdentity(idempotencyKey: pending.idempotencyKey, mode: Mode(rawValue: pending.mode) ?? .replace))
+		BeamioConetChatModule.refreshActiveSessionRoute(eoa: eoa, expectedArmor: routeArmor)
 		return .ok
 	}
 

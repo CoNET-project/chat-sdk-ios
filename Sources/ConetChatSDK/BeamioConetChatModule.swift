@@ -5060,13 +5060,78 @@ public enum BeamioConetChatModule {
 		case .success(nil): outcome = .noRegisteredRoute
 		case .success(let proof?):
 			outcome = withMailboxRouteOwner(owner) { BeamioChatPgpKeychain.completePublicRoute(proof) }
+			if outcome == .saved || outcome == .unchanged {
+				publishVerifiedRoute(owner: owner, expectedArmor: proof.routeArmor, allowReplace: false)
+			}
 		}
 		NSLog("[BeamioConetChat] public mailbox route completion: %@", outcome.rawValue)
 		return outcome
 	}
 
+	/// Publish only a route proven by chain reconciliation or committed identity activation, after the scoped
+	/// keychain record reads back with the same route and PGP key.
+	private static func publishVerifiedRoute(owner: MailboxRouteOwner, expectedArmor: String, allowReplace: Bool) {
+		let changed = withMailboxRouteOwner(owner) {
+			guard let record = BeamioChatPgpKeychain.publicRecord(eoa: owner.eoa),
+			      !record.pgpKeyId.isEmpty,
+			      BeamioMailboxRouteReadiness.armoredPublicBlock(record.publicKeyArmor) != nil,
+			      BeamioMailboxRouteReadiness.armoredPublicBlock(record.routePublicKeyArmor) != nil,
+			      BeamioMailboxRouteReadiness.sameArmor(record.routePublicKeyArmor, expectedArmor),
+			      let recordIdentity = BeamioMailboxRouteReadiness.keyIdentity(record.publicKeyArmor)
+			else { return .recordNotReady }
+			if !owner.session.pgpPublicKeyArmored.isEmpty {
+				guard let sessionIdentity = BeamioMailboxRouteReadiness.keyIdentity(owner.session.pgpPublicKeyArmored),
+				      sessionIdentity.fingerprint == recordIdentity.fingerprint || allowReplace
+				else { return .conflict }
+			}
+			if !owner.session.ownRouteArmoredPublicKey.isEmpty,
+			   !BeamioMailboxRouteReadiness.sameArmor(owner.session.ownRouteArmoredPublicKey, record.routePublicKeyArmor),
+			   !allowReplace {
+				return .conflict
+			}
+			let didChange = owner.session.pgpPublicKeyArmored != record.publicKeyArmor
+				|| !BeamioMailboxRouteReadiness.sameArmor(owner.session.ownRouteArmoredPublicKey, record.routePublicKeyArmor)
+			owner.session.pgpPublicKeyArmored = record.publicKeyArmor
+			owner.session.ownRouteArmoredPublicKey = record.routePublicKeyArmor
+			if didChange {
+				let routeID = BeamioOwnRouteCheck.routeKeyId(record.routePublicKeyArmor)
+				owner.session.mailboxIp = owner.session.nodes.first {
+					$0.domain.caseInsensitiveCompare(routeID) == .orderedSame
+				}?.ip ?? owner.session.mailboxIp
+			}
+			return didChange ? .saved : .unchanged
+		}
+		guard changed == .saved else { return }
+		let wake = {
+			guard withMailboxRouteOwner(owner, { .unchanged }) == .unchanged else { return }
+			#if BEAMIO_TEST_HOOKS
+			if let hook = testMailboxRouteListenerWake { hook(); return }
+			#endif
+			if listen.isListening() {
+				reopenListen(session: owner.session)
+			} else if !listen.isRunning() {
+				startListen(session: owner.session)
+			}
+		}
+		#if BEAMIO_TEST_HOOKS
+		if let scheduler = testMailboxRouteListenerWakeScheduler {
+			scheduler(wake)
+			return
+		}
+		#endif
+		DispatchQueue.main.async(execute: wake)
+	}
+
+	/// Identity registration calls this only after the new record is committed and read back.
+	static func refreshActiveSessionRoute(eoa: String, expectedArmor: String) {
+		guard let owner = mailboxRouteOwner(eoa: eoa) else { return }
+		publishVerifiedRoute(owner: owner, expectedArmor: expectedArmor, allowReplace: true)
+	}
+
 	#if BEAMIO_TEST_HOOKS
 	static var testMailboxRouteRetryScheduler: ((TimeInterval, @escaping @Sendable () -> Void) -> Void)?
+	static var testMailboxRouteListenerWakeScheduler: ((@escaping () -> Void) -> Void)?
+	static var testMailboxRouteListenerWake: (() -> Void)?
 
 	static func testMailboxListenerGeneration() -> Int { listen.generationForTests() }
 
