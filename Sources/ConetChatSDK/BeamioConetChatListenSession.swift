@@ -14,6 +14,10 @@ public final class BeamioConetChatListenSession {
 	private var generation = 0
 	private var running = false
 	private var paused = false
+	/// T12 (protocol 3): the loop that was started last, its generation and session, and whether that loop is still in its loop body.
+	private var loopGen = 0
+	private var loopActive = false
+	private weak var loopSession: BeamioConetChatModule.Session?
 	private var sseTask: BeamioSiCipherPost.SseHandle?
 	/// Last frame from the mailbox that opened with this listen's stream key.
 	private var lastSealedFrameAt = Date.distantPast
@@ -75,10 +79,19 @@ public final class BeamioConetChatListenSession {
 			return
 		}
 		lock.lock()
+		// T12: a loop of this same session is alive: no second loop and no orphan stream. A loop that waits to retry retries now.
+		if running, !paused, loopActive, loopSession === session {
+			lock.unlock()
+			retryNow()
+			return
+		}
 		generation += 1
 		let gen = generation
 		running = true
 		paused = false
+		loopGen = gen
+		loopActive = true
+		loopSession = session
 		lock.unlock()
 		stopCurrentSse()
 		onStatus("connecting", nil)
@@ -109,6 +122,12 @@ public final class BeamioConetChatListenSession {
 		return running && generation == gen && !paused
 	}
 
+	/// T12: the loop body of `gen` has ended (any return): the session may start a new loop.
+	private func markLoopEnded(gen: Int) {
+		lock.lock(); defer { lock.unlock() }
+		if loopGen == gen { loopActive = false }
+	}
+
 	/// The detail of a `reconnecting` status: one of the fixed codes this file throws, or nil. Any other error, a
 	/// free-text message from a lower layer, is not sent.
 	static func statusDetail(for error: Error) -> String? {
@@ -132,6 +151,7 @@ public final class BeamioConetChatListenSession {
 		onStatus: @escaping StatusHandler,
 		onInbound: @escaping InboundHandler
 	) {
+		defer { markLoopEnded(gen: gen) }
 		var failures = 0
 		while stillAlive(gen: gen) {
 			// J1: a storage-derived lock ends the run, not a retry: the signature gate would refuse every attempt.
@@ -194,11 +214,16 @@ public final class BeamioConetChatListenSession {
 
 	/// Test build only: marks a run as started without the gate, so the stop path can be exercised. Returns its generation.
 	@discardableResult
-	func markRunningForTests() -> Int {
+	func markRunningForTests(session: BeamioConetChatModule.Session? = nil) -> Int {
 		lock.lock(); defer { lock.unlock() }
 		generation += 1
 		running = true
 		paused = false
+		if let session {
+			loopGen = generation
+			loopActive = true
+			loopSession = session
+		}
 		return generation
 	}
 #endif
@@ -370,9 +395,15 @@ public final class BeamioConetChatListenSession {
 		) else {
 			return "sse_start_failed"
 		}
+		// an attempt whose generation has gone does not publish its stream (an orphan that stop could not reach)
 		lock.lock()
-		sseTask = task
+		let alive = running && generation == gen && !paused
+		if alive { sseTask = task }
 		lock.unlock()
+		if !alive {
+			task.cancel()
+			return "root_stop"
+		}
 
 		_ = openSem.wait(timeout: .now() + 15)
 		if !stillAlive(gen: gen) {

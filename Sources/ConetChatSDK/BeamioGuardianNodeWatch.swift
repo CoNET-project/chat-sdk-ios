@@ -138,6 +138,8 @@ public final class BeamioGuardianNodeWatch {
 		let nodes = rows.map(\.node)
 		let mailbox = matchMailbox(rows)
 		guard BeamioChatPgpKeychain.storeChainRoster(nodes: nodes, mailboxIp: mailbox) else { return fail("store") }
+		// A listen that waits for a roster (addendum-4 S6, roster hold) starts now, and a session without nodes takes them.
+		BeamioConetChatModule.rosterArrived()
 		defaults.set(true, forKey: keyNodeKeys)
 		if root.isEmpty, !proofUnsupported, case .value(let r) = storageRoot(at: target) { root = r }
 		defaults.set(root, forKey: keyRoot)

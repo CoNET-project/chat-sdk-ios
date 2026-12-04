@@ -35,6 +35,12 @@ public enum BeamioConetChatModule {
 		public init() {}
 		/// Set when `init` completes for `eoa` (spec, G2).
 		public var ready = false
+		/// A session started without a page (wake, call push, pwaWalletSync): its wallet is usable, so the first-identity run may go on. G2 is not granted.
+		public var noPageWalletReady = false
+		/// The identity of this session for the first-identity schedule: a new session is a new token (S5).
+		public let token = UUID().uuidString
+		/// The first-identity run may act for this session: it is ready (G2), or a no-page session with a usable wallet.
+		var firstIdentityUsable: Bool { ready || noPageWalletReady }
 		public var eoa: String = ""
 		public var pgpPublicKeyArmored: String = ""
 		public var ownRouteArmoredPublicKey: String = ""
@@ -525,7 +531,9 @@ public enum BeamioConetChatModule {
 			}
 			if evaluation.state == "first_identity" {
 				// SDK initialization runs from finishInit; legacy restore callers see only a neutral pending result.
-				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "not_ready", "state": "undetermined"])
+				// P-G (protocol 3): a run of this account in flight, or a prepared key kept, is a neutral busy answer, never a terminal not_ready
+				let inFlight = BeamioFirstIdentityScheduler.isRunning(eoa: account) || BeamioChatPgpKeychain.loadPending(eoa: account) != nil
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": inFlight ? "busy" : "not_ready", "state": "undetermined"])
 				return
 			}
 			let outcome: (code: String, state: String)
@@ -1578,33 +1586,12 @@ public enum BeamioConetChatModule {
 	private static func finishInit(reqId: Int, session s: Session, attach: Bool, since: Date) {
 		initStageLog(reqId, "finishInit", "phase=start attach=\(attach)")
 		do {
-			let host = BeamioOpenPgpHost.shared
-			s.history?.destroy()
-			s.localStore?.lock()
-			if s.localStore == nil, let root = BeamioConetChatLocalStore.defaultRootDirectory() {
-				let local = BeamioConetChatLocalStore(rootDirectory: root)
-				// Spec 21.2: the bridge sets the media parser (capability media.manifest.v1).
-				local.mediaManifestParser = BeamioChatMediaBody.parse
-				_ = local.subscribe { ev in
-					emitEvent(["type": "event:historyChange", "payload": changePayload(ev)])
-				}
-				s.localStore = local
-			}
-			s.history = BeamioConetChatHistoryStore(
-				eoa: s.eoa,
-				chainId: s.chainId,
-				conetRpcUrl: s.conetRpcUrl,
-				ipfsBaseUrl: s.ipfsBaseUrl,
-				ipfsWriteBaseUrl: s.ipfsWriteBaseUrl.isEmpty ? nil : s.ipfsWriteBaseUrl,
-				apiBaseUrl: s.apiBaseUrl,
-				registryAddress: s.chatIndexRegistryAddress,
-				openPgp: host,
-				log: { level, msg in
-					emitEvent(["type": "event:log", "level": level, "message": msg])
-				}
-			)
-			s.history?.localTsProvSink = { [weak s] peer, sendKey, tsProv in
-				s?.localStore?.recordLocalTsProv(convKey: peer, sendKey: sendKey, tsProv: tsProv)
+			// S7 (addendum-4): the history store is shared with the no-page start. An attached session keeps its prepared store (P-D); otherwise it is rebuilt.
+			if !(attach && s.history != nil) {
+				s.history?.destroy()
+				s.history = nil
+				s.localStore?.lock()
+				buildHistoryStore(session: s)
 			}
 			// Listen first: it must not wait on the (sign-dependent) history key derivation.
 			// `historyApi: 2` = streamed `event:historyBuffer`, array `historyRead`, sendId-idempotent append.
@@ -1614,7 +1601,7 @@ public enum BeamioConetChatModule {
 			emitEvent(["type": "ready", "reqId": reqId, "result": readyResult()])
 			initStageLog(reqId, "ready", "emitted=true attach=\(attach)")
 			// the account is unlocked and ready: a first identity is made and registered in the background when the chain shows none
-			BeamioFirstIdentityScheduler.kick(eoa: s.eoa)
+			BeamioFirstIdentityScheduler.kick(eoa: s.eoa, token: s.token)
 			announceInboundGeneration()
 			if attach {
 				s.pendingLock.lock()
@@ -1639,9 +1626,8 @@ public enum BeamioConetChatModule {
 			}
 			// only a page that calls ackInbound (deferAck) has unconfirmed messages to get again on attach.
 			if s.deferAck { replayInbox(session: s) }
-			s.history?.prepare { ok in
-				if ok { unlockLocalLibrary(session: s) }
-			}
+			// The prepare runs beside the PGP run (S7): it needs the wallet's history key, not the PGP identity.
+			prepareHistory(session: s)
 		}
 	}
 
@@ -1674,60 +1660,94 @@ public enum BeamioConetChatModule {
 	public static func startFromStore(reason: String) -> Bool {
 		// under a storage-derived Locked, no page-less listen is started or resumed.
 		if BeamioNativeWallet.storageDerivedLocked(eoa: BeamioNativeAccountPointer.get()) { return false }
+		let pointer = normalizeAddress(BeamioNativeAccountPointer.get())
 		if let existing = currentSession() {
 			if BeamioNativeWallet.storageDerivedLocked(eoa: existing.eoa) { return false }
-			if listen.isListening() && !listenConnected {
-				// Reconnecting (the app was suspended): retry now instead of
-				// waiting out the backoff.
-				NSLog("[BeamioConetChat] listen not connected; retrying now for %@", reason)
-				startListen(session: existing)
-			} else if !listen.isListening() {
-				NSLog("[BeamioConetChat] listen resumed for %@", reason)
-				DispatchQueue.main.async {
-					pauseOwed = true
-					postIdleCheck()
-				}
-				let resumeGeneration = BeamioInboxIO.generation
-				listen.resume(
-					session: existing,
-					onStatus: { status, detail in emitStatus(status, detail) },
-					onInbound: { p, h, v, a in
-						guard listenFrameIsCurrent(existing, generation: resumeGeneration) else { return }
-						handleInbound(plaintext: p, armorHash: h, viaDomain: v, armor: a)
-					}
-				)
+			// CS-1 (protocol 2, addendum-4 S2): the session of another account is never resumed. The account pointer names the account to start,
+			// and the switch takes the same path as init's account change (the old listen and history stop, the new account is entered).
+			if !pointer.isEmpty, existing.eoa.lowercased() != pointer.lowercased() {
+				NSLog("[BeamioConetChat] account switch for a no-page start (%@)", reason)
+				return startNoPageSession(reason: reason, account: pointer, replacing: existing)
 			}
+			resumeSession(existing, reason: reason)
 			return true
 		}
-		guard let pgp = BeamioChatPgpKeychain.load(eoa: BeamioNativeAccountPointer.get()), pgp.hasUserPrivate,
-		      pgp.routePublicKeyArmor.contains("BEGIN PGP PUBLIC KEY"),
-		      !pgp.eoa.isEmpty,
-		      BeamioChatWalletKeychain.hasKey(eoa: normalizeAddress(pgp.eoa), store: BeamioConetChatSignBroker.keyStore)
-		else {
-			NSLog("[BeamioConetChat] no stored identity for a no-page listen (%@)", reason)
+		return startNoPageSession(reason: reason, account: pointer, replacing: nil)
+	}
+
+	/// The reuse of a session of this account (no account change). A session without a route takes the PGP record once the first-identity run
+	/// has made it (S6), and the listen is resumed only when it can listen: a route and a roster (S6).
+	private static func resumeSession(_ existing: Session, reason: String) {
+		if existing.ownRouteArmoredPublicKey.isEmpty {
+			adoptFirstIdentityRecord(eoa: existing.eoa, isCurrent: { currentSession() === existing })
+		}
+		if existing.nodes.isEmpty { existing.nodes = keychainSiNodes(owner: existing.eoa) }
+		guard !existing.ownRouteArmoredPublicKey.isEmpty, !existing.nodes.isEmpty else {
+			NSLog("[BeamioConetChat] listen waits for the own route or the roster (%@)", reason)
+			return
+		}
+		if listen.isListening() && !listenConnected {
+			// Reconnecting (the app was suspended): retry now instead of
+			// waiting out the backoff.
+			NSLog("[BeamioConetChat] listen not connected; retrying now for %@", reason)
+			startListen(session: existing)
+		} else if !listen.isListening() {
+			NSLog("[BeamioConetChat] listen resumed for %@", reason)
+			DispatchQueue.main.async {
+				pauseOwed = true
+				postIdleCheck()
+			}
+			let resumeGeneration = BeamioInboxIO.generation
+			listen.resume(
+				session: existing,
+				onStatus: { status, detail in emitStatus(status, detail) },
+				onInbound: { p, h, v, a in
+					guard listenFrameIsCurrent(existing, generation: resumeGeneration) else { return }
+					handleInbound(plaintext: p, armorHash: h, viaDomain: v, armor: a)
+				}
+			)
+		}
+	}
+
+	/// A session started without a page, from the stored wallet of `account` (addendum-4 S1, S2, S4, S7). A missing PGP record does not end the
+	/// start (protocol 3): the first-identity run makes or restores it, the history opens in parallel, and the listen starts once the session has its
+	/// route and a roster (S6). `old` is the session of another account that this start replaces.
+	private static func startNoPageSession(reason: String, account rawAccount: String, replacing old: Session?) -> Bool {
+		let account = normalizeAddress(rawAccount)
+		guard !account.isEmpty, BeamioChatWalletKeychain.hasKey(eoa: account, store: BeamioConetChatSignBroker.keyStore) else {
+			NSLog("[BeamioConetChat] no stored wallet for a no-page start (%@)", reason)
 			return false
 		}
-		let nodes = pgp.siNodes.isEmpty ? BeamioChatPgpKeychain.loadSiNodes() : pgp.siNodes
-		guard !nodes.isEmpty else {
-			NSLog("[BeamioConetChat] no stored roster for a no-page listen (%@)", reason)
-			return false
-		}
-		let s = Session()
-		s.eoa = normalizeAddress(pgp.eoa)
-		if BeamioNativeWallet.sessionStartRefusal(eoa: s.eoa, place: "no-page listen") != nil {
+		if BeamioNativeWallet.sessionStartRefusal(eoa: account, place: "no-page listen") != nil {
 			// A refused listen leaves no signer behind from an earlier session.
 			BeamioConetChatSignBroker.clearSigner()
 			return false
 		}
-		BeamioConetChatSignBroker.setSignerEoa(s.eoa)
-		guard enterIdentity(s.eoa) else { return false }
-		s.pgpPublicKeyArmored = pgp.publicKeyArmor
-		s.ownRouteArmoredPublicKey = pgp.routePublicKeyArmor
-		s.mailboxIp = pgp.mailboxIp
-		s.nodes = nodes.map { Node(ip: $0.ip, domain: $0.domain, region: $0.region, armoredPublicKey: $0.armoredPublicKey) }
+		restoreAddressPGPChainIfNeeded()
+		if let old {
+			lock.lock()
+			listen.stop()
+			old.history?.destroy()
+			old.history = nil
+			old.localStore?.lock()
+			BeamioVoiceEphemeral.clearAll()
+			session = nil
+			lock.unlock()
+		}
+		BeamioConetChatSignBroker.setSignerEoa(account)
+		guard enterIdentity(account) else { return false }
+		let s = Session()
+		s.eoa = account
+		if let pgp = BeamioChatPgpKeychain.load(eoa: account), pgp.hasUserPrivate {
+			s.pgpPublicKeyArmored = pgp.publicKeyArmor
+			if pgp.routePublicKeyArmor.contains("BEGIN PGP PUBLIC KEY") { s.ownRouteArmoredPublicKey = pgp.routePublicKeyArmor }
+			s.mailboxIp = pgp.mailboxIp
+		}
+		s.nodes = keychainSiNodes(owner: account)
 		// No page runs on this path, so no init declares anything here. A frame that no page displayed gets no receipt at display:
 		// receipts wait for a page's ackInbound (deferAck). A page's init replaces this value.
 		s.deferAck = true
+		s.noPageWalletReady = true
 		lock.lock()
 		if session != nil {
 			lock.unlock()
@@ -1735,7 +1755,10 @@ public enum BeamioConetChatModule {
 		}
 		session = s
 		lock.unlock()
-		NSLog("[BeamioConetChat] no-page listen starting for %@", reason)
+		NSLog("[BeamioConetChat] no-page session starting (%@)", reason)
+		buildHistoryStore(session: s)
+		prepareHistory(session: s)
+		BeamioFirstIdentityScheduler.kick(eoa: account, token: s.token)
 		BeamioOpenPgpHost.shared.ensureReady { ok in
 			guard ok, currentSession() === s else { return }
 			startListen(session: s)
@@ -1745,6 +1768,95 @@ public enum BeamioConetChatModule {
 			postIdleCheck()
 		}
 		return true
+	}
+
+	/// After the first-identity run found or made the account's PGP record (S6): the session takes the record's public keys, route and mailbox,
+	/// and its listen starts when it can. Only the session that the run belongs to (`isCurrent`) is changed.
+	static func adoptFirstIdentityRecord(eoa rawEoa: String, isCurrent: @escaping () -> Bool) {
+		let eoa = normalizeAddress(rawEoa)
+		guard isCurrent(), let record = BeamioChatPgpKeychain.load(eoa: eoa), record.hasUserPrivate,
+		      record.routePublicKeyArmor.contains("BEGIN PGP PUBLIC KEY") else { return }
+		DispatchQueue.main.async {
+			guard let s = currentSession(), s.eoa.lowercased() == eoa.lowercased(), !s.destroyed, isCurrent() else { return }
+			if s.pgpPublicKeyArmored.isEmpty { s.pgpPublicKeyArmored = record.publicKeyArmor }
+			if s.ownRouteArmoredPublicKey.isEmpty { s.ownRouteArmoredPublicKey = record.routePublicKeyArmor }
+			if s.mailboxIp.isEmpty { s.mailboxIp = record.mailboxIp }
+			if s.nodes.isEmpty { s.nodes = keychainSiNodes(owner: eoa) }
+			startListen(session: s)
+		}
+	}
+
+	/// The gate of the first-identity schedule: the session of this account is ready (G2), or it is a no-page session whose wallet is usable.
+	static func firstIdentityGate(eoa rawEoa: String) -> Bool {
+		let eoa = rawEoa.lowercased()
+		guard let s = currentSession(), s.eoa.lowercased() == eoa else { return false }
+		if s.ready { return nativeGate() == .g2 }
+		return s.noPageWalletReady && recordAccount()?.lowercased() == eoa
+	}
+
+	/// A chain roster was stored (the table refresh): a session without nodes takes the roster, and a listen that waits for it starts.
+	static func rosterArrived() {
+		DispatchQueue.main.async {
+			guard let s = currentSession(), !s.destroyed else { return }
+			if s.nodes.isEmpty { s.nodes = keychainSiNodes(owner: s.eoa) }
+			guard !s.nodes.isEmpty, !listen.isRunning() else { return }
+			startListen(session: s)
+		}
+	}
+
+	/// The AddressPGP chain of the page's init is kept (public contract and chain only), so a no-page start after a cold launch can run the
+	/// first-identity schedule without a page (S4).
+	static let addressPgpChainKey = "beamio.chat.addressPgpChain.v1"
+
+	static func restoreAddressPGPChainIfNeeded() {
+		guard AddressPGPChain.configuration == nil,
+		      let stored = UserDefaults.standard.dictionary(forKey: addressPgpChainKey),
+		      let contract = stored["contract"] as? String,
+		      let chainId = stored["chainId"] as? Int,
+		      let rpcText = stored["rpc"] as? String,
+		      let rpc = URL(string: rpcText) else { return }
+		let candidate = AddressPGPChain.Configuration(contract: contract, chainId: chainId, rpcURL: rpc)
+		// revalidated at every no-page start: the same usable rule as the page init, and a positive chain id
+		if candidate.isUsable, chainId > 0 { AddressPGPChain.configuration = candidate }
+	}
+
+	/// The history store of a session (S7): built once; the page init and the no-page start share it. It does not wait for the PGP run.
+	static func buildHistoryStore(session s: Session) {
+		let host = BeamioOpenPgpHost.shared
+		if s.localStore == nil, let root = BeamioConetChatLocalStore.defaultRootDirectory() {
+			let local = BeamioConetChatLocalStore(rootDirectory: root)
+			// Spec 21.2: the bridge sets the media parser (capability media.manifest.v1).
+			local.mediaManifestParser = BeamioChatMediaBody.parse
+			_ = local.subscribe { ev in
+				emitEvent(["type": "event:historyChange", "payload": changePayload(ev)])
+			}
+			s.localStore = local
+		}
+		if s.history == nil {
+			s.history = BeamioConetChatHistoryStore(
+				eoa: s.eoa,
+				chainId: s.chainId,
+				conetRpcUrl: s.conetRpcUrl,
+				ipfsBaseUrl: s.ipfsBaseUrl,
+				ipfsWriteBaseUrl: s.ipfsWriteBaseUrl.isEmpty ? nil : s.ipfsWriteBaseUrl,
+				apiBaseUrl: s.apiBaseUrl,
+				registryAddress: s.chatIndexRegistryAddress,
+				openPgp: host,
+				log: { level, msg in
+					emitEvent(["type": "event:log", "level": level, "message": msg])
+				}
+			)
+			s.history?.localTsProvSink = { [weak s] peer, sendKey, tsProv in
+				s?.localStore?.recordLocalTsProv(convKey: peer, sendKey: sendKey, tsProv: tsProv)
+			}
+		}
+	}
+
+	/// The prepare of the history store and the unlock of the local library (spec 6.4). Runs beside the PGP run.
+	static func prepareHistory(session s: Session) {
+		s.history?.prepare { ok in
+			if ok { unlockLocalLibrary(session: s) }
+		}
 	}
 
 	// MARK: - Background pause vs. calls
@@ -1978,6 +2090,17 @@ public enum BeamioConetChatModule {
 #endif
 
 	static func testCurrentSession() -> Session? { currentSession() }
+
+#if BEAMIO_TEST_HOOKS
+	/// Test build only: drops the process session and stops its listen, so a no-page session that an earlier test started (S1 allows one without a PGP
+	/// record) does not leak its events into the next test.
+	static func dropSessionForTests() {
+		lock.lock()
+		listen.stop()
+		session = nil
+		lock.unlock()
+	}
+#endif
 
 	/// Test build only: the order of a clear: `destroy` first, then the wipe; `done` gets the wipe's result. The key and migration
 	/// steps of `clearIdentity` are not run here.
@@ -4836,6 +4959,12 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func startListen(session: Session) {
+		// S6 (addendum-4): a listen needs the own route (the PGP record's) and a roster.
+		// Without them it waits: the first-identity run, a roster refresh or a resume starts it. No status is sent for the wait.
+		guard !session.ownRouteArmoredPublicKey.isEmpty, !session.nodes.isEmpty else {
+			NSLog("[BeamioConetChat] listen waits for the own route or the roster")
+			return
+		}
 		// under a storage-derived Locked nothing is signed and no listen is started.
 		if BeamioNativeWallet.storageDerivedLocked(eoa: session.eoa) {
 			NSLog("[BeamioConetChat] listen not started: the key record cannot be read")
@@ -5130,13 +5259,13 @@ public enum BeamioConetChatModule {
 
 	/// Capture an unambiguous session owner for asynchronous SDK identity work. EOA equality alone is insufficient after A→B→A.
 	static func captureFirstIdentityOwner(eoa: String) -> (() -> Bool)? {
-		guard let captured = currentSession(), captured.ready, captured.eoa == eoa,
+		guard let captured = currentSession(), captured.firstIdentityUsable, captured.eoa == eoa,
 		      BeamioConetChatSignBroker.currentSignerEoa() == eoa,
 	      recordAccount() == eoa else { return nil }
 		let generation = BeamioInboxIO.generation
 		let walletSeq = BeamioPwaWalletSync.latestAcceptedSeq()
 		return {
-			currentSession() === captured && captured.ready && captured.eoa == eoa
+			currentSession() === captured && captured.firstIdentityUsable && captured.eoa == eoa
 				&& BeamioInboxIO.generation == generation
 				&& BeamioPwaWalletSync.latestAcceptedSeq() == walletSeq
 				&& BeamioConetChatSignBroker.currentSignerEoa() == eoa && recordAccount() == eoa
@@ -6162,6 +6291,8 @@ public enum BeamioConetChatModule {
 			AddressPGPChain.registryContract = registry
 		}
 		AddressPGPChain.configuration = candidate
+		// public contract and chain only (no key): a no-page start after a cold launch restores it (S4)
+		UserDefaults.standard.set(["contract": contract, "chainId": chainId, "rpc": rpc.absoluteString], forKey: addressPgpChainKey)
 		return true
 	}
 

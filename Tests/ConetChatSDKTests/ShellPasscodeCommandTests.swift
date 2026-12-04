@@ -686,6 +686,7 @@ final class PasscodeStateReasonTests: XCTestCase {
 final class SessionClearZeroBytesTests: XCTestCase {
 	func testLockAllZeroesBundleMnemonicKeyHistoryMasterAndLocalRoot() throws {
 		NativeAccountPointerIsolation.begin()
+		BeamioConetChatModule.dropSessionForTests()
 		let account = "0x1111111111111111111111111111111111111111"
 		let root = FileManager.default.temporaryDirectory.appendingPathComponent("zero-bytes-\(UUID().uuidString)")
 		defer {

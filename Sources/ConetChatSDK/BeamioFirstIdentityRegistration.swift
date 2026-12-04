@@ -527,7 +527,7 @@ enum BeamioFirstIdentityScheduler {
 	static var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
 	static var now: () -> Date = { Date() }
 	/// Whether the account is ready in this session (G2). Replaced in tests.
-	static var gate: (String) -> Bool = { _ in BeamioConetChatModule.nativeGate() == .g2 }
+	static var gate: (String) -> Bool = { BeamioConetChatModule.firstIdentityGate(eoa: $0) }
 	/// One run of the coordinator. Replaced in tests.
 	static var run: (String, @escaping (String?) -> Void, @escaping () -> Bool) -> BeamioFirstIdentityCoordinator.Outcome = {
 		BeamioFirstIdentityCoordinator.run(eoa: $0, onWork: $1, isCurrent: $2)
@@ -535,22 +535,41 @@ enum BeamioFirstIdentityScheduler {
 	static var captureOwner: (String) -> (() -> Bool)? = { BeamioConetChatModule.captureFirstIdentityOwner(eoa: $0) }
 	/// Runs the schedule where it is called, instead of on a queue. Tests only.
 	static var synchronous = false
+#if BEAMIO_TEST_HOOKS
+	/// Test build only: a background run reads the test keychain from its own queue while the test runs (a data race in the test memory). Tests run
+	/// the schedule synchronously, or not at all, unless a test allows background runs.
+	static var backgroundRunsAllowedForTests = false
+#endif
+	/// Whether a run of the account is in flight in this process (the page restore answers busy while it is).
+	static func isRunning(eoa rawEoa: String) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		return running[rawEoa.lowercased()] != nil
+	}
 
 	private static let lock = NSLock()
-	private static var running: Set<String> = []
+	/// The run of each account: the token of the session that started it. A run of the same session is merged; a run of an older session is
+	/// replaced, and it stops at its next owner check (its `isCurrent` is false once the session is gone).
+	private static var running: [String: String] = [:]
 	/// The accounts whose `registered` or `failed` was reported in this process: nothing is reported for them again.
 	private static var terminal: Set<String> = []
 	private static let queue = DispatchQueue(label: "beamio.first-identity", qos: .utility)
 
-	static func kick(eoa rawEoa: String) {
+	static func kick(eoa rawEoa: String, token: String = "") {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty, BeamioPGPRegistrar.isConfigured else { return }
+#if BEAMIO_TEST_HOOKS
+		guard synchronous || backgroundRunsAllowedForTests else { return }
+#endif
 		guard let isCurrent = captureOwner(eoa) else { return }
 		lock.lock()
-		let started = running.insert(eoa).inserted
+		// R1 (addendum-4 S5): the run is no longer dropped. The same token is already running: merged, nothing starts.
+		if running[eoa] == token {
+			lock.unlock()
+			return
+		}
+		running[eoa] = token
 		lock.unlock()
-		guard started else { return }
-		let work = { runSchedule(eoa: eoa, isCurrent: isCurrent) }
+		let work = { runSchedule(eoa: eoa, token: token, isCurrent: isCurrent) }
 		if synchronous { work() } else { queue.async(execute: work) }
 	}
 
@@ -621,8 +640,13 @@ enum BeamioFirstIdentityScheduler {
 		}
 	}
 
-	static func runSchedule(eoa: String, isCurrent: @escaping () -> Bool) {
-		defer { lock.lock(); running.remove(eoa); lock.unlock() }
+	static func runSchedule(eoa: String, token: String = "", isCurrent: @escaping () -> Bool) {
+		// only the run that still owns the account's entry clears it: a replaced run leaves the newer entry alone
+		defer {
+			lock.lock()
+			if running[eoa] == token { running[eoa] = nil }
+			lock.unlock()
+		}
 		let schedule = Schedule(eoa: eoa)
 		for (index, delay) in delays.enumerated() {
 			if delay > 0 { schedule.wait(delay) }
@@ -639,9 +663,12 @@ enum BeamioFirstIdentityScheduler {
 			}, isCurrent)
 			switch outcome {
 			case .active:
-				// an identity that already exists: nothing is reported
+				// an identity that already exists: nothing is reported. The session takes its record (S6) when it has no route yet.
+				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				return
 			case .activated(let reason):
+				// S6: the session takes the new record's route and mailbox, and its listen starts when it can (the roster is there)
+				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				schedule.report("registered", reason: reason)
 				return
 			case .notFirst:
@@ -680,7 +707,7 @@ enum BeamioFirstIdentityScheduler {
 	/// Forgets the accounts of this process (the running set and the terminal latch), so that one test's `registered` does not silence the next (tests only).
 	static func forgetAccountsForTests() {
 		lock.lock()
-		running = []
+		running = [:]
 		terminal = []
 		lock.unlock()
 	}
