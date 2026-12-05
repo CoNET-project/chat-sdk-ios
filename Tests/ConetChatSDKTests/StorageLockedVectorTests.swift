@@ -120,12 +120,13 @@ final class StorageLockedVectorTests: XCTestCase {
 			let events = dispatch(["type": name, "reqId": reqId])
 			restore()
 			if name == "historyRead" || name == "historyLoad" {
-				// F4: an unreadable key store is a read failure (not a lock): one answer, ok:false history_read_failed. The storage-locked vector row
+				// F4: an unreadable key store is a read failure (not a lock): one answer, ok:false with the command's failure code. The storage-locked vector row
 				// (historyRead ok:true []) is superseded by J71 表 r3; the vector file is not edited.
 				let answers = events.filter { $0["reqId"] as? Int == reqId }
 				XCTAssertEqual(answers.count, 1, "\(name): one answer")
 				XCTAssertEqual(answers.first?["ok"] as? Bool, false, "\(name): ok false")
-				XCTAssertEqual(answers.first?["error"] as? String, "history_read_failed", "\(name): a read failure")
+				// PM ruling: historyRead and the page commands fail with history_read_failed; historyLoad with history_load_incomplete (table r2/r5)
+				XCTAssertEqual(answers.first?["error"] as? String, name == "historyLoad" ? "history_load_incomplete" : "history_read_failed", "\(name): a read failure")
 				BeamioConetChatModule.endHistoryWaitsForTeardown()
 				continue
 			}

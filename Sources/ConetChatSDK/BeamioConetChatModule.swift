@@ -4724,11 +4724,11 @@ public enum BeamioConetChatModule {
 		// lock is a lock, not a read failure: it waits on LOCKED below.
 		if BeamioNativeKeySnapshot.current()?.storageLock == nil {
 			if BeamioNativeKeySnapshot.current()?.unreadable == true {
-				e.answer(ok: false, result: nil, error: "history_read_failed")
+				e.answer(ok: false, result: nil, error: e.kind.failCode)
 				return
 			}
 			if let account = recordAccount(), BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable {
-				e.answer(ok: false, result: nil, error: "history_read_failed")
+				e.answer(ok: false, result: nil, error: e.kind.failCode)
 				return
 			}
 		}
@@ -4789,7 +4789,7 @@ public enum BeamioConetChatModule {
 				historyWait(e, .store, since: gen)
 			case .sourceUnavailable:
 				NSLog("[BeamioConetChat] historyRead failed stage=source_unavailable")
-				e.answer(ok: false, result: nil, error: "history_read_failed")
+				e.answer(ok: false, result: nil, error: e.kind.failCode)
 			}
 		}
 	}
@@ -4840,7 +4840,7 @@ public enum BeamioConetChatModule {
 		} catch BeamioChatLocalError.cursorInvalid {
 			e.answer(ok: false, result: nil, error: "bad_request")
 		} catch {
-			e.answer(ok: false, result: nil, error: "history_read_failed")
+			e.answer(ok: false, result: nil, error: e.kind.failCode)
 		}
 	}
 
