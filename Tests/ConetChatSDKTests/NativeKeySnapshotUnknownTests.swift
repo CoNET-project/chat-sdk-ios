@@ -126,7 +126,7 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 			BeamioConetChatModule.endHistoryWaitsForTeardown()
 			BeamioNativeKeySnapshot.pinUnknownForTests(false)
 		}
-		// this fixture has no session and the gate is G0 (no key record judged): the answer is the gate's own error, no_key (table r2 G0 row)
+		// Module layer: this fixture has no session and the gate is G0 (no key record judged), no adoption in progress (adoptRecord is synchronous in iOS): the answer is the gate's own error, no_key (table r2 G0 row). Not a not_ready assertion.
 		XCTAssertEqual(answer(send(["type": "historyRead", "reqId": 9722]), 9722),
 		               #"{"error":"no_key","ok":false,"reqId":9722,"type":"ack"}"#)
 	}

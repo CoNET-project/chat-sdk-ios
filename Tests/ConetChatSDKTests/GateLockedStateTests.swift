@@ -114,7 +114,7 @@ final class GateLockedStateTests: XCTestCase {
 			let answer = answerOf(["type": command, "reqId": reqId], reqId: reqId)
 			if ["historyRead", "historyLoad"].contains(command) {
 				// table r2 (J71/J72): the history reads wait for their end event while the key is locked; they are not answered not_ready.
-				// The vector row still expects not_ready: a spec update is pending (reported to the PM); no assertion is weakened here.
+				// The L-LOCK vector row (historyRead/historyLoad not_ready) is superseded by J71 表 r3; the vector file is not edited. Module layer: parked, not answered.
 				XCTAssertNil(answer, id + ": parked, not answered")
 				BeamioConetChatModule.endHistoryWaitsForTeardown()
 				continue

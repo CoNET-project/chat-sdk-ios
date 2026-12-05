@@ -120,7 +120,7 @@ final class StorageLockedVectorTests: XCTestCase {
 			let events = dispatch(["type": name, "reqId": reqId])
 			restore()
 			if name == "historyRead" || name == "historyLoad" {
-				// table r2 (J71/J72): parked under the storage lock, not answered; the vector row is pending a spec update (reported to the PM)
+				// table r2 (J71/J72): parked under the storage lock, not answered. The storage-locked vector row (historyRead ok:true []) is superseded by J71 表 r3; the vector file is not edited.
 				XCTAssertTrue(events.filter { $0["reqId"] as? Int == reqId }.isEmpty, "\(name): parked, not answered")
 				BeamioConetChatModule.endHistoryWaitsForTeardown()
 				continue

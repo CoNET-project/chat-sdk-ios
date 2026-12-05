@@ -209,7 +209,7 @@ final class StorageDerivedLockTests: XCTestCase {
 	}
 
 	/// Y.88 class D (storage lock): a history read answers ok with source not_ready and no data (25.52DL).
-	func testHistoryReadAnswersEmptyArrayUnderTheStorageLock() {
+	func testHistoryReadIsParkedUnderTheStorageLock() {
 		let store = MarkStore()
 		store.keys[account] = keyData
 		store.items["mnemonic:\(account)"] = Data("synthetic phrase for the test only".utf8)
@@ -217,7 +217,7 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioNativeKeySnapshot.markStore = store
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
-		// table r2 (J71/J72): parked under the storage lock, not answered with an empty array (the vector row is pending a spec update)
+		// Module layer, table r2 (J71/J72): parked under the storage lock, not answered with an empty array. The vector row is superseded by J71 表 r3.
 		XCTAssertTrue(answer(send(["type": "historyRead", "reqId": 9950]), 9950).hasPrefix("none"), "parked, not answered")
 	}
 
