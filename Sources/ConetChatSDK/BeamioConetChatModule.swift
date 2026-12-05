@@ -2273,6 +2273,8 @@ public enum BeamioConetChatModule {
 					if pointerNow.isEmpty || owners.contains(pointerNow) { BeamioNativeAccountPointer.clear() }
 					traceClear("pointer")
 					BeamioNativeClearPending.clear()
+					// r5 section 1: a completed clear drains the CLEAR waits
+					drainHistoryWaits()
 				}
 			}
 			// F4, F5: the reply goes after the wipe has finished, and says whether the wipe did.
@@ -2383,6 +2385,8 @@ public enum BeamioConetChatModule {
 			guard startupRedoIsSafe(recorded: owners) else { return }
 			clearSteps(owners: owners) { ok, _ in
 				startupRedoLock.lock(); clearRedoFailed = !ok; startupRedoLock.unlock()
+				// r5 section 1: a successful redo drains the CLEAR waits
+				if ok { drainHistoryWaits() }
 			}
 		}
 		// §25.52PY.8 第 7 項: the residual scan is background work. It does not block the start, the first command, or an offline start.
@@ -4690,6 +4694,11 @@ public enum BeamioConetChatModule {
 	private static func serveHistory(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any]) {
 		if let owner = e.owner, currentSession() !== owner {
 			e.answer(ok: false, result: nil, error: "history_owner_changed")
+			return
+		}
+		// r5 section 2 (CLEAR): an interrupted clear (clear_pending) waits; it ends with the redo's success (drain) or the teardown, never with not_ready.
+		if BeamioNativeClearPending.isSet() {
+			historyWait(e, .clear)
 			return
 		}
 		// PM ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.

@@ -19,8 +19,8 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 		}
 	}
 
-	/// What the request waits for: a session (SESSION), an unlock of a locked store (LOCKED), or a store not prepared yet (STORE).
-	enum Wait: String { case session, locked, store }
+	/// What the request waits for: a session (SESSION), an unlock of a locked store (LOCKED), a store not prepared yet (STORE), or an interrupted clear being redone (CLEAR, r5 section 2).
+	enum Wait: String { case session, locked, store, clear }
 
 	final class Entry {
 		let reqId: Any

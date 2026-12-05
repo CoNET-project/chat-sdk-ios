@@ -87,6 +87,24 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertNil(result["failureClass"], "a non-decryptable backup has no failureClass on the bridge")
 	}
 
+#if BEAMIO_TEST_HOOKS
+	/// Driving test (r5 section 2 and 1): an interrupted clear (clear_pending) parks the history read on CLEAR, not not_ready. A drain after the clear is
+	/// completed judges it again (it is no longer waiting on CLEAR).
+	func testAnInterruptedClearParksTheHistoryReadOnClear() {
+		ClearPendingIsolation.begin()
+		defer {
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+			ClearPendingIsolation.end()
+		}
+		XCTAssertTrue(BeamioNativeClearPending.set(owners: ["0x00000000000000000000000000000000000c1ea0"]))
+		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-clear-1"], command: "historyRead")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.clear], "an interrupted clear waits on CLEAR")
+		BeamioNativeClearPending.clear()
+		BeamioConetChatModule.historyParks.drain()
+		XCTAssertNotEqual(BeamioConetChatModule.historyParks.waitingFor, [.clear], "after the clear is completed the request is judged again")
+	}
+#endif
+
 	private func drainMainQueue() {
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }
