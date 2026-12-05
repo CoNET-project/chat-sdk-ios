@@ -168,6 +168,13 @@ enum BeamioNativeKeySnapshot {
 			: nil
 		stateLock.unlock()
 	}
+	/// Test only: pins a known, readable snapshot at `gate` with no account (reset with pinUnreadableForTests(false)).
+	static func pinKnownForTests(gate: BeamioConetChatModule.NativeGate) {
+		stateLock.lock()
+		state = Entry(account: nil, keyState: .normal, gateRule: .fixed(gate), recordAccount: nil, accountLocked: false, unreadable: false, storageLock: nil,
+		              unreadableCause: BeamioKeychainFailureNote.current)
+		stateLock.unlock()
+	}
 	/// Test only: while pinned, the snapshot is unknown and no session start or write establishes it (the answers of an unknown snapshot).
 	static func pinUnknownForTests(_ pinned: Bool) {
 		updateLock.lock()

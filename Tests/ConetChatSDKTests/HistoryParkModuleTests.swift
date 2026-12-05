@@ -226,6 +226,34 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "nothing is left parked")
 	}
 
+	/// N1 (item 3): historyOpenConversation (a page command) answers history_read_failed at G0 with an unreadable store; a readable G0 answers no_key;
+	/// a request without a valid reqId answers bad_request.
+	func testHistoryAtG0AnswersTheKindCodeNoKeyOrBadRequestByItsState() {
+		var answers: [String: [String: Any]] = [:]
+		let collect: BeamioConetChatModule.WebEmit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if let id = ev["reqId"] as? String { answers[id] = ev }
+		}
+		defer { BeamioNativeKeySnapshot.pinUnreadableForTests(false) }
+		BeamioNativeKeySnapshot.pinUnreadableForTests(true, gate: .g0)
+		BeamioConetChatModule.handleCommand(["type": "historyOpenConversation", "reqId": "n1-open"], emit: collect)
+		drainMainQueue()
+		XCTAssertEqual(answers["n1-open"]?["error"] as? String, "history_read_failed", "page command, unreadable store")
+		BeamioNativeKeySnapshot.pinKnownForTests(gate: .g0)
+		BeamioConetChatModule.handleCommand(["type": "historyRead", "reqId": "n1-nokey"], emit: collect)
+		drainMainQueue()
+		XCTAssertEqual(answers["n1-nokey"]?["error"] as? String, "no_key", "readable G0 is no_key, not a read failure")
+		var bad: [[String: Any]] = []
+		BeamioConetChatModule.emit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if ev["error"] as? String == "bad_request" { bad.append(ev) }
+		}
+		BeamioConetChatModule.historyPark(["type": "historyRead"], command: "historyRead")
+		drainMainQueue()
+		XCTAssertEqual(bad.count, 1, "a history request without a valid reqId answers bad_request (F8)")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
+	}
+
 	private func drainMainQueue() {
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }

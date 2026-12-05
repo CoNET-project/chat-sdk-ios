@@ -207,26 +207,81 @@ final class ShellPasscodeCommandTests: XCTestCase {
 		XCTAssertEqual(code, "record_invalid", "the page's code is unchanged")
 	}
 
-	/// item 2 through the real command: a right passcode whose key cannot be unwrapped ends the parked LOCKED history wait with its kind code.
-	/// The passcodeUnlock reply keeps its code (record_invalid). A wrong passcode keeps the wait (the F6 test).
-	func testAVerifiedStorageFailureEndsTheLockedHistoryWaitAndTheReplyIsUnchanged() {
+	/// table r6 (Android) G2: a gate-marked wait that the start failure's drain judges again as an ordinary SESSION wait (the account has a record, no
+	/// session) ends with its kind code in the same event, not at a later one. historyLoad answers history_load_incomplete.
+	func testAGateMarkedWaitJudgedAgainAfterAFailedStartEndsWithItsKindCode() {
+		var answers: [String: [String: Any]] = [:]
+		let savedEmit = BeamioConetChatModule.emit
+		BeamioConetChatModule.emit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if let id = ev["reqId"] as? String { answers[id] = ev }
+		}
+		store.keys[account] = Data(repeating: 1, count: 32)
+		BeamioNativeAccountPointer.set(account)
+		defer {
+			BeamioConetChatModule.emit = savedEmit
+			BeamioNativeKeySnapshot.pinUnreadableForTests(false)
+			BeamioNativeKeySnapshot.pinUnknownForTests(false)
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+		}
+		BeamioNativeKeySnapshot.pinUnknownForTests(true)
+		BeamioConetChatModule.historyPark(["type": "historyLoad", "reqId": "g2-gate"], command: "historyLoad")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "gate-marked while the snapshot is unknown")
+		// the snapshot is now known and readable (G1: a record, no session): the drain judges the wait again as an ordinary SESSION wait
+		BeamioNativeKeySnapshot.pinUnknownForTests(false)
+		BeamioNativeKeySnapshot.pinKnownForTests(gate: .g1)
+		BeamioConetChatModule.endHistorySessionWaits()
+		drainMainQueue()
+		drainMainQueue()
+		XCTAssertEqual(answers["g2-gate"]?["error"] as? String, "history_load_incomplete", "ended in the same event with its kind code")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "not left to a later event")
+	}
+
+	/// item 2 through the real command: LOCKED history waits are created by the real historyPark (no hand-made entries). A right passcode whose key
+	/// cannot be unwrapped ends the waits of no owner and of the current session with their kind code (historyRead history_read_failed, historyLoad
+	/// history_load_incomplete). A wait of another session is not ended. The passcodeUnlock reply keeps its code (record_invalid).
+	func testAVerifiedStorageFailureEndsTheLockedHistoryWaitsAndTheReplyIsUnchanged() {
 		_ = provision()
 		BeamioPasscodeSession.shared.lockAll()
-		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
-		var answered = false
-		var answerError: String?
-		let entry = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
-			reqId: "item2-store", kind: .read, command: "historyRead", owner: nil,
-			serve: { _ in }, reply: { _, _, err in answered = true; answerError = err })
-		entry.wait = .locked
-		BeamioConetChatModule.historyParks.park(entry)
+		// the account has a record (the key store lists it), so the record account is known and the LOCKED state applies
+		store.keys[account] = Data(repeating: 1, count: 32)
+		BeamioNativeKeySnapshot.pinKnownForTests(gate: .g1)
+		var answers: [String: [String: Any]] = [:]
+		let savedEmit = BeamioConetChatModule.emit
+		BeamioConetChatModule.emit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if let id = ev["reqId"] as? String { answers[id] = ev }
+		}
+		defer {
+			BeamioConetChatModule.emit = savedEmit
+			BeamioNativeKeySnapshot.pinUnreadableForTests(false)
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+		}
+		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "item2-read"], command: "historyRead")
+		BeamioConetChatModule.historyPark(["type": "historyLoad", "reqId": "item2-load"], command: "historyLoad")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked, .locked], "the locked account parks both waits on LOCKED")
+		// another session's wait: its owner is a session that is not the current one
+		let other = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
+			reqId: "item2-other", kind: .read, command: "historyRead", owner: BeamioConetChatModule.Session(),
+			serve: { _ in }, reply: { _, _, _ in })
+		other.wait = .locked
+		BeamioConetChatModule.historyParks.park(other)
 
 		hardware.present.remove(account)
 		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
+		drainMainQueue()
+		drainMainQueue()
 		XCTAssertEqual(ack?["error"] as? String, "record_invalid", "the passcodeUnlock reply is unchanged")
-		XCTAssertTrue(answered, "the verified storage failure ends the LOCKED wait")
-		XCTAssertEqual(answerError, "history_read_failed", "with the wait's kind code")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
+		XCTAssertEqual(answers["item2-read"]?["error"] as? String, "history_read_failed")
+		XCTAssertEqual(answers["item2-load"]?["error"] as? String, "history_load_incomplete")
+		XCTAssertNil(answers["item2-other"], "another session's wait is not ended")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 1, "only the other session's wait is still parked")
+	}
+
+	private func drainMainQueue() {
+		let drained = expectation(description: "main queue drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 5)
 	}
 
 	func testUnlockAnswersAndAsksForRepairOnlyWhereTheFrozenTableSays() {

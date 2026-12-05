@@ -4887,7 +4887,12 @@ public enum BeamioConetChatModule {
 	/// is not ended: it is judged again by the drain (a judged G0 gets no_key; an undecided one keeps waiting).
 	static func endHistorySessionWaits() {
 		historyParks.failWhere({ $0.wait == .session && !$0.settlesWithGate }, code: { $0.kind.failCode })
-		drainHistoryWaits()
+		// table r6 (Android): a gate-marked wait the drain judges again as an ordinary SESSION wait ends in this same event with its kind code,
+		// not at a later one. One main-queue turn: the drain, then the end of what it parked as ordinary SESSION waits.
+		DispatchQueue.main.async {
+			historyParks.drain()
+			historyParks.failWhere({ $0.wait == .session && !$0.settlesWithGate }, code: { $0.kind.failCode })
+		}
 	}
 
 	/// A right passcode whose record could not be opened (table r5 section 14.3): the LOCKED waits of the current session, and of no owner yet, end
