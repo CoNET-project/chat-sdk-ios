@@ -164,6 +164,32 @@ final class ShellPasscodeCommandTests: XCTestCase {
 		XCTAssertTrue(records.values.isEmpty)
 	}
 
+	/// F6: a history read parked on LOCKED is driven through the real passcodeUnlock command. A wrong passcode keeps the wait; the correct one replays it.
+	func testAWrongPasscodeKeepsTheLockedHistoryWaitAndTheCorrectOneReplaysIt() {
+		_ = provision()
+		BeamioPasscodeSession.shared.lockAll()
+		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
+		var replays = 0
+		let entry = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
+			reqId: "h-f6-1", kind: .read, command: "historyRead", owner: nil,
+			serve: { _ in replays += 1 }, reply: { _, _, _ in })
+		entry.wait = .locked
+		BeamioConetChatModule.historyParks.park(entry)
+
+		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])?["error"] as? String, "wrong_passcode")
+		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: account), .locked, "a wrong passcode does not unlock")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "the LOCKED wait stays")
+		XCTAssertEqual(replays, 0, "no replay while the store is still locked")
+
+		let ok = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
+		XCTAssertEqual((ok?["result"] as? [String: Any])?["unlocked"] as? Bool, true)
+		let replayed = expectation(description: "replay after install")
+		DispatchQueue.main.async { replayed.fulfill() }
+		wait(for: [replayed], timeout: 5)
+		XCTAssertEqual(replays, 1, "the correct passcode installs the session and replays the parked read once")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a replayed request is not parked again")
+	}
+
 	func testUnlockAnswersAndAsksForRepairOnlyWhereTheFrozenTableSays() {
 		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "no_record")
 		XCTAssertEqual(events(ofType: "nativeRepairRequest").last?["cause"] as? String, "no_record")
