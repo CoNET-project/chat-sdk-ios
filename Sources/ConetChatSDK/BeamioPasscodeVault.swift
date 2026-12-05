@@ -255,6 +255,13 @@ public final class BeamioPasscodeVault {
 		protectionState(eoa: eoa) == .passcode
 	}
 
+	/// J74: removes the account's record when it is a passcode record (its meta goes with it). A device record and an absent record are left as they are.
+	func discardPasscodeRecord(eoa rawEoa: String) {
+		let eoa = rawEoa.lowercased()
+		guard case .passcode = protectionState(eoa: eoa) else { return }
+		records.deleteRecord(eoa: eoa)
+	}
+
 	/// The passcode-record read status; lookup failures stay unavailable rather than looking like no record.
 	public func protectionState(eoa: String) -> ProtectionState {
 		switch records.readRecordState(eoa: eoa.lowercased()) {

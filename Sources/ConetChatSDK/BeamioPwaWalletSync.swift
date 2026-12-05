@@ -164,7 +164,13 @@ enum BeamioPwaWalletSync {
 		// the sequence is information only and refuses nothing.
 		// 第 49(2) 项, 第 59(3)(f) 项: a preread still in flight from before the write is dropped, and after the write the store is read again and published.
 		BeamioPwaPreread.beforeWrite()
+		// J74: the plaintext sync supersedes any passcode state of the account (a forgotten passcode): the mark lifts the lock guard for this write only.
+		BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa)
 		let outcome = Self.phraseWrite(phrase: phrase, derived: derived, store: BeamioNativeWallet.keyStore)
+		switch outcome {
+		case .updated, .idempotent: BeamioPasscodeSession.shared.endSupersede(eoa: derived.eoa, committed: true)
+		case .badRequest, .failed: BeamioPasscodeSession.shared.endSupersede(eoa: derived.eoa, committed: false)
+		}
 		BeamioPwaPreread.afterWrite(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: BeamioNativeWallet.keyStore)
 		switch outcome {
 		case .updated, .idempotent:

@@ -23,6 +23,8 @@ public final class BeamioPasscodeSession {
 	/// A monotonic count per account: an unlock does not move it; a lock, a logout and an account switch do, inside the same critical section that wipes
 	/// the keys. A signature that was prepared under generation g0 is made only while the count is still g0 (checked by the caller before signing).
 	private var generations: [String: Int] = [:]
+	/// J74: accounts whose passcode state is being superseded by a plaintext mnemonic sync. Guarded by `lock`.
+	private var supersedingAccounts: Set<String> = []
 
 	/// The vault that tells whether a passcode is set. Production: the standard vault.
 	public var vault: BeamioPasscodeVault? = BeamioPasscodeVault.standard
@@ -45,8 +47,38 @@ public final class BeamioPasscodeSession {
 		return bundles[eoa] == nil ? .locked : .unlocked
 	}
 
+	/// J74: a `pwaWalletSync` plaintext mnemonic for the account (after a forgotten passcode) supersedes the old passcode state. While this mark is set,
+	/// `isLocked` is false for the account, so the write layer accepts the new set and pointer. Pair with `endSupersede`.
+	func beginSupersede(eoa rawEoa: String) {
+		let eoa = rawEoa.lowercased()
+		// only a readable passcode record is superseded; an unreadable one keeps refusing (MS-16: a read fault writes nothing)
+		guard let state = vault?.protectionState(eoa: eoa), case .passcode = state else { return }
+		lock.lock()
+		defer { lock.unlock() }
+		supersedingAccounts.insert(eoa)
+	}
+
+	/// J74: ends the mark. A committed write removes the account's passcode record (the single record is replaced; its meta and counters go with it)
+	/// and drops the held bundles. A failed write keeps the old record as it was. Nothing is deleted when the record is not a passcode record.
+	func endSupersede(eoa rawEoa: String, committed: Bool) {
+		let eoa = rawEoa.lowercased()
+		lock.lock()
+		supersedingAccounts.remove(eoa)
+		if committed {
+			if var b = bundles.removeValue(forKey: eoa) { for i in b.indices { b[i] = 0 } }
+			if var m = mnemonicKeys.removeValue(forKey: eoa) { for i in m.indices { m[i] = 0 } }
+		}
+		lock.unlock()
+		if committed { vault?.discardPasscodeRecord(eoa: eoa) }
+	}
+
 	/// True when a passcode is set and the account is not unlocked. Wallet and chat commands are refused then (T-77).
 	public func isLocked(eoa rawEoa: String) -> Bool {
+		// J74: a plaintext mnemonic sync that supersedes the old passcode state is not held back by that state (see beginSupersede).
+		lock.lock()
+		let superseding = supersedingAccounts.contains(rawEoa.lowercased())
+		lock.unlock()
+		if superseding { return false }
 		switch appState(eoa: rawEoa) {
 		case .locked, .unknown: return true
 		case .noPasscode, .unlocked: return false

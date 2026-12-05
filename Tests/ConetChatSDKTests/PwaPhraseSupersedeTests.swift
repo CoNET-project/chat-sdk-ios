@@ -1,0 +1,79 @@
+import XCTest
+@testable import ConetChatSDK
+
+/// J74: a plaintext mnemonic sync (`pwaWalletSync` with `phrase`) for an account whose old passcode record is still present is accepted
+/// unconditionally. The new set and pointer are written, the old passcode record is removed with it, and the account is no longer locked.
+/// Synthetic accounts and task-unique Keychain namespaces only.
+final class PwaPhraseSupersedeTests: XCTestCase {
+	private var savedStore: BeamioChatWalletKeyStoring!
+	private var savedPointer = ""
+	private var legacy: BeamioChatWalletKeychainStore!
+	private var records: BeamioPasscodeKeychainRecords!
+	private var hardware: BeamioPasscodeKeychainHardware!
+	private var session: BeamioPasscodeSession!
+	private var savedVault: BeamioPasscodeVault?
+	private var store: BeamioPasscodeWalletStore!
+	private var eoa = ""
+	private var phrase = ""
+
+	override func setUp() {
+		super.setUp()
+		savedStore = BeamioNativeWallet.keyStore
+		savedPointer = BeamioNativeAccountPointer.get()
+		let suffix = UUID().uuidString.lowercased()
+		legacy = BeamioChatWalletKeychainStore(service: "com.beamio.qa.j74-sync.\(suffix)")
+		records = BeamioPasscodeKeychainRecords(service: "com.beamio.qa.j74-record.\(suffix)")
+		hardware = BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.j74.h.\(suffix).",
+		                                         fallbackService: "com.beamio.qa.j74.h-fallback.\(suffix)")
+		// production wiring: the wallet store and the pwaWalletSync path share BeamioPasscodeSession.shared (its vault is restored in tearDown)
+		session = BeamioPasscodeSession.shared
+		savedVault = session.vault
+		session.vault = BeamioPasscodeVault(records: records, hardware: hardware)
+		store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: legacy, session: session)
+		BeamioNativeWallet.keyStore = store
+		let entropy = Array(UUID().uuidString.utf8.prefix(16))
+		guard let generated = BeamioNativeAccountCreate.phrase(entropy: entropy),
+		      let derived = BeamioPwaWalletSync.derivedAccount(phrase: generated) else {
+			XCTFail("synthetic BIP-39 fixture must derive")
+			return
+		}
+		phrase = generated
+		eoa = derived.eoa
+		BeamioNativeAccountPointer.set(eoa)
+	}
+
+	override func tearDown() {
+		if !eoa.isEmpty {
+			_ = store?.deleteItem(.mnemonic, eoa: eoa)
+			_ = store?.deleteItem(.intent, eoa: eoa)
+			_ = store?.deleteItem(.commit, eoa: eoa)
+			_ = store?.deleteItem(.key, eoa: eoa)
+			hardware?.deleteKey(eoa: eoa)
+			_ = BeamioWalletCredentialBlob.delete(eoa: eoa)
+		}
+		session?.vault = savedVault
+		BeamioNativeWallet.keyStore = savedStore
+		BeamioNativeAccountPointer.set(savedPointer)
+		super.tearDown()
+	}
+
+	func testPlaintextPhraseSyncSupersedesALockedPasscodeRecord() throws {
+		let passcode = BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 0x61, count: 16), blob: Data(repeating: 0x62, count: 48))
+		XCTAssertTrue(records.writeRecord(eoa: eoa, try JSONEncoder().encode(passcode)))
+		XCTAssertTrue(session.isLocked(eoa: eoa), "the old passcode state locks the account before the sync")
+		var warmed: [String] = []
+		BeamioPwaWalletSync.warmUpRecorderForTests = { warmed.append($0) }
+		defer { BeamioPwaWalletSync.warmUpRecorderForTests = nil }
+
+		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 7401, "seq": 1, "eoa": eoa, "phrase": phrase, "trustedOrigin": true]
+		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
+
+		XCTAssertEqual(answer["ok"] as? Bool, true, "the plaintext sync is accepted without any passcode: \(answer)")
+		let sync = (answer["result"] as? [String: Any])?["sync"] as? String
+		XCTAssertTrue(sync == "updated" || sync == "idempotent", "the answer uses the existing closed set")
+		XCTAssertNil(records.readRecord(eoa: eoa), "the superseded passcode record is removed with the replaced state")
+		XCTAssertFalse(session.isLocked(eoa: eoa), "the account is no longer locked by the old passcode state")
+		XCTAssertEqual(warmed, [eoa.lowercased()], "the warm-up follows the accepted sync")
+	}
+}
+

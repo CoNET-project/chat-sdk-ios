@@ -366,7 +366,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-16: a read fault on the current record (the owner is locked): write_failed/internal_state, nothing written, the pointer unchanged.
-	func testMS16AReadFaultOnThePlaintextPathWritesNothing() throws {
+	/// MS-16 as changed by J74 (Peter, 2026-12-05): a plaintext sync for an account with an old passcode record is accepted and supersedes that record;
+	/// a locked passcode state no longer refuses it. The earlier expectation (refused, nothing written) is withdrawn.
+	func testMS16PlaintextSyncSupersedesALockedPasscodeRecordInsteadOfRefusing() throws {
 		let a = ValidTestAccounts.accountA
 		sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
 		let records = LockRecords()
@@ -377,13 +379,10 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		records.data[a.eoa] = try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 1, count: 16), blob: Data(repeating: 2, count: 8)))
 		BeamioNativeWallet.keyStore = BeamioPasscodeWalletStore(records: records, hardware: LockHardware(), legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)
 		BeamioNativeKeySnapshot.invalidate()
-		let before = storeHash(); let pointer = BeamioNativeAccountPointer.get()
 		let answer = sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
-		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(answer["error"] as? String, "write_failed")
-		XCTAssertEqual(answer["reason"] as? String, "storage_write", "r2 (decision 4): the write is attempted and fails; nothing is written")
-		XCTAssertEqual(storeHash(), before)
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), pointer)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "J74: no passcode is needed for the plaintext sync: \(answer)")
+		XCTAssertNil(records.data[a.eoa], "the superseded passcode record is removed")
+		XCTAssertFalse(BeamioPasscodeSession.shared.isLocked(eoa: a.eoa))
 	}
 
 	/// MS-17: the envelope opens with the passcode, but its phrase derives another account (or the request names another eoa): nothing written, nothing unlocked.
