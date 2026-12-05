@@ -11,6 +11,7 @@ final class SingleRpcReadTests: XCTestCase {
 	private var savedTransport: ((URL, Data) -> Result<Data, Error>)!
 	private var savedShellEndpoint: URL?
 	private var world: FirstIdentityWorld!
+	private var savedKeyStoreForFixture: BeamioChatWalletKeyStoring?
 	private var mode = "ok"
 	private var exists = false
 	private var armor = ""
@@ -30,11 +31,24 @@ final class SingleRpcReadTests: XCTestCase {
 		BeamioFirstIdentityCoordinator.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		BeamioPGPRegistrar.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		AddressPGPChain.transport = { [unowned self] url, body in self.answer(url, body) }
+		// a live session of the account (J72): kick captures its owner only with one (captureFirstIdentityOwner)
+		NativeAccountPointerIsolation.begin()
+		BeamioConetChatSignBroker.setSignerEoa(account)
+		// the account must have a mnemonic record (recordAccount, hasRecord reads the item only): a placeholder item in a memory store (J72)
+		savedKeyStoreForFixture = BeamioNativeWallet.keyStore
+		let fixtureStore = MemoryNativeKeyStore()
+		XCTAssertTrue(fixtureStore.writeItem(.mnemonic, eoa: account, value: Data("synthetic-placeholder".utf8)))
+		BeamioNativeWallet.keyStore = fixtureStore
+		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
 	}
 
 	override func tearDown() {
 		AddressPGPChain.transport = savedTransport
 		AddressPGPChain.shellEndpoint = savedShellEndpoint
+		BeamioConetChatSignBroker.clearSigner()
+		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+		if let saved = savedKeyStoreForFixture { BeamioNativeWallet.keyStore = saved }
+		NativeAccountPointerIsolation.end()
 		world.restore()
 		world = nil
 		super.tearDown()
