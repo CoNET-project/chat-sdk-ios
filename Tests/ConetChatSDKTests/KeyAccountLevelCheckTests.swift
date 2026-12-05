@@ -28,7 +28,10 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		func enumerateKeyOwners() -> [String]? { unnamed ? nil : (owners ?? Array(keys.keys)) }
 		/// Accounts whose key record is named but cannot be read (the storage-derived unreadable state).
 		var unreadable: Set<String> = []
+		/// The calls to keyRecordState. Each one may read the key record and wipe the bytes it read, so a walletStatus answer makes one call at most.
+		var keyRecordStateCalls = 0
 		func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState {
+			keyRecordStateCalls += 1
 			let key = eoa.lowercased()
 			if unreadable.contains(key) { return .unreadable }
 			return keys[key] == nil ? .absent : .present

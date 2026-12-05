@@ -3337,14 +3337,15 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// The phrase categories that make the G1 answer of walletStatus unreadable (seventh item, PM 2026-12-04 ruling 1). Only the phrase is judged here.
-	/// A readable phrase whose key record is missing or cannot be read keeps g1_uninitialized: a key-level failure is not a reason to go to onboarding.
-	static let g1UnreadableReadCategories: Set<String> = ["mnemonic_unreadable", "mnemonic_invalid"]
-
-	/// The read category of the account's phrase for the G1 answer, or nil when the phrase is readable. Reads the phrase and record states only; no key is read.
+	/// The read category of the account's phrase for the G1 answer (seventh item, PM 2026-12-04 ruling 1): `mnemonic_unreadable` or `mnemonic_invalid`, or nil
+	/// when the phrase is readable or absent. Only the phrase state is read here: the key record is read once by walletStatus itself, and a readable phrase
+	/// whose key record is missing keeps g1_uninitialized (a key-level failure is not a reason to go to onboarding).
 	static func g1UnreadableReadCategory(eoa: String) -> String? {
-		guard let category = identityUnreadableReason(eoa: eoa), g1UnreadableReadCategories.contains(category) else { return nil }
-		return category
+		switch BeamioConetChatSignBroker.keyStore.mnemonicAccountState(owner: eoa) {
+		case .unreadable: return "mnemonic_unreadable"
+		case .invalid: return "mnemonic_invalid"
+		case .absent, .valid: return nil
+		}
 	}
 
 	/// The exit of the G1 branch of `walletStatus` (Y.163, draft §23.1, §24.2 P2): `unreadable` when the shell record cannot be read, its markers
