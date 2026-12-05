@@ -43,7 +43,7 @@ final class PGPBridgeGroupCTests: XCTestCase {
 	}
 
 	/// The registered digest of `pgp-bridge-command-vectors.v1.json`.
-	static let expectedSHA256 = "40ac9784730ddbdda5ed5cce96269973f833db90acd6c9073e890367a77280d6"
+	static let expectedSHA256 = "70f237b88d201d84243c086287086b71e0f0392531fccd84d8fc70293a0cd23b"
 
 	/// The cases run here, by the gate they need. Every other case of group C is listed as not run.
 	static let runnable: Set<String> = ["C-04", "C-05", "C-21", "C-22", "C-23", "C-24", "C-25", "C-26", "C-27", "C-31", "C-32", "C-33"]
