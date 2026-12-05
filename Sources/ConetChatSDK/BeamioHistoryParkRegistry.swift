@@ -1,0 +1,105 @@
+import Foundation
+
+/// J71 and J72 (iOS): the history requests that wait for their end event. Pure: no module state and no clock, so the tests drive every end event
+/// directly. Nothing here sets a time limit. A request is answered once (the first answer wins) and leaves the registry when it ends.
+/// Mirrors the Android `HistoryParkRegistry` (HistoryWarm.kt) in table r2.
+final class HistoryParkRegistry<Owner: AnyObject> {
+	/// The error a request gets when its wait ends in a real failure (the existing public codes).
+	enum Kind: String {
+		case read
+		case load
+		case page
+
+		/// The code of a failed end: read and page `history_read_failed`, load `history_load_incomplete`.
+		var failCode: String {
+			switch self {
+			case .read, .page: return "history_read_failed"
+			case .load: return "history_load_incomplete"
+			}
+		}
+	}
+
+	/// What the request waits for: a session (SESSION), an unlock of a locked store (LOCKED), or a store not prepared yet (STORE).
+	enum Wait: String { case session, locked, store }
+
+	final class Entry {
+		let reqId: Any
+		let kind: Kind
+		let command: String
+		/// The serve of one attempt: it answers, or parks again with the wait its state needs.
+		let serve: (Entry) -> Void
+		private let reply: (_ ok: Bool, _ result: Any?, _ error: String?) -> Void
+		var wait: Wait = .session
+		var owner: Owner?
+		private var answered = false
+		private let guardLock = NSLock()
+
+		init(reqId: Any, kind: Kind, command: String, owner: Owner?,
+		     serve: @escaping (Entry) -> Void,
+		     reply: @escaping (_ ok: Bool, _ result: Any?, _ error: String?) -> Void) {
+			self.reqId = reqId
+			self.kind = kind
+			self.command = command
+			self.owner = owner
+			self.serve = serve
+			self.reply = reply
+		}
+
+		var isAnswered: Bool {
+			guardLock.lock()
+			defer { guardLock.unlock() }
+			return answered
+		}
+
+		/// The one answer of this request. A later answer is dropped.
+		func answer(ok: Bool, result: Any?, error: String?) {
+			guardLock.lock()
+			if answered { guardLock.unlock(); return }
+			answered = true
+			guardLock.unlock()
+			reply(ok, result, error)
+		}
+	}
+
+	private let lock = NSLock()
+	private var entries: [Entry] = []
+
+	/// Registers `entry` to wait for its `wait`. An answered request is not registered again.
+	func park(_ entry: Entry) {
+		lock.lock()
+		defer { lock.unlock() }
+		if !entry.isAnswered, !entries.contains(where: { $0 === entry }) { entries.append(entry) }
+	}
+
+	/// Waiting requests without an owner take `current` as their owner (the session that now exists).
+	func adoptOwner(_ current: Owner) {
+		lock.lock()
+		defer { lock.unlock() }
+		for e in entries where e.owner == nil { e.owner = current }
+	}
+
+	/// Retries every waiting request once. A request that is still not ready parks again with its new wait.
+	func drain() {
+		lock.lock()
+		let batch = entries
+		entries = []
+		lock.unlock()
+		for e in batch where !e.isAnswered { e.serve(e) }
+	}
+
+	/// Ends every waiting request that matches with the error of its kind (`code`). The others keep waiting.
+	func failWhere(_ match: (Entry) -> Bool, code: ((Entry) -> String)? = nil) {
+		lock.lock()
+		let hit = entries.filter(match)
+		entries.removeAll { e in hit.contains { $0 === e } }
+		lock.unlock()
+		for e in hit { e.answer(ok: false, result: nil, error: code?(e) ?? e.kind.failCode) }
+	}
+
+	/// Requests still waiting. Zero after a teardown: nothing is left behind.
+	var count: Int {
+		lock.lock()
+		defer { lock.unlock() }
+		return entries.count
+	}
+}
