@@ -4,7 +4,8 @@ import XCTest
 /// Peter's ruling (cold start): a local wallet that is temporarily unreadable enters the existing PWA onboarding, and the real reason is kept.
 /// The walletStatus G1 answer is `not_ready` / `unreadable` with a `reason` when the wallet cannot be read: the snapshot, the record or the markers
 /// judge the storage unreadable, or the phrase is not verified readable (then the live key check's reason, when that check is unknown). A readable
-/// phrase keeps `g1_uninitialized` (a passcode-locked key restores through init), and a mismatch keeps its own path. The check only reads: nothing is
+/// phrase keeps `g1_uninitialized` when the key record is absent (a passcode-locked key restores through init); an unreadable key record is
+/// `record_unreadable` whatever the phrase says. A mismatch keeps its own path. The check only reads: nothing is
 /// written, deleted or changed. Synthetic keys only; no chain is reached.
 final class ColdStartLocalWalletUnreadableTests: XCTestCase {
 	/// The account that the test key 0x11…11 derives (the same fixture as KeyAccountLevelCheckTests), so a matching key is a real match.

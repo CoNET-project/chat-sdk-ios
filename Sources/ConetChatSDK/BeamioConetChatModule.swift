@@ -3427,8 +3427,10 @@ public enum BeamioConetChatModule {
 			let mnemonicVerified = account.map { BeamioNativeWallet.keyStore.mnemonicAccountState(owner: $0) == .valid } ?? true
 			// Cold start with a local wallet that is temporarily unreadable (Peter ruling): `not_ready` / `unreadable`, with the real reason, when the
 			// phrase, the record, the markers or the snapshot cannot be read (the snapshot is judged at each event). A phrase that is not verified readable
-			// is unreadable, as before (`mnemonic_unverified`). A readable phrase keeps `g1_uninitialized` whatever its key record says: a missing key, or a key
-			// that cannot be read, is not an unreadable wallet (PM 2026-12-04 ruling 1). walletStatus reads no key. The checks only read: nothing is written.
+			// is unreadable, as before (`mnemonic_unverified`). A key record that the store reports unreadable is unreadable (`record_unreadable`) whatever the
+			// phrase says: a readable phrase does not override it (Y.163 §23.1, §24.2 P2; Y.39 item 9 (b)). A missing key record with a readable phrase keeps
+			// `g1_uninitialized` (PM 2026-12-04 ruling 1). walletStatus G1 calls keyRecordState, which reads the key record and wipes the bytes it read (existing
+			// behaviour, unchanged here); no key material is returned. The checks only read: nothing is written.
 			var unreadableReason: String? = recordState == .unreadable ? "record_unreadable"
 				: markersUnreadable ? "markers_unreadable"
 				: snapshotUnreadable ? "snapshot_unreadable" : nil
