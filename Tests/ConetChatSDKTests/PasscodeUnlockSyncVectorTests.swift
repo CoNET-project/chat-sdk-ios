@@ -192,6 +192,12 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		func readRecord(eoa: String) -> Data? { data[eoa.lowercased()] }
 		func writeRecord(eoa: String, _ value: Data) -> Bool { data[eoa.lowercased()] = value; return true }
 		func deleteRecord(eoa: String) { data[eoa.lowercased()] = nil }
+		/// J74 F2: the retained copy of the double is kept in memory (identical bytes are reused); the supersede may begin.
+		var retained: [Data] = []
+		func appendRetainedCopy(eoa: String, _ value: Data) -> Bool {
+			if !retained.contains(value) { retained.append(value) }
+			return true
+		}
 	}
 
 	private final class LockHardware: BeamioPasscodeHardwareKeyStoring {
