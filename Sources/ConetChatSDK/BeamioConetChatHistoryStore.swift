@@ -100,7 +100,7 @@ public final class BeamioConetChatHistoryStore {
 	private static let backfillBatch = 20
 	private static let fetchParallelism = 6
 	private static let materializeTimeout: TimeInterval = 45
-	private static let readRestoreWait: TimeInterval = 20
+	static let readRestoreWait: TimeInterval = 20
 	/// `bytes4(keccak256("getPointer(address)"))`
 	private static let selGetPointer = "0x6bd15a9f"
 	/// `bytes4(keccak256("nonceOf(address)"))`
@@ -358,8 +358,13 @@ public final class BeamioConetChatHistoryStore {
 		let candidates = snapshot.filter { peerRaw.isEmpty || $0.peer == peerRaw }
 		stateLock.unlock()
 		let materialized = materializeAll(candidates)
-		guard materialized.allSatisfy({ $0 != nil }) else { return .sourceUnavailable }
-		var entries = materialized.compactMap { $0 }.filter { entry in
+		let kept = materialized.compactMap { $0 }
+		// Partial reads keep every row that could be read (R-2): one unreadable row no longer empties the page.
+		// Only when no candidate can be read at all is the read a source failure.
+		if kept.isEmpty, !materialized.isEmpty { return .sourceUnavailable }
+		let skipped = materialized.count - kept.count
+		if skipped > 0 { self.log("warn", "[history] read partial skipped=\(skipped) kept=\(kept.count)") }
+		var entries = kept.filter { entry in
 			guard !terms.isEmpty else { return true }
 			let text = entry.body.lowercased()
 			return terms.allSatisfy { text.contains($0) }
