@@ -315,9 +315,12 @@ final class NewAccountProtocolTests: XCTestCase {
 	func testN11TheHappyPathIsRegisteringThenRegistered() {
 		chain = [empty, empty, empty, registered(publicA)]; reads = 0; posts = 0; generated = 0; postStatus = 200; chainFails = false
 		runSchedule()
-		XCTAssertEqual(states, ["registering", "registered"])
+		// the first readback window after the submission is not confirmed yet: a counting retry (retry_later readback_timeout),
+		// as on Android (FirstIdentityCoordinatorTest: registering, retry_later:readback_timeout, ...). Then registered.
+		XCTAssertEqual(states, ["registering", "retry_later", "registered"])
 		XCTAssertEqual(events.first?["reason"] as? String, "no_record_confirmed")
 		XCTAssertEqual(events.first?["attempt"] as? Int, 1)
+		XCTAssertEqual(events[1]["reason"] as? String, "readback_timeout")
 		assertEventsAreWhitelisted()
 	}
 
