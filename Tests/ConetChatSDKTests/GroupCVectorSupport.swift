@@ -6,7 +6,7 @@ import XCTest
 /// gave for the row's own reqId. The digest is the registered one. Values are never printed: only the names of the fields
 /// that differ are returned. Synthetic data only.
 enum GroupCVector {
-	static let expectedSHA256 = "40ac9784730ddbdda5ed5cce96269973f833db90acd6c9073e890367a77280d6"
+	static let expectedSHA256 = "70f237b88d201d84243c086287086b71e0f0392531fccd84d8fc70293a0cd23b"
 
 	/// One row of group C, by its id (`C-01` to `C-29`). The file comes from PGP_BRIDGE_VECTORS, and its digest is checked.
 	static func row(_ id: String) throws -> [String: Any] {

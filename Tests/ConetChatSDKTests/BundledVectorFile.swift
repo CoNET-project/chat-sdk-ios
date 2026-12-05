@@ -12,7 +12,7 @@ enum BundledVectorFile {
 		"chat-route-register-vectors.v1": "634d98c25e7339b7dac18b0c97525700176d42b94e2ab3b784bb9b5503f3e5c5",
 		"chat-route-decision-vectors.v1": "47a572c89a4ec7f7e5210fc583c2c231680dd368396c905dce32f6f96f851690",
 		"pgp-restore-acceptance-vectors.v1": "826603a16ec6b18a440352563fd94cb987342227d5ce62a4b101a494c82c0c68",
-		"pgp-backup-compat-vectors.v1": "d112fe566387a27ca292b0139b6f0648cde1ce919fea5e2ee22738f3dd47b77a",
+		"pgp-backup-compat-vectors.v1": "d0cd6ecae628d6659712891bff146ac4fc2ae3f4a54bd36893334042c861b91b",
 		// The registrations of: the 65-name table and the voice ephemeral register vectors.
 		// Shell passcode protocol v1 vectors (frozen PROTOCOL-shell-passcode-v1 adb8b71a; interface HEAD 8e6b13a2). table-T v2 adds the passcode names.
 		"passcode-vectors.v1": "1b2bca82b1d00067365f776b2bce15fcc06d023118832f7c1f67bcc1bb2e4961",
