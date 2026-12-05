@@ -122,6 +122,7 @@ final class PwaPhraseSupersedeTests: XCTestCase {
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, false, "the sync is refused: \(answer)")
 		XCTAssertEqual(answer["error"] as? String, "write_failed")
+		XCTAssertEqual(answer["reason"] as? String, "storage_write", "the reason is an existing closed value")
 		XCTAssertEqual(records.readRecord(eoa: eoa), original, "after the refused sync the old record is still there")
 	}
 

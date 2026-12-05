@@ -103,11 +103,11 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 			return true
 		}
 		#endif
+		// F10: list the names first (no data), then read only the bytes of this owner's copies.
 		let list: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: copyService,
 			kSecReturnAttributes as String: true,
-			kSecReturnData as String: true,
 			kSecMatchLimit as String: kSecMatchLimitAll,
 		]
 		var items: CFTypeRef?
@@ -116,7 +116,16 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 			guard status == errSecSuccess, let rows = items as? [[String: Any]] else { return false }
 			for row in rows {
 				guard let account = row[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { continue }
-				if row[kSecValueData as String] as? Data == data { return true }
+				let one: [String: Any] = [
+					kSecClass as String: kSecClassGenericPassword,
+					kSecAttrService as String: copyService,
+					kSecAttrAccount as String: account,
+					kSecReturnData as String: true,
+					kSecMatchLimit as String: kSecMatchLimitOne,
+				]
+				var stored: CFTypeRef?
+				guard SecItemCopyMatching(one as CFDictionary, &stored) == errSecSuccess, let bytes = stored as? Data else { return false }
+				if bytes == data { return true }
 			}
 		}
 		let add: [String: Any] = [
@@ -130,12 +139,13 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
 	}
 
-	/// UTC stamp of a retained copy name, with milliseconds so that a copy written later never collides with an earlier one.
+	/// UTC stamp of a retained copy name, the PWA's form (`beamio.ts` retainedDocIdFor: the ISO time with `-`, `:` and `.` removed), with milliseconds
+	/// so that a copy written later never collides with an earlier one. Copies written under the earlier form (with a `.`) are not moved.
 	private static func retainedStamp() -> String {
 		let formatter = DateFormatter()
 		formatter.locale = Locale(identifier: "en_US_POSIX")
 		formatter.timeZone = TimeZone(identifier: "UTC")
-		formatter.dateFormat = "yyyyMMdd'T'HHmmss.SSS'Z'"
+		formatter.dateFormat = "yyyyMMdd'T'HHmmssSSS'Z'"
 		return formatter.string(from: Date())
 	}
 

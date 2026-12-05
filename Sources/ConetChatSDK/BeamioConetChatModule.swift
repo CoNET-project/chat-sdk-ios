@@ -1347,6 +1347,7 @@ public enum BeamioConetChatModule {
 		if attach, let running {
 			s = running
 		} else {
+			if let running { endHistoryWaits(forReplaced: running) }
 			lock.lock()
 			listen.stop()
 			session?.history?.destroy()
@@ -1737,6 +1738,7 @@ public enum BeamioConetChatModule {
 		BeamioVoiceEphemeral.clearAll()
 		session = nil
 		lock.unlock()
+		endHistoryWaits(forReplaced: old)
 	}
 
 	/// A session started without a page, from the stored wallet of `account` (addendum-4 S1, S2, S4, S7). A missing PGP record does not end the
@@ -3279,8 +3281,12 @@ public enum BeamioConetChatModule {
 			// table r2: with no session or a locked key the history command waits (LOCKED or SESSION), it is not answered not_ready.
 			// G0 (no key record on the device) keeps its error answer no_key (the gate's own answer).
 			if nativeGate() == .g0 {
+				// F4: an unreadable key store answers history_read_failed; F8: no valid reqId answers bad_request
+				let error = BeamioNativeKeySnapshot.current()?.unreadable == true ? "history_read_failed" : "no_key"
 				if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "no_key"))
+					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: error))
+				} else {
+					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 				}
 				return true
 			}
@@ -4661,7 +4667,11 @@ public enum BeamioConetChatModule {
 
 	/// Parks one history request and serves it once. The serve answers, or parks again with the wait its state needs.
 	static func historyPark(_ body: [String: Any], command: String) {
-		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
+		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
+			// F8: a history command without a valid reqId is answered bad_request, as on the main path
+			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
+			return
+		}
 		let kind: HistoryParkRegistry<Session>.Kind
 		switch command {
 		case "historyRead": kind = .read
@@ -4676,9 +4686,16 @@ public enum BeamioConetChatModule {
 		serveHistory(entry, body: body)
 	}
 
-	private static func historyWait(_ e: HistoryParkRegistry<Session>.Entry, _ wait: HistoryParkRegistry<Session>.Wait) {
+	/// Parks `e` on `wait`, decided at generation `since`. An event that came after that judgement makes the park refused: the request is served again (F1).
+	private static func historyWait(_ e: HistoryParkRegistry<Session>.Entry, _ wait: HistoryParkRegistry<Session>.Wait, since: Int) {
 		e.wait = wait
-		historyParks.park(e)
+		e.judged = true
+		if !historyParks.park(e, since: since) { e.serve(e) }
+	}
+
+	/// Ends the waits of a session that this start replaces (F5): they end with history_owner_changed at once, not at the next drain.
+	static func endHistoryWaits(forReplaced old: Session) {
+		historyParks.failWhere({ $0.owner === old }, code: { _ in "history_owner_changed" })
 	}
 
 	/// The account whose key the history needs is locked (a passcode not provided, a storage-derived lock, or an unknown snapshot).
@@ -4686,63 +4703,82 @@ public enum BeamioConetChatModule {
 		if BeamioNativeKeySnapshot.current()?.storageLock != nil { return true }
 		guard let account else { return false }
 		if BeamioPasscodeSession.shared.appState(eoa: account) == .locked { return true }
-		return BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable
+		return false
 	}
 
 	/// One serve of a history request (table r2 section 3). The order: a replaced owner ends with history_owner_changed; a locked key waits LOCKED;
 	/// no session waits SESSION; a session without its store waits STORE; otherwise the command runs.
 	private static func serveHistory(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any]) {
+		// F1: the generation is read before anything is judged; a park decided after an event is served again.
+		let gen = historyParks.currentGeneration
 		if let owner = e.owner, currentSession() !== owner {
 			e.answer(ok: false, result: nil, error: "history_owner_changed")
 			return
 		}
+		// F2: a replay (a request parked before) judges the gate again: no key answers no_key.
+		if e.judged, nativeGate() == .g0 {
+			e.answer(ok: false, result: nil, error: "no_key")
+			return
+		}
+		// F4: an unreadable key store is a read failure (not a lock, not "not ready"): the request ends with history_read_failed. A storage-derived
+		// lock is a lock, not a read failure: it waits on LOCKED below.
+		if BeamioNativeKeySnapshot.current()?.storageLock == nil {
+			if BeamioNativeKeySnapshot.current()?.unreadable == true {
+				e.answer(ok: false, result: nil, error: "history_read_failed")
+				return
+			}
+			if let account = recordAccount(), BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable {
+				e.answer(ok: false, result: nil, error: "history_read_failed")
+				return
+			}
+		}
 		// r5 section 2 (CLEAR): an interrupted clear (clear_pending) waits; it ends with the redo's success (drain) or the teardown, never with not_ready.
 		if BeamioNativeClearPending.isSet() {
-			historyWait(e, .clear)
+			historyWait(e, .clear, since: gen)
 			return
 		}
 		// PM ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
 		if !BeamioNativeKeySnapshot.isKnown {
-			historyWait(e, .session)
+			historyWait(e, .session, since: gen)
 			return
 		}
 		if historyLocked(account: recordAccount()) {
-			historyWait(e, .locked)
+			historyWait(e, .locked, since: gen)
 			return
 		}
 		guard let s = currentSession() else {
-			historyWait(e, .session)
+			historyWait(e, .session, since: gen)
 			return
 		}
 		if e.owner == nil { e.owner = s }
 		guard s.ready else {
-			historyWait(e, .session)
+			historyWait(e, .session, since: gen)
 			return
 		}
 		if e.command == "historyLoadOlder" || e.command == "historyOpenConversation" {
 			guard let local = s.localStore else {
-				historyWait(e, .store)
+				historyWait(e, .store, since: gen)
 				return
 			}
 			guard local.isUnlocked else {
-				historyWait(e, .locked)
+				historyWait(e, .locked, since: gen)
 				return
 			}
 			runHistoryPage(e, body: body, local: local)
 			return
 		}
 		guard let hist = s.history, hist.isReady() else {
-			historyWait(e, .store)
+			historyWait(e, .store, since: gen)
 			return
 		}
 		if e.command == "historyLoad" {
-			runHistoryLoad(e, body: body, hist: hist, owner: s)
+			runHistoryLoad(e, body: body, hist: hist, owner: s, since: gen)
 		} else {
-			runHistoryRead(e, body: body, hist: hist)
+			runHistoryRead(e, body: body, hist: hist, since: gen)
 		}
 	}
 
-	private static func runHistoryRead(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore) {
+	private static func runHistoryRead(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore, since gen: Int) {
 		let options = body["options"] as? [String: Any]
 		hist.read(options: options) { outcome in
 			switch outcome {
@@ -4750,7 +4786,7 @@ public enum BeamioConetChatModule {
 				e.answer(ok: true, result: BeamioConetChatHistoryStore.displayEntries(outcome).map(\.json), error: nil)
 			case .notReady:
 				// the store is not prepared: it waits for the prepared event (STORE), it is not answered
-				historyWait(e, .store)
+				historyWait(e, .store, since: gen)
 			case .sourceUnavailable:
 				NSLog("[BeamioConetChat] historyRead failed stage=source_unavailable")
 				e.answer(ok: false, result: nil, error: "history_read_failed")
@@ -4758,7 +4794,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	private static func runHistoryLoad(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore, owner: Session) {
+	private static func runHistoryLoad(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore, owner: Session, since gen: Int) {
 		let options = body["options"] as? [String: Any]
 		hist.load(
 			options: options,
@@ -4774,7 +4810,7 @@ public enum BeamioConetChatModule {
 					// success: `result` is null; the data went out as historyBuffer events
 					e.answer(ok: true, result: NSNull(), error: nil)
 				case .notReady:
-					historyWait(e, .store)
+					historyWait(e, .store, since: gen)
 				case .sourceUnavailable:
 					NSLog("[BeamioConetChat] historyLoad incomplete")
 					e.answer(ok: false, result: nil, error: "history_load_incomplete")

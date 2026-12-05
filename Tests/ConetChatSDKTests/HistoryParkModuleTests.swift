@@ -19,31 +19,31 @@ final class HistoryParkModuleTests: XCTestCase {
 		super.tearDown()
 	}
 
-	func testParkedHistoryReadIsAnsweredOnceByTeardownAndNotByADrain() {
+	/// The first serve parks the read on its wait; a drain replays it, and a replay at no key (G0) is judged again: answered no_key once (F2).
+	func testAReplayAtNoKeyIsAnsweredOnceAndNotParkedAgain() {
 		var answers: [[String: Any]] = []
-		let answered = expectation(description: "the teardown answers the parked read")
 		BeamioConetChatModule.emit = { payload in
 			guard let event = payload["event"] as? [String: Any], event["reqId"] as? String == "h-park-1" else { return }
 			answers.append(event)
-			answered.fulfill()
 		}
 		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-park-1"], command: "historyRead")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 1, "the request waits for its end event")
-		// a drain while the state is still not ready parks the request again; it is not answered not_ready
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "the first serve parks on SESSION (no session)")
 		BeamioConetChatModule.historyParks.drain()
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 1, "a drain with no change keeps the request waiting")
-		BeamioConetChatModule.endHistoryWaitsForTeardown()
-		wait(for: [answered], timeout: 5)
 		drainMainQueue()
-		XCTAssertEqual(answers.count, 1, "the request is answered exactly once")
-		XCTAssertEqual(answers.first?["ok"] as? Bool, false)
-		XCTAssertEqual(answers.first?["error"] as? String, "history_owner_changed", "a teardown ends a wait with history_owner_changed")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "nothing is left behind after a teardown")
+		XCTAssertEqual(answers.count, 1, "the replay is answered exactly once")
+		XCTAssertEqual(answers.first?["error"] as? String, "no_key", "F2: the replay judges the gate again; no key is no_key")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "nothing is parked again")
 	}
 
 	func testAHistoryRequestWithoutAReqIdIsNotParked() {
+		var answers: [[String: Any]] = []
+		BeamioConetChatModule.emit = { payload in
+			if let event = payload["event"] as? [String: Any] { answers.append(event) }
+		}
 		BeamioConetChatModule.historyPark(["type": "historyRead"], command: "historyRead")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a request with no valid reqId is not answered and not parked")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a request with no valid reqId is not parked")
+		drainMainQueue()
+		XCTAssertEqual(answers.first?["error"] as? String, "bad_request", "F8: answered bad_request, as on the main path")
 	}
 
 	/// Driving test (PM ruling d2): an unknown key snapshot parks the history read on SESSION, not LOCKED. It is judged again when the session is ready.
@@ -99,9 +99,16 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertTrue(BeamioNativeClearPending.set(owners: ["0x00000000000000000000000000000000000c1ea0"]))
 		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-clear-1"], command: "historyRead")
 		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.clear], "an interrupted clear waits on CLEAR")
+		var answers: [[String: Any]] = []
+		BeamioConetChatModule.emit = { payload in
+			if let event = payload["event"] as? [String: Any], event["reqId"] as? String == "h-clear-1" { answers.append(event) }
+		}
 		BeamioNativeClearPending.clear()
 		BeamioConetChatModule.historyParks.drain()
-		XCTAssertNotEqual(BeamioConetChatModule.historyParks.waitingFor, [.clear], "after the clear is completed the request is judged again")
+		drainMainQueue()
+		XCTAssertEqual(answers.count, 1, "the completed clear replays the request once")
+		XCTAssertEqual(answers.first?["error"] as? String, "no_key", "F2: the replay after the clear judges the gate again (no key at G0), it is not parked on SESSION")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
 	}
 #endif
 

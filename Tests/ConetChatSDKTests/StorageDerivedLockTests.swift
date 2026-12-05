@@ -218,7 +218,8 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
 		// Module layer, table r2 (J71/J72): parked under the storage lock, not answered with an empty array. The vector row is superseded by J71 表 r3.
-		XCTAssertTrue(answer(send(["type": "historyRead", "reqId": 9950]), 9950).hasPrefix("none"), "parked, not answered")
+		_ = send(["type": "historyRead", "reqId": 9950])
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "a storage-derived lock parks the read on LOCKED: not answered, not an empty array")
 	}
 
 	/// Y.88 class B (storage lock): the three entry commands answer not_ready once, and nothing is read or written.

@@ -30,6 +30,8 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 		let serve: (Entry) -> Void
 		private let reply: (_ ok: Bool, _ result: Any?, _ error: String?) -> Void
 		var wait: Wait = .session
+		/// True once a serve has parked this request: its later serves are replays, which judge the gate again (F2).
+		var judged = false
 		var owner: Owner?
 		private var answered = false
 		private let guardLock = NSLock()
@@ -63,12 +65,29 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 
 	private let lock = NSLock()
 	private var entries: [Entry] = []
+	/// Changes at every drain and every end of waits. A serve that judged its state at an older generation must judge again (no lost wake-up, F1).
+	private var generation = 0
 
-	/// Registers `entry` to wait for its `wait`. An answered request is not registered again.
-	func park(_ entry: Entry) {
+	/// The generation now. A serve reads it before it judges its state, and parks with `park(_:since:)`.
+	var currentGeneration: Int {
 		lock.lock()
 		defer { lock.unlock() }
+		return generation
+	}
+
+	/// Registers `entry` at the current generation (no judgement in between).
+	@discardableResult
+	func park(_ entry: Entry) -> Bool { park(entry, since: currentGeneration) }
+
+	/// Registers `entry` to wait for its `wait`, unless an event happened since `since`: then nothing is registered (false) and the caller judges again.
+	/// An answered request is not registered again.
+	@discardableResult
+	func park(_ entry: Entry, since: Int) -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		guard generation == since else { return false }
 		if !entry.isAnswered, !entries.contains(where: { $0 === entry }) { entries.append(entry) }
+		return true
 	}
 
 	/// Waiting requests without an owner take `current` as their owner (the session that now exists).
@@ -81,6 +100,7 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 	/// Retries every waiting request once. A request that is still not ready parks again with its new wait.
 	func drain() {
 		lock.lock()
+		generation += 1
 		let batch = entries
 		entries = []
 		lock.unlock()
@@ -90,6 +110,7 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 	/// Ends every waiting request that matches with the error of its kind (`code`). The others keep waiting.
 	func failWhere(_ match: (Entry) -> Bool, code: ((Entry) -> String)? = nil) {
 		lock.lock()
+		generation += 1
 		let hit = entries.filter(match)
 		entries.removeAll { e in hit.contains { $0 === e } }
 		lock.unlock()

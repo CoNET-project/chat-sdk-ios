@@ -12,6 +12,20 @@ final class HistoryParkRegistryTests: XCTestCase {
 		                                 reply: { ok, _, error in log("reply ok=\(ok) error=\(error ?? "-")") })
 	}
 
+	/// F1: an event (a drain) between the judgement and the park makes the park refused; the caller judges again, so the wake-up is not lost.
+	func testAParkDecidedBeforeADrainIsRefusedSoTheRequestIsJudgedAgain() {
+		let reg = HistoryParkRegistry<Owner>()
+		var log: [String] = []
+		let e = makeEntry(reg, log: { log.append($0) })
+		e.wait = .session
+		let judgedAt = reg.currentGeneration
+		reg.drain()
+		XCTAssertFalse(reg.park(e, since: judgedAt), "the event after the judgement refuses the park")
+		XCTAssertEqual(reg.count, 0, "nothing is registered for the stale judgement")
+		XCTAssertTrue(reg.park(e, since: reg.currentGeneration), "a judgement made after the event parks")
+		XCTAssertEqual(reg.count, 1)
+	}
+
 	func testAParkedRequestIsNotAnsweredUntilAnEndEventAndIsAnsweredOnce() {
 		let reg = HistoryParkRegistry<Owner>()
 		var log: [String] = []
