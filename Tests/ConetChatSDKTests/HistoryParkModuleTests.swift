@@ -46,6 +46,47 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a request with no valid reqId is not answered and not parked")
 	}
 
+	/// Driving test (PM ruling d2): an unknown key snapshot parks the history read on SESSION, not LOCKED. It is judged again when the session is ready.
+	func testAnUnknownSnapshotParksTheHistoryReadOnSession() {
+		BeamioNativeKeySnapshot.pinUnknownForTests(true)
+		defer {
+			BeamioNativeKeySnapshot.pinUnknownForTests(false)
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+		}
+		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-snap-1"], command: "historyRead")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "an unknown snapshot waits on SESSION")
+	}
+
+	/// Driving test (PM ruling d3): a wrong passcode does not end a LOCKED wait. Only a successful unlock (install, hold, supersede) drains it.
+	func testAWrongPasscodeKeepsALockedHistoryWait() throws {
+		let suffix = UUID().uuidString.lowercased()
+		let records = BeamioPasscodeKeychainRecords(service: "com.beamio.qa.j76-d3.\(suffix)")
+		let hardware = BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.j76-d3.h.\(suffix).", fallbackService: "com.beamio.qa.j76-d3.h-fallback.\(suffix)")
+		let vault = BeamioPasscodeVault(records: records, hardware: hardware)
+		let eoa = "0x00000000000000000000000000000000000d3d3d3d"
+		let record = BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 0x71, count: 16), blob: Data(repeating: 0x72, count: 48))
+		XCTAssertTrue(records.writeRecord(eoa: eoa, try JSONEncoder().encode(record)))
+		defer { records.deleteRecord(eoa: eoa); hardware.deleteKey(eoa: eoa) }
+		let parked = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
+			reqId: "h-lock-1", kind: .read, command: "historyRead", owner: nil,
+			serve: { _ in }, reply: { _, _, _ in })
+		parked.wait = .locked
+		BeamioConetChatModule.historyParks.park(parked)
+		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
+		if case .success = vault.unlock(eoa: eoa, passcode: Array("000000".utf8)) {
+			XCTFail("a wrong passcode must not unlock")
+		}
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "a failed unlock leaves the LOCKED wait in place")
+	}
+
+	/// Driving test (PM ruling e): a backup that cannot be decrypted is answered without failureClass (the internal name stays in the SDK).
+	func testAnUndecryptableBackupSendsNoFailureClass() {
+		let result = BeamioPGPRestoreCommands.evaluationResult(BeamioPGPRestoreCommands.failedInternal("authentication_failed", code: "pgp_backup_undecryptable"))
+		XCTAssertEqual(result["state"] as? String, "failed")
+		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
+		XCTAssertNil(result["failureClass"], "a non-decryptable backup has no failureClass on the bridge")
+	}
+
 	private func drainMainQueue() {
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }

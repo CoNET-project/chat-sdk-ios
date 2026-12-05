@@ -96,6 +96,13 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 		for e in hit { e.answer(ok: false, result: nil, error: code?(e) ?? e.kind.failCode) }
 	}
 
+	/// The wait of every request still waiting, in arrival order (read-only; for tests).
+	var waitingFor: [Wait] {
+		lock.lock()
+		defer { lock.unlock() }
+		return entries.map { $0.wait }
+	}
+
 	/// Requests still waiting. Zero after a teardown: nothing is left behind.
 	var count: Int {
 		lock.lock()

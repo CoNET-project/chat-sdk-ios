@@ -4679,7 +4679,7 @@ public enum BeamioConetChatModule {
 
 	/// The account whose key the history needs is locked (a passcode not provided, a storage-derived lock, or an unknown snapshot).
 	private static func historyLocked(account: String?) -> Bool {
-		if BeamioNativeKeySnapshot.current()?.storageLock != nil || !BeamioNativeKeySnapshot.isKnown { return true }
+		if BeamioNativeKeySnapshot.current()?.storageLock != nil { return true }
 		guard let account else { return false }
 		if BeamioPasscodeSession.shared.appState(eoa: account) == .locked { return true }
 		return BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable
@@ -4690,6 +4690,11 @@ public enum BeamioConetChatModule {
 	private static func serveHistory(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any]) {
 		if let owner = e.owner, currentSession() !== owner {
 			e.answer(ok: false, result: nil, error: "history_owner_changed")
+			return
+		}
+		// PM ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
+		if !BeamioNativeKeySnapshot.isKnown {
+			historyWait(e, .session)
 			return
 		}
 		if historyLocked(account: recordAccount()) {
