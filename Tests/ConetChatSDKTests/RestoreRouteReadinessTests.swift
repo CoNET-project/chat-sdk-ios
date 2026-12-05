@@ -645,5 +645,33 @@ final class RestoreRouteReadinessTests: XCTestCase {
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "neutral restore never creates or claims a key")
 	}
 
+	/// A prepared key kept without a run (route-only ruling, r4) is not a conflict with a run: P-G gives no basis for `busy` here, so the restore is
+	/// `not_ready` as without a pending key. This pins the second `busy` trigger that d051f73 removed (PM-DECISION-ios-route-source-20261204, section 4).
+	/// The pending key is kept untouched.
+	func testAPendingKeyWithoutARunIsNotReadyNotBusy() {
+		let pending = BeamioChatPgpKeychain.PendingIdentity(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA,
+			idempotencyKey: "kept-without-run", seen: "synthetic", mode: "first")
+		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: account, pending))
+		XCTAssertFalse(BeamioFirstIdentityScheduler.isRunning(eoa: account))
+		BeamioConetChatModule.testRestoreEvaluation = .init(
+			state: "first_identity", failureClass: nil, code: nil, offerEntry: true, uiKey: nil,
+			armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil
+		)
+		defer { BeamioConetChatModule.testRestoreEvaluation = nil }
+		let terminal = expectation(description: "restore answer without a run")
+		BeamioConetChatModule.handleCommand(
+			["type": "pgpRestore", "reqId": "pending-without-run", "accountKey": account + ":default"],
+			emit: { _ in },
+			restoreReply: { envelope in
+				guard let event = envelope["event"] as? [String: Any], event["type"] as? String == "pgpRestoreResult" else { return }
+				XCTAssertEqual(event["code"] as? String, "not_ready")
+				XCTAssertEqual(event["state"] as? String, "undetermined")
+				terminal.fulfill()
+			}
+		)
+		wait(for: [terminal], timeout: 5)
+		XCTAssertEqual(BeamioChatPgpKeychain.loadPending(eoa: account), pending, "the kept pending key is not changed by the restore answer")
+	}
+
 }
 #endif

@@ -179,7 +179,7 @@ final class PureKeyAndExistingAccountTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		XCTAssertNil(BeamioNativeKeySnapshot.current()?.storageLock)
 		XCTAssertEqual(BeamioNativeKeySnapshot.current()?.unreadable, true)
-		XCTAssertEqual(answer(send(["type": "walletStatus", "reqId": 10130]), 10130), unreadableAnswer(10130))
+		XCTAssertEqual(answer(send(["type": "walletStatus", "reqId": 10130]), 10130), #"{"ok":true,"reqId":10130,"result":{"notReadyReason":"unreadable","reason":"snapshot_unreadable","status":"not_ready"},"type":"ack"}"#, "the snapshot judged the mark unreadable: the reason is kept")
 	}
 
 	// MARK: - 25.52X.4 already_exists carries the public account

@@ -122,7 +122,8 @@ enum BeamioPGPRestoreCommands {
 	/// - a present record of the same identity is `already_exists`; another identity is `not_ready`;
 	/// - an absent record is written and read back, and a failed write is rolled back.
 	static func writeLocal(eoa: String, evaluation e: Evaluation, stillUnlocked: () -> Bool = { true }) -> (code: String, state: String) {
-		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return ("not_ready", "undetermined") }
+		// P-G (protocol 3): the first-identity run holds the write slot: a neutral busy answer, not a terminal not_ready
+		guard BeamioPGPIdentityCreate.beginWrite(eoa: eoa) else { return ("busy", "undetermined") }
 		defer { BeamioPGPIdentityCreate.endWrite(eoa: eoa) }
 		guard let armor = e.armor, let publicArmor = e.chainPublicArmor, let subkey = e.chainSubkeyKeyID else {
 			return ("write_failed", "undetermined")

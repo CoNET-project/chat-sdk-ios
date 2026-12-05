@@ -411,6 +411,49 @@ public enum BeamioFirstIdentityCoordinator {
 		}
 	}
 
+	/// How a key without a known mailbox route is kept: `kept` (stored as the prepared identity, or the local record, or both), `otherKeyHeld` (only another
+	/// key is held locally, so this key is not stored and nothing is replaced), `failed` (a write or its read-back did not hold).
+	private enum KeepWithoutRoute { case kept, otherKeyHeld, failed }
+
+	/// Ruling r4 (route-only): a key that the chain confirms (a recovered one, or a held one) is kept locally when no mailbox route is known, so it is not
+	/// lost. It is written as the prepared identity (no route) unless another key is held there, and as the local record (no route) unless a record that
+	/// holds a key is there; each write is read back before it counts. The route is never guessed and nothing is activated; the answer stays route_unknown.
+	private static func keepKeyWithoutRoute(eoa: String, privateArmor: String, publicArmor: String, seen: String,
+	                                        pending: BeamioChatPgpKeychain.PendingIdentity?, isCurrent: () -> Bool) -> KeepWithoutRoute {
+		guard isCurrent(), !privateArmor.isEmpty, !publicArmor.isEmpty,
+		      let identity = BeamioPGPRegistrar.identityOf(publicArmor), !identity.subkeyKeyID.isEmpty else { return .failed }
+		// the prepared identity: already held for this key, or written; another key held there is never replaced
+		var stored = false
+		let heldPrivate = !(pending?.privateArmor.isEmpty ?? true)
+		let heldSameKey = heldPrivate && BeamioPGPRegistrar.sameKey(pending?.publicArmor ?? "", publicArmor)
+		if heldSameKey && pending?.privateArmor == privateArmor {
+			stored = true
+		} else if !(heldPrivate && !heldSameKey) {
+			let kept = BeamioChatPgpKeychain.PendingIdentity(
+				privateArmor: privateArmor, publicArmor: publicArmor, idempotencyKey: pending?.idempotencyKey ?? UUID().uuidString,
+				seen: seen, mode: "recover", routeKeyID: pending?.routeKeyID ?? "", routeArmor: ""
+			)
+			guard isCurrent(), BeamioChatPgpKeychain.savePending(eoa: eoa, kept), BeamioChatPgpKeychain.loadPending(eoa: eoa) == kept else { return .failed }
+			stored = true
+		}
+		// the local record: written when none is held, or only a public record of this same key is held (its entry domains are kept). A record that holds
+		// a key is never replaced.
+		let current = BeamioChatPgpKeychain.load(eoa: eoa)
+		let recordFree = current == nil || (current?.hasUserPrivate == false && BeamioPGPRegistrar.sameKey(current?.publicKeyArmor ?? "", publicArmor))
+		// Review r7 (5): a pending migration of the account keeps its own copy: no formal record is written here, the prepared identity stays.
+		if recordFree, !BeamioPGPRestoreCommands.migrationPending(eoa: eoa) {
+			let record = BeamioChatPgpKeychain.Secrets(
+				privateKeyArmor: privateArmor, publicKeyArmor: publicArmor, pgpKeyId: identity.subkeyKeyID,
+				routePublicKeyArmor: "", entryDomains: current?.entryDomains ?? [], siNodes: [], mailboxIp: "", eoa: eoa
+			)
+			guard isCurrent(), BeamioChatPgpKeychain.save(record), let back = BeamioChatPgpKeychain.load(eoa: eoa),
+			      back.privateKeyArmor == privateArmor, back.publicKeyArmor == publicArmor, !back.hasRoutePublic else { return .failed }
+			return .kept
+		}
+		if let current, current.hasUserPrivate, BeamioPGPRegistrar.sameKey(current.publicKeyArmor, publicArmor) { return .kept }
+		return stored ? .kept : .otherKeyHeld
+	}
+
 	/// The chain holds a registration that is not the local key (or the local key is missing). Its backup is opened with the account key and checked against
 	/// the chain key: that key is recovered. A backup that cannot be used rotates to one new key. An answer that cannot be decided now changes nothing.
 	private static func recoverOrRotate(eoa: String, chain: AddressPGPChain.Snapshot, record: BeamioChatPgpKeychain.Secrets?,
@@ -438,9 +481,17 @@ public enum BeamioFirstIdentityCoordinator {
 			} else if let pending, BeamioPGPRegistrar.sameKey(pending.publicArmor, chainPublic) {
 				route = pending.routeArmor
 			} else { route = "" }
-			guard !route.isEmpty else { return .retryLater("route_unknown") }
+			// Ruling (route-only, r4): a recovered key whose route is unknown is kept as the prepared key, so it is not lost. The route is never guessed and
+			// nothing is activated; the route-only upgrade stays out of this change. Its answer is route_unknown, which blocks neither Home nor history.
+			// Review r7 (e): the chain is read again before a key is kept without a route, so a key is written only while the chain still says what was read.
 			guard case .success(let latest) = readChain(eoa) else { return .retryLater("chain_read") }
 			if latest.snapshot != chain { return recoverOrRotate(eoa: eoa, chain: latest.snapshot, record: record, pending: pending, announce: announce, depth: depth + 1, isCurrent: isCurrent) }
+			guard !route.isEmpty else {
+				guard keepKeyWithoutRoute(eoa: eoa, privateArmor: armor, publicArmor: chainPublic, seen: BeamioPGPIdentityCreate.seenToken(chain),
+				                           pending: pending, isCurrent: isCurrent) != .failed
+				else { return .notReady("pending_write") }
+				return .retryLater("route_unknown")
+			}
 			announce(nil)
 			let restored = BeamioChatPgpKeychain.PendingIdentity(privateArmor: armor, publicArmor: chainPublic, idempotencyKey: UUID().uuidString,
 				seen: BeamioPGPIdentityCreate.seenToken(chain), mode: "recover", routeKeyID: pending?.routeKeyID ?? "", routeArmor: route)
@@ -500,8 +551,13 @@ public enum BeamioFirstIdentityCoordinator {
 	/// S6: the registered key becomes the local record with the route it was registered with.
 	private static func activated(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String, reason: String?,
 	                              isCurrent: () -> Bool = { true }) -> Outcome {
-		// a route that was never chosen (the key was found on the chain after a restart without it) is not guessed
-		guard !routeArmor.isEmpty else { return .retryLater("route_unknown") }
+		// a route that was never chosen (the key was found on the chain after a restart without it) is not guessed, and nothing is activated. The held key is
+		// kept, not dropped: it is stored locally without a route (ruling r4); the answer stays route_unknown.
+		guard !routeArmor.isEmpty else {
+			guard isCurrent() else { return .retryLater("stale_owner") }
+			return keepKeyWithoutRoute(eoa: eoa, privateArmor: pending.privateArmor, publicArmor: pending.publicArmor, seen: pending.seen,
+			                           pending: pending, isCurrent: isCurrent) == .failed ? .notReady("pending_write") : .retryLater("route_unknown")
+		}
 		guard isCurrent() else { return .retryLater("stale_owner") }
 		switch BeamioPGPIdentityCreate.activate(eoa: eoa, pending: pending, routeArmor: routeArmor, isCurrent: isCurrent) {
 		case .ok: return .activated(reason)
@@ -527,7 +583,7 @@ enum BeamioFirstIdentityScheduler {
 	static var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
 	static var now: () -> Date = { Date() }
 	/// Whether the account is ready in this session (G2). Replaced in tests.
-	static var gate: (String) -> Bool = { _ in BeamioConetChatModule.nativeGate() == .g2 }
+	static var gate: (String) -> Bool = { BeamioConetChatModule.firstIdentityGate(eoa: $0) }
 	/// One run of the coordinator. Replaced in tests.
 	static var run: (String, @escaping (String?) -> Void, @escaping () -> Bool) -> BeamioFirstIdentityCoordinator.Outcome = {
 		BeamioFirstIdentityCoordinator.run(eoa: $0, onWork: $1, isCurrent: $2)
@@ -535,22 +591,41 @@ enum BeamioFirstIdentityScheduler {
 	static var captureOwner: (String) -> (() -> Bool)? = { BeamioConetChatModule.captureFirstIdentityOwner(eoa: $0) }
 	/// Runs the schedule where it is called, instead of on a queue. Tests only.
 	static var synchronous = false
+#if BEAMIO_TEST_HOOKS
+	/// Test build only: a background run reads the test keychain from its own queue while the test runs (a data race in the test memory). Tests run
+	/// the schedule synchronously, or not at all, unless a test allows background runs.
+	static var backgroundRunsAllowedForTests = false
+#endif
+	/// Whether a run of the account is in flight in this process (the page restore answers busy while it is).
+	static func isRunning(eoa rawEoa: String) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		return running[rawEoa.lowercased()] != nil
+	}
 
 	private static let lock = NSLock()
-	private static var running: Set<String> = []
+	/// The run of each account: the token of the session that started it. A run of the same session is merged; a run of an older session is
+	/// replaced, and it stops at its next owner check (its `isCurrent` is false once the session is gone).
+	private static var running: [String: String] = [:]
 	/// The accounts whose `registered` or `failed` was reported in this process: nothing is reported for them again.
 	private static var terminal: Set<String> = []
 	private static let queue = DispatchQueue(label: "beamio.first-identity", qos: .utility)
 
-	static func kick(eoa rawEoa: String) {
+	static func kick(eoa rawEoa: String, token: String = "") {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty, BeamioPGPRegistrar.isConfigured else { return }
+#if BEAMIO_TEST_HOOKS
+		guard synchronous || backgroundRunsAllowedForTests else { return }
+#endif
 		guard let isCurrent = captureOwner(eoa) else { return }
 		lock.lock()
-		let started = running.insert(eoa).inserted
+		// R1 (addendum-4 S5): the run is no longer dropped. The same token is already running: merged, nothing starts.
+		if running[eoa] == token {
+			lock.unlock()
+			return
+		}
+		running[eoa] = token
 		lock.unlock()
-		guard started else { return }
-		let work = { runSchedule(eoa: eoa, isCurrent: isCurrent) }
+		let work = { runSchedule(eoa: eoa, token: token, isCurrent: isCurrent) }
 		if synchronous { work() } else { queue.async(execute: work) }
 	}
 
@@ -621,8 +696,13 @@ enum BeamioFirstIdentityScheduler {
 		}
 	}
 
-	static func runSchedule(eoa: String, isCurrent: @escaping () -> Bool) {
-		defer { lock.lock(); running.remove(eoa); lock.unlock() }
+	static func runSchedule(eoa: String, token: String = "", isCurrent: @escaping () -> Bool) {
+		// only the run that still owns the account's entry clears it: a replaced run leaves the newer entry alone
+		defer {
+			lock.lock()
+			if running[eoa] == token { running[eoa] = nil }
+			lock.unlock()
+		}
 		let schedule = Schedule(eoa: eoa)
 		for (index, delay) in delays.enumerated() {
 			if delay > 0 { schedule.wait(delay) }
@@ -639,9 +719,12 @@ enum BeamioFirstIdentityScheduler {
 			}, isCurrent)
 			switch outcome {
 			case .active:
-				// an identity that already exists: nothing is reported
+				// an identity that already exists: nothing is reported. The session takes its record (S6) when it has no route yet.
+				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				return
 			case .activated(let reason):
+				// S6: the session takes the new record's route and mailbox, and its listen starts when it can (the roster is there)
+				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				schedule.report("registered", reason: reason)
 				return
 			case .notFirst:
@@ -680,7 +763,7 @@ enum BeamioFirstIdentityScheduler {
 	/// Forgets the accounts of this process (the running set and the terminal latch), so that one test's `registered` does not silence the next (tests only).
 	static func forgetAccountsForTests() {
 		lock.lock()
-		running = []
+		running = [:]
 		terminal = []
 		lock.unlock()
 	}

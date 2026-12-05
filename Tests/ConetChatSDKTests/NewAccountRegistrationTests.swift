@@ -268,13 +268,16 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertEqual(try XCTUnwrap(BeamioChatPgpKeychain.load(eoa: eoa)).routePublicKeyArmor, routeArmor)
 	}
 
-	/// Without a route that was kept, a key found on the chain is not activated on a guess.
+	/// Without a route that was kept, a key found on the chain is not activated on a guess; the held key is kept locally without a route (route-only ruling r4).
 	func testAKeyFoundWithoutAKeptRouteIsNotActivatedOnAGuess() {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first")))
 		chain = [registered(publicA)]
 		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("route_unknown"))
-		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa))
-		XCTAssertNotNil(pendingNow)
+		// Peter-approved behaviour change (route-only ruling r4): the held key is kept as the local record, without a route; it is not activated.
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, privateA, "the held key is kept locally")
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.hasRoutePublic, false, "no route is guessed")
+		// The held prepared key is still the same key (the fixture seeds it, so this alone does not show the fix; the record assertion above does).
+		XCTAssertEqual(pendingNow?.privateArmor, privateA, "the held prepared key is kept")
 	}
 
 	/// A 4xx other than 409 is refused: no read back loop, nothing is sent again at once, the pending key stays.

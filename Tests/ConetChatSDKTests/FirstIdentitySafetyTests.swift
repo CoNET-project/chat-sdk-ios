@@ -250,7 +250,7 @@ final class FirstIdentitySafetyTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPIdentityCreate.prepare(eoa: FirstIdentityWorld.eoa, idempotencyKey: "other"), .failed("retry_write"))
 		XCTAssertEqual(BeamioPGPIdentityCreate.confirm(eoa: FirstIdentityWorld.eoa, idempotencyKey: "seed"), .idempotent)
 		let restore = BeamioPGPRestoreCommands.writeLocal(eoa: FirstIdentityWorld.eoa, evaluation: BeamioPGPRestoreCommands.retry())
-		XCTAssertEqual(restore.code, "not_ready")
+		XCTAssertEqual(restore.code, "busy") // P-G (protocol 3): a neutral answer while the run holds the write slot; it was not_ready (terminal)
 		XCTAssertFalse(BeamioPGPIdentityCreate.cancel(eoa: FirstIdentityWorld.eoa))
 		XCTAssertEqual(world.pending, before)
 		XCTAssertEqual(world.posts.count, 0)

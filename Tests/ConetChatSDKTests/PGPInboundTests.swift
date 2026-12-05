@@ -192,6 +192,11 @@ final class PGPInboundCommandTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()
+		BeamioConetChatModule.dropSessionForTests()
+		// events that an earlier test queued on the main queue are drained here, before this class sends its own command
+		let drained = expectation(description: "earlier queued events drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 5)
 	}
 
 	override func tearDown() {

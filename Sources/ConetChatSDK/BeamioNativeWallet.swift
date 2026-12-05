@@ -264,6 +264,11 @@ public enum BeamioNativeWallet {
 	/// The refusal of a session start (init, no-page listen) by the key-level check, fail closed: nil only when the key matches or there is no key.
 	/// `mismatch` answers needs_native_recovery; `unknown` answers not_ready. Nothing is created, deleted or changed.
 	static func sessionStartRefusal(eoa: String, place: String) -> String? {
+		sessionStartRefusalWithReason(eoa: eoa, place: place)?.code
+	}
+
+	/// `sessionStartRefusal` with the reason code of its verdict (a code only, never a key, an address or a record). The code is the same as before.
+	static func sessionStartRefusalWithReason(eoa: String, place: String) -> (code: String, reason: String)? {
 		let (verdict, reason) = verifyKeyAccountWithReason(eoa: eoa)
 		switch verdict {
 		case .matched, .noKey:
@@ -272,10 +277,10 @@ public enum BeamioNativeWallet {
 		case .mismatch:
 			refuseKeyAccountMismatch(where: place)
 			NSLog("[BeamioNativeWallet] sessionStartRefusal place=%@ verdict=%@ reason=%@ answer=needs_native_recovery", place, "\(verdict)", reason)
-			return "needs_native_recovery"
+			return ("needs_native_recovery", reason)
 		case .unknown:
 			NSLog("[BeamioNativeWallet] sessionStartRefusal place=%@ verdict=%@ reason=%@ answer=not_ready", place, "\(verdict)", reason)
-			return "not_ready"
+			return ("not_ready", reason)
 		}
 	}
 
