@@ -4620,19 +4620,26 @@ public enum BeamioConetChatModule {
 
 	private static func handleHistoryLoad(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? 0
-		guard let owner = currentSession(), owner.ready, let hist = owner.history else {
-			// This is only the load kick. The subsequent historyRead carries the PWA array contract.
-			NSLog("[BeamioConetChat] historyLoad unavailable stage=session")
-			ack(reqId, ok: true)
+		let options = body["options"] as? [String: Any]
+		if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() {
+			runHistoryLoad(reqId, options: options, hist: hist, owner: owner)
 			return
 		}
-		guard hist.isReady() else {
-			NSLog("[BeamioConetChat] historyLoad unavailable stage=history_store")
-			emitHistoryLoadAck(reqId, result: nil, error: nil, owner: owner)
-			return
+		// J67 pre-warm: the store may still be starting. Wait on a background lane up to the existing read wait;
+		// no immediate not-ready answer. The subsequent historyRead carries the PWA array contract.
+		DispatchQueue.global(qos: .userInitiated).async {
+			guard let (owner, hist) = awaitHistoryStore() else {
+				NSLog("[BeamioConetChat] historyLoad unavailable stage=session_wait_timeout")
+				ack(reqId, ok: true)
+				return
+			}
+			runHistoryLoad(reqId, options: options, hist: hist, owner: owner)
 		}
+	}
+
+	private static func runHistoryLoad(_ reqId: Int, options: [String: Any]?, hist: BeamioConetChatHistoryStore, owner: Session) {
 		hist.load(
-			options: body["options"] as? [String: Any],
+			options: options,
 			emitBuffer: { peer, entries, isTail in
 				self.emitHistoryLoadEvent([
 					"type": "event:historyBuffer",
@@ -4651,6 +4658,16 @@ public enum BeamioConetChatModule {
 				}
 			}
 		)
+	}
+
+	/// Waits (background only) for a ready session with a ready history store, up to `readRestoreWait`. nil on timeout or a lost session.
+	private static func awaitHistoryStore() -> (Session, BeamioConetChatHistoryStore)? {
+		let deadline = Date().addingTimeInterval(BeamioConetChatHistoryStore.readRestoreWait)
+		while true {
+			if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() { return (owner, hist) }
+			if Date() >= deadline { return nil }
+			Thread.sleep(forTimeInterval: 0.05)
+		}
 	}
 
 	private static func emitHistoryLoadAck(_ reqId: Int, result: [String: Any]?, error: String?, owner: Session) {
@@ -4691,17 +4708,23 @@ public enum BeamioConetChatModule {
 				emitEvent(["type": "event:log", "level": "info", "message": "historyRead.unbounded caller=\(caller)"])
 			}
 		}
-		guard let owner = currentSession(), owner.ready else {
-			NSLog("[BeamioConetChat] historyRead unavailable stage=session")
-			emitHistoryReadAck(reqId, entries: [], owner: nil)
+		if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() {
+			runHistoryRead(reqId, options: options, hist: hist, owner: owner)
 			return
 		}
-		guard let hist = owner.history, hist.isReady() else {
-			NSLog("[BeamioConetChat] historyRead unavailable stage=history_store")
-			emitHistoryReadAck(reqId, entries: [], owner: owner)
-			return
+		// J67 pre-warm: wait on a background lane up to the existing read wait, then return the array (or an empty array on timeout).
+		DispatchQueue.global(qos: .userInitiated).async {
+			guard let (owner, hist) = awaitHistoryStore() else {
+				NSLog("[BeamioConetChat] historyRead unavailable stage=session_wait_timeout")
+				emitHistoryReadAck(reqId, entries: [], owner: nil)
+				return
+			}
+			runHistoryRead(reqId, options: options, hist: hist, owner: owner)
 		}
-		hist.read(options: body["options"] as? [String: Any]) { outcome in
+	}
+
+	private static func runHistoryRead(_ reqId: Int, options: [String: Any]?, hist: BeamioConetChatHistoryStore, owner: Session) {
+		hist.read(options: options) { outcome in
 			if case .complete = outcome {
 				self.emitHistoryReadAck(reqId, entries: BeamioConetChatHistoryStore.displayEntries(outcome), owner: owner)
 			} else {
