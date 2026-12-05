@@ -75,41 +75,48 @@ extension BeamioPasscodeVault {
 	/// read now: retry, no repair), `no_record`, `not_set` (a device record), `record_invalid` (the record is unusable, or H is confirmed missing:
 	/// repair may follow), `wrong_passcode`.
 	public func shellUnlock(eoa rawEoa: String, passcode: [UInt8]) -> Result<BeamioShellUnlocked, BeamioShellPasscodeResult> {
+		shellUnlockJudged(eoa: rawEoa, passcode: passcode).result
+	}
+
+	/// The unlock, and whether the passcode was verified before it failed (table r5 section 14.3). `verified` is true only after the passcode layer
+	/// opened: a failure then is a storage failure of a right passcode. A wrong passcode, or a record that cannot be read before the check, is not verified.
+	/// `result` is exactly what `shellUnlock` answers: the codes and fields the page sees do not change.
+	func shellUnlockJudged(eoa rawEoa: String, passcode: [UInt8]) -> (result: Result<BeamioShellUnlocked, BeamioShellPasscodeResult>, verified: Bool) {
 		let eoa = rawEoa.lowercased()
 		switch shellRecord(eoa: eoa) {
-		case .absent: return .failure(.fail("no_record"))
-		case .unavailable: return .failure(.fail("not_ready"))
-		case .invalid: return .failure(.fail("record_invalid"))
-		case .device: return .failure(.fail("not_set"))
+		case .absent: return (.failure(.fail("no_record")), false)
+		case .unavailable: return (.failure(.fail("not_ready")), false)
+		case .invalid: return (.failure(.fail("record_invalid")), false)
+		case .device: return (.failure(.fail("not_set")), false)
 		case .passcode(let r):
 			guard let salt = r.salt, var p = BeamioPasscodeKDF.derive(passcode: passcode, salt: Array(salt)) else {
-				return .failure(.fail("not_ready"))
+				return (.failure(.fail("not_ready")), false)
 			}
 			let pKey = SymmetricKey(data: Data(p))
 			// A wrong passcode and a damaged blob look the same here: the tag fails. That is `wrong_passcode`; a repair is then offered by the
 			// page only after the UI unlock succeeded (§5.4).
 			guard let inner = try? BeamioPasscodeWrap.open(r.blob, key: pKey, aad: BeamioPasscodeWrap.aadP(eoa: eoa)) else {
 				BeamioNativeWallet.wipe(&p)
-				return .failure(.fail("wrong_passcode"))
+				return (.failure(.fail("wrong_passcode")), false)
 			}
 			guard var bundle = try? hardware.unwrap(inner, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa)) else {
 				BeamioNativeWallet.wipe(&p)
 				// The passcode layer opened, so the passcode is right. H: confirmed missing is `record_invalid`; any other failure is not_ready.
 				// Missing for certain: record_invalid (repair may follow). Present but not usable now, or unknown: not_ready (retry; no repair, no overwrite).
-				return .failure(.fail(hardware.keyState(eoa: eoa) == .absent ? "record_invalid" : "not_ready"))
+				return (.failure(.fail(hardware.keyState(eoa: eoa) == .absent ? "record_invalid" : "not_ready")), true)
 			}
 			var phrase: [UInt8]?
 			if let blob = r.mnemonicBlob {
 				guard let plain = try? BeamioPasscodeWrap.open(blob, key: pKey, aad: BeamioPasscodeWrap.aadM(eoa: eoa)) else {
 					BeamioNativeWallet.wipe(&p)
 					BeamioNativeWallet.wipe(&bundle)
-					return .failure(.fail("record_invalid"))
+					return (.failure(.fail("record_invalid")), true)
 				}
 				phrase = [UInt8](plain)
 			}
 			let unlocked = BeamioShellUnlocked(bundle: [UInt8](bundle), pKey: p, phrase: phrase)
 			BeamioNativeWallet.wipe(&bundle)
-			return .success(unlocked)
+			return (.success(unlocked), true)
 		}
 	}
 

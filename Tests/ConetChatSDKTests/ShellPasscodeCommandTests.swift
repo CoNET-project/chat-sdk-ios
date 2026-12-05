@@ -190,6 +190,45 @@ final class ShellPasscodeCommandTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a replayed request is not parked again")
 	}
 
+	/// table r5 section 14.3 (item 2): `verified` is set only after the passcode layer opened. A wrong passcode is not verified; a right passcode whose
+	/// key then cannot be unwrapped is. The page's answer (the code) is the same as before the split.
+	func testOnlyAFailureAfterThePasscodeOpensIsVerified() {
+		_ = provision()
+		let vault = BeamioPasscodeSession.shared.vault!
+		let wrong = vault.shellUnlockJudged(eoa: account, passcode: Array(pass2.utf8))
+		XCTAssertFalse(wrong.verified, "a wrong passcode is not verified")
+		guard case .failure(.fail(let wrongCode, _)) = wrong.result else { return XCTFail("wrong passcode must fail") }
+		XCTAssertEqual(wrongCode, "wrong_passcode")
+
+		hardware.present.remove(account)
+		let right = vault.shellUnlockJudged(eoa: account, passcode: Array(pass.utf8))
+		XCTAssertTrue(right.verified, "the passcode opened: the failure after it is verified")
+		guard case .failure(.fail(let code, _)) = right.result else { return XCTFail("the unwrap must fail without the key") }
+		XCTAssertEqual(code, "record_invalid", "the page's code is unchanged")
+	}
+
+	/// item 2 through the real command: a right passcode whose key cannot be unwrapped ends the parked LOCKED history wait with its kind code.
+	/// The passcodeUnlock reply keeps its code (record_invalid). A wrong passcode keeps the wait (the F6 test).
+	func testAVerifiedStorageFailureEndsTheLockedHistoryWaitAndTheReplyIsUnchanged() {
+		_ = provision()
+		BeamioPasscodeSession.shared.lockAll()
+		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
+		var answered = false
+		var answerError: String?
+		let entry = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
+			reqId: "item2-store", kind: .read, command: "historyRead", owner: nil,
+			serve: { _ in }, reply: { _, _, err in answered = true; answerError = err })
+		entry.wait = .locked
+		BeamioConetChatModule.historyParks.park(entry)
+
+		hardware.present.remove(account)
+		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
+		XCTAssertEqual(ack?["error"] as? String, "record_invalid", "the passcodeUnlock reply is unchanged")
+		XCTAssertTrue(answered, "the verified storage failure ends the LOCKED wait")
+		XCTAssertEqual(answerError, "history_read_failed", "with the wait's kind code")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
+	}
+
 	func testUnlockAnswersAndAsksForRepairOnlyWhereTheFrozenTableSays() {
 		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "no_record")
 		XCTAssertEqual(events(ofType: "nativeRepairRequest").last?["cause"] as? String, "no_record")

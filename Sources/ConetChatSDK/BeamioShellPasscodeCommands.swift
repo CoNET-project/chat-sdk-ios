@@ -227,7 +227,8 @@ public enum BeamioShellPasscodeCommands {
 				finish(result) { [:] }
 			}
 		case "passcodeUnlock":
-			switch vault.shellUnlock(eoa: eoa, passcode: secrets["passcode"] ?? []) {
+			let judged = vault.shellUnlockJudged(eoa: eoa, passcode: secrets["passcode"] ?? [])
+			switch judged.result {
 			case .success(let unlocked):
 				session.install(eoa: eoa, bundle: unlocked.bundle, mnemonicKey: unlocked.pKey)
 				unlocked.wipe()
@@ -237,6 +238,9 @@ public enum BeamioShellPasscodeCommands {
 			case .failure(let result):
 				finish(result) { [:] }
 				if case .fail(let code, _) = result, let cause = repairCause(code) { requestRepair(eoa: eoa, cause: cause, emit: emit) }
+				// table r5 section 14.3: only a failure after the passcode was verified ends the LOCKED history waits (with their kind code).
+				// A wrong passcode does not (table r5 section 14.1).
+				if judged.verified { BeamioConetChatModule.endHistoryLockedWaitsAfterStorageFailure() }
 			}
 		case "passcodeChange":
 			let result = vault.shellChange(eoa: eoa, oldPasscode: secrets["oldPasscode"] ?? [], newPasscode: secrets["newPasscode"] ?? [])

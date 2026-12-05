@@ -4890,6 +4890,13 @@ public enum BeamioConetChatModule {
 		drainHistoryWaits()
 	}
 
+	/// A right passcode whose record could not be opened (table r5 section 14.3): the LOCKED waits of the current session, and of no owner yet, end
+	/// with their kind code. Waits of another session are not touched.
+	static func endHistoryLockedWaitsAfterStorageFailure() {
+		let current = currentSession()
+		historyParks.failWhere({ $0.wait == .locked && ($0.owner == nil || $0.owner === current) }, code: { $0.kind.failCode })
+	}
+
 	/// prepare false: the STORE waits end with their error at once (r2 section 6).
 	static func endHistoryStoreWaits() {
 		historyParks.failWhere({ $0.wait == .store }, code: { $0.kind.failCode })
