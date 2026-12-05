@@ -117,12 +117,18 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 	}
 
 	/// Whole-history read keeps the PWA array shape under an unknown snapshot.
-	func testHistoryReadAnswersEmptyArrayWhileUnknown() {
+	/// table r2: at G0 the history read keeps its no_key error (it is not answered with an empty array). The end event of a wait is
+	/// the teardown (history_owner_changed) for a parked request.
+	func testHistoryReadIsParkedWhileUnknownNotAnsweredWithAnEmptyArray() {
 		BeamioNativeWallet.keyStore = CountingStore(account: account, key: keyData)
 		BeamioNativeKeySnapshot.pinUnknownForTests(true)
-		defer { BeamioNativeKeySnapshot.pinUnknownForTests(false) }
+		defer {
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+			BeamioNativeKeySnapshot.pinUnknownForTests(false)
+		}
+		// this fixture has no session and the gate is G0 (no key record judged): the answer is the gate's own error, no_key (table r2 G0 row)
 		XCTAssertEqual(answer(send(["type": "historyRead", "reqId": 9722]), 9722),
-		               #"{"ok":true,"reqId":9722,"result":[],"type":"ack"}"#)
+		               #"{"error":"no_key","ok":false,"reqId":9722,"type":"ack"}"#)
 	}
 
 	/// Y.88 class E (unknown snapshot): a key-store command answers not_ready once, reads nothing and writes nothing.

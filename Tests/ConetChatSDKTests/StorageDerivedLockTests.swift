@@ -216,8 +216,9 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioNativeWallet.keyStore = store
 		BeamioNativeKeySnapshot.markStore = store
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
-		XCTAssertEqual(answer(send(["type": "historyRead", "reqId": 9950]), 9950),
-		               #"{"ok":true,"reqId":9950,"result":[],"type":"ack"}"#)
+		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
+		// table r2 (J71/J72): parked under the storage lock, not answered with an empty array (the vector row is pending a spec update)
+		XCTAssertTrue(answer(send(["type": "historyRead", "reqId": 9950]), 9950).hasPrefix("none"), "parked, not answered")
 	}
 
 	/// Y.88 class B (storage lock): the three entry commands answer not_ready once, and nothing is read or written.

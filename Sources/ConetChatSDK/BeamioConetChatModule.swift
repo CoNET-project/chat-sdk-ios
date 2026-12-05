@@ -153,7 +153,7 @@ public enum BeamioConetChatModule {
 
 	private static let lock = NSLock()
 	private static var session: Session?
-	private static var emit: WebEmit?
+	static var emit: WebEmit?
 	private static var pendingFirstIdentityTerminal: [String: [String: Any]] = [:]
 	private static let listen = BeamioConetChatListenSession()
 	private static var voiceSessions = Set<String>()
@@ -384,7 +384,7 @@ public enum BeamioConetChatModule {
 		if gate == .g0 || gate == .g1, type == "clearIdentity", BeamioNativeClearPending.isSet() { return nil }
 		if gate == .g0 { return "no_key" }
 		// walletCredential is available at G1 and G2 (第 4 項 (d);): its own checks answer the rest.
-		if gate == .g1, type != "init", type != "walletCredential" { return "not_ready" }
+		if gate == .g1, type != "init", type != "walletCredential", !historyParkCommands.contains(type) { return "not_ready" }
 		return nil
 	}
 
@@ -808,6 +808,7 @@ public enum BeamioConetChatModule {
 			let s = Session()
 			s.eoa = account.lowercased()
 			s.ready = true
+			drainHistoryWaits()
 			session = s
 		} else {
 			session = nil
@@ -1007,7 +1008,7 @@ public enum BeamioConetChatModule {
 			// bundle in memory (the passcode was not provided): nothing that needs the key can succeed, and the answer says so, as `not_ready` with the reason
 			// `passcode_not_provided` (retryable once the UI provides the passcode), never as `locked` or no key. A record that cannot be read at all is
 			// `unknown` in `appState` and is reported by the command's own check.
-			if gate == .g2, let account = recordAccount(), BeamioPasscodeSession.shared.appState(eoa: account) == .locked {
+			if gate == .g2, !historyParkCommands.contains(type), let account = recordAccount(), BeamioPasscodeSession.shared.appState(eoa: account) == .locked {
 				refuse("not_ready", reason: "passcode_not_provided")
 				return
 			}
@@ -1020,14 +1021,10 @@ public enum BeamioConetChatModule {
 			// at G2 a storage-derived Locked answers historyRead with a valid empty array. Other local-history APIs
 			// retain their typed not_ready result; no data is read before this storage check.
 			// data and before the parameters. The page reads `source`, not `ok`.
-			if gate == .g2, historyReadCommands.contains(type), let account = recordAccount(),
+			if gate == .g2, type == "historyListConversations", let account = recordAccount(),
 			   BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable {
 				if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-					if type == "historyRead" {
-						answer(["type": "ack", "reqId": echo, "ok": true, "result": []])
-					} else {
-						answer(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
-					}
+					answer(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["source": "not_ready"], error: nil))
 				}
 				return
 			}
@@ -1610,6 +1607,7 @@ public enum BeamioConetChatModule {
 			// `historyApi: 2` = streamed `event:historyBuffer`, array `historyRead`, sendId-idempotent append.
 			// `localApi: 1` = historyOpenConversation / LoadOlder / ReportLayout / ClearCache / FullSync.
 			s.ready = true
+			drainHistoryWaits()
 			initAnswerLog(reqId, ok: true, code: "ok", since: since)
 			emitEvent(["type": "ready", "reqId": reqId, "result": readyResult()])
 			initStageLog(reqId, "ready", "emitted=true attach=\(attach)")
@@ -1671,6 +1669,12 @@ public enum BeamioConetChatModule {
 	/// can listen (no wallet key, PGP key, route key or roster).
 	@discardableResult
 	public static func startFromStore(reason: String) -> Bool {
+		let started = startFromStoreAttempt(reason: reason)
+		if started { drainHistoryWaits() } else { endHistorySessionWaits() }
+		return started
+	}
+
+	private static func startFromStoreAttempt(reason: String) -> Bool {
 		// under a storage-derived Locked, no page-less listen is started or resumed.
 		if BeamioNativeWallet.storageDerivedLocked(eoa: BeamioNativeAccountPointer.get()) { return false }
 		let pointer = normalizeAddress(BeamioNativeAccountPointer.get())
@@ -1883,7 +1887,12 @@ public enum BeamioConetChatModule {
 	/// The prepare of the history store and the unlock of the local library (spec 6.4). Runs beside the PGP run.
 	static func prepareHistory(session s: Session) {
 		s.history?.prepare { ok in
-			if ok { unlockLocalLibrary(session: s) }
+			if ok {
+				unlockLocalLibrary(session: s)
+				drainHistoryWaits()
+			} else {
+				endHistoryStoreWaits()
+			}
 		}
 	}
 
@@ -3262,6 +3271,18 @@ public enum BeamioConetChatModule {
 	/// Nothing is read from the store or written by these answers. The envelope and the credential check keep their order.
 	/// Returns true when it answered.
 	private static func answerKeyStateRefusal(_ body: [String: Any], snapshotUnknown: Bool, deliver: ([String: Any]) -> Void) -> Bool {
+		if let type = body["type"] as? String, historyParkCommands.contains(type) {
+			// table r2: with no session or a locked key the history command waits (LOCKED or SESSION), it is not answered not_ready.
+			// G0 (no key record on the device) keeps its error answer no_key (the gate's own answer).
+			if nativeGate() == .g0 {
+				if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
+					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "no_key"))
+				}
+				return true
+			}
+			historyPark(body, command: type)
+			return true
+		}
 		let type = String(body["type"] as? String ?? "")
 		if type == "shellRecordRead" || type == "shellRecordWrite" {
 			handleShellRecordCommand(body, originAllowed: true)
@@ -4625,26 +4646,106 @@ public enum BeamioConetChatModule {
 		(1...128).contains(value.utf8.count) && value.utf8.allSatisfy { (0x21...0x7e).contains($0) }
 	}
 
-	private static func handleHistoryLoad(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? 0
-		let options = body["options"] as? [String: Any]
-		if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() {
-			runHistoryLoad(reqId, options: options, hist: hist, owner: owner)
+	// MARK: - History waits (table r2: J71 and J72)
+
+	/// The four history commands that wait for their end event instead of answering not_ready (table r2 section 1). `historyListConversations` is not
+	/// among them: its gate answer is kept, pending the PM ruling (r2 section 7 f).
+	static let historyParkCommands: Set<String> = ["historyRead", "historyLoad", "historyLoadOlder", "historyOpenConversation"]
+
+	/// The waits of this process. A request is not bound to one session (r2 section 3): its owner is set when a session serves it.
+	static let historyParks = HistoryParkRegistry<Session>()
+
+	/// Parks one history request and serves it once. The serve answers, or parks again with the wait its state needs.
+	static func historyPark(_ body: [String: Any], command: String) {
+		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
+		let kind: HistoryParkRegistry<Session>.Kind
+		switch command {
+		case "historyRead": kind = .read
+		case "historyLoad": kind = .load
+		default: kind = .page
+		}
+		let entry = HistoryParkRegistry<Session>.Entry(
+			reqId: echo, kind: kind, command: command, owner: nil,
+			serve: { e in serveHistory(e, body: body) },
+			reply: { ok, result, error in emitHistoryReply(reqId: echo, ok: ok, result: result, error: error) }
+		)
+		serveHistory(entry, body: body)
+	}
+
+	private static func historyWait(_ e: HistoryParkRegistry<Session>.Entry, _ wait: HistoryParkRegistry<Session>.Wait) {
+		e.wait = wait
+		historyParks.park(e)
+	}
+
+	/// The account whose key the history needs is locked (a passcode not provided, a storage-derived lock, or an unknown snapshot).
+	private static func historyLocked(account: String?) -> Bool {
+		if BeamioNativeKeySnapshot.current()?.storageLock != nil || !BeamioNativeKeySnapshot.isKnown { return true }
+		guard let account else { return false }
+		if BeamioPasscodeSession.shared.appState(eoa: account) == .locked { return true }
+		return BeamioNativeWallet.keyStore.keyRecordState(eoa: account) == .unreadable
+	}
+
+	/// One serve of a history request (table r2 section 3). The order: a replaced owner ends with history_owner_changed; a locked key waits LOCKED;
+	/// no session waits SESSION; a session without its store waits STORE; otherwise the command runs.
+	private static func serveHistory(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any]) {
+		if let owner = e.owner, currentSession() !== owner {
+			e.answer(ok: false, result: nil, error: "history_owner_changed")
 			return
 		}
-		// J67 pre-warm: the store may still be starting. Wait on a background lane up to the existing read wait;
-		// no immediate not-ready answer. The subsequent historyRead carries the PWA array contract.
-		DispatchQueue.global(qos: .userInitiated).async {
-			guard let (owner, hist) = awaitHistoryStore() else {
-				NSLog("[BeamioConetChat] historyLoad unavailable stage=session_wait_timeout")
-				ack(reqId, ok: true)
+		if historyLocked(account: recordAccount()) {
+			historyWait(e, .locked)
+			return
+		}
+		guard let s = currentSession() else {
+			historyWait(e, .session)
+			return
+		}
+		if e.owner == nil { e.owner = s }
+		guard s.ready else {
+			historyWait(e, .session)
+			return
+		}
+		if e.command == "historyLoadOlder" || e.command == "historyOpenConversation" {
+			guard let local = s.localStore else {
+				historyWait(e, .store)
 				return
 			}
-			runHistoryLoad(reqId, options: options, hist: hist, owner: owner)
+			guard local.isUnlocked else {
+				historyWait(e, .locked)
+				return
+			}
+			runHistoryPage(e, body: body, local: local)
+			return
+		}
+		guard let hist = s.history, hist.isReady() else {
+			historyWait(e, .store)
+			return
+		}
+		if e.command == "historyLoad" {
+			runHistoryLoad(e, body: body, hist: hist, owner: s)
+		} else {
+			runHistoryRead(e, body: body, hist: hist)
 		}
 	}
 
-	private static func runHistoryLoad(_ reqId: Int, options: [String: Any]?, hist: BeamioConetChatHistoryStore, owner: Session) {
+	private static func runHistoryRead(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore) {
+		let options = body["options"] as? [String: Any]
+		hist.read(options: options) { outcome in
+			switch outcome {
+			case .complete:
+				e.answer(ok: true, result: BeamioConetChatHistoryStore.displayEntries(outcome).map(\.json), error: nil)
+			case .notReady:
+				// the store is not prepared: it waits for the prepared event (STORE), it is not answered
+				historyWait(e, .store)
+			case .sourceUnavailable:
+				NSLog("[BeamioConetChat] historyRead failed stage=source_unavailable")
+				e.answer(ok: false, result: nil, error: "history_read_failed")
+			}
+		}
+	}
+
+	private static func runHistoryLoad(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], hist: BeamioConetChatHistoryStore, owner: Session) {
+		let options = body["options"] as? [String: Any]
 		hist.load(
 			options: options,
 			emitBuffer: { peer, entries, isTail in
@@ -4656,37 +4757,76 @@ public enum BeamioConetChatModule {
 			done: { outcome in
 				switch outcome {
 				case .complete:
-					self.emitHistoryLoadAck(reqId, result: nil, error: nil, owner: owner)
-				case .notReady, .sourceUnavailable:
-					// A load ACK accepts the request; it is not the data result. Keep read failures
-					// observable locally, then let historyRead return the explicit display array.
+					// success: `result` is null; the data went out as historyBuffer events
+					e.answer(ok: true, result: NSNull(), error: nil)
+				case .notReady:
+					historyWait(e, .store)
+				case .sourceUnavailable:
 					NSLog("[BeamioConetChat] historyLoad incomplete")
-					self.emitHistoryLoadAck(reqId, result: nil, error: nil, owner: owner)
+					e.answer(ok: false, result: nil, error: "history_load_incomplete")
 				}
 			}
 		)
 	}
 
-	/// Waits (background only) for a ready session with a ready history store, up to `readRestoreWait`. nil on timeout or a lost session.
-	private static func awaitHistoryStore() -> (Session, BeamioConetChatHistoryStore)? {
-		let deadline = Date().addingTimeInterval(BeamioConetChatHistoryStore.readRestoreWait)
-		while true {
-			if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() { return (owner, hist) }
-			if Date() >= deadline { return nil }
-			Thread.sleep(forTimeInterval: 0.05)
+	/// historyLoadOlder and historyOpenConversation: the page of the local store. The parameters were checked before the request was parked.
+	/// A cursor that does not decode is `bad_request` (r2 ruling J74 item 2); any other read failure is `history_read_failed`.
+	private static func runHistoryPage(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], local: BeamioConetChatLocalStore) {
+		guard let conv = (body["convKey"] as? String)?.lowercased(), !conv.isEmpty,
+		      let vp = parseViewport(body["viewport"]) else {
+			e.answer(ok: false, result: nil, error: "bad_request")
+			return
+		}
+		if e.command == "historyOpenConversation" {
+			e.answer(ok: true, result: pageJSON(local.openConversation(convKey: conv, viewport: vp)), error: nil)
+			return
+		}
+		guard let cursor = body["cursor"] as? String, !cursor.isEmpty else {
+			e.answer(ok: false, result: nil, error: "bad_request")
+			return
+		}
+		do {
+			e.answer(ok: true, result: pageJSON(try local.loadOlder(convKey: conv, cursor: cursor, viewport: vp)), error: nil)
+		} catch BeamioChatLocalError.cursorInvalid {
+			e.answer(ok: false, result: nil, error: "bad_request")
+		} catch {
+			e.answer(ok: false, result: nil, error: "history_read_failed")
 		}
 	}
 
-	private static func emitHistoryLoadAck(_ reqId: Int, result: [String: Any]?, error: String?, owner: Session) {
+	/// The one answer of a history request: `ok` with its result (null for historyLoad), or `ok:false` with its code.
+	private static func emitHistoryReply(reqId: Any, ok: Bool, result: Any?, error: String?) {
 		let event: [String: Any]
-		if let error {
-			event = BeamioChatRouteRegister.ackEnvelope(reqId: reqId, result: nil, error: error)
-		} else if let result {
-			event = BeamioChatRouteRegister.ackEnvelope(reqId: reqId, result: result, error: nil)
+		if ok {
+			event = ["type": "ack", "reqId": reqId, "ok": true, "result": result ?? NSNull()]
 		} else {
-			event = ["type": "ack", "reqId": reqId, "ok": true]
+			event = ["type": "ack", "reqId": reqId, "ok": false, "error": error ?? "history_read_failed"]
 		}
-		emitHistoryLoadEvent(event, owner: owner)
+		emitEvent(event)
+	}
+
+	/// The end events of the waits (table r2 section 6). Dispatched to the main queue: a drain never runs under a lock of the caller.
+	static func drainHistoryWaits() {
+		DispatchQueue.main.async { historyParks.drain() }
+	}
+
+	/// startFromStore false: the SESSION waits end with their error (r2 section 6).
+	static func endHistorySessionWaits() {
+		historyParks.failWhere({ $0.wait == .session }, code: { $0.kind.failCode })
+	}
+
+	/// prepare false: the STORE waits end with their error at once (r2 section 6).
+	static func endHistoryStoreWaits() {
+		historyParks.failWhere({ $0.wait == .store }, code: { $0.kind.failCode })
+	}
+
+	/// Teardown (logout, account switch of the session): every wait ends with history_owner_changed; nothing is left behind (r2 section 3).
+	static func endHistoryWaitsForTeardown() {
+		historyParks.failWhere({ _ in true }, code: { _ in "history_owner_changed" })
+	}
+
+	private static func handleHistoryLoad(_ body: [String: Any]) {
+		historyPark(body, command: "historyLoad")
 	}
 
 	private static func emitHistoryLoadEvent(_ event: [String: Any], owner: Session) {
@@ -4702,7 +4842,6 @@ public enum BeamioConetChatModule {
 	private static var unboundedCallers = Set<String>()
 
 	private static func handleHistoryRead(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? 0
 		// Spec 12.2 stage one: a call without `limit` keeps its full result and is counted, not refused.
 		let options = body["options"] as? [String: Any]
 		if BeamioConetChatHistoryStore.intValue(options?["limit"]) == nil {
@@ -4715,54 +4854,7 @@ public enum BeamioConetChatModule {
 				emitEvent(["type": "event:log", "level": "info", "message": "historyRead.unbounded caller=\(caller)"])
 			}
 		}
-		if let owner = currentSession(), owner.ready, let hist = owner.history, hist.isReady() {
-			runHistoryRead(reqId, options: options, hist: hist, owner: owner)
-			return
-		}
-		// J67 pre-warm: wait on a background lane up to the existing read wait, then return the array (or an empty array on timeout).
-		DispatchQueue.global(qos: .userInitiated).async {
-			guard let (owner, hist) = awaitHistoryStore() else {
-				NSLog("[BeamioConetChat] historyRead unavailable stage=session_wait_timeout")
-				emitHistoryReadError(reqId, error: "history_read_unavailable", owner: nil)
-				return
-			}
-			runHistoryRead(reqId, options: options, hist: hist, owner: owner)
-		}
-	}
-
-	private static func runHistoryRead(_ reqId: Int, options: [String: Any]?, hist: BeamioConetChatHistoryStore, owner: Session) {
-		hist.read(options: options) { outcome in
-			if case .complete = outcome {
-				self.emitHistoryReadAck(reqId, entries: BeamioConetChatHistoryStore.displayEntries(outcome), owner: owner)
-			} else {
-				// Presentation contract: no usable rows is an explicit array. The log retains the
-				// unavailable outcome; this answer does not update the chain pointer or claim no record.
-				// Failures are answered as ok:false with the codes the Android SDK already publishes (no new code):
-				// a read that could not reach any row is history_read_failed; a store that is not ready is history_read_unavailable.
-				// An empty history is `.complete([])` above, so a genuinely empty page is still an array.
-				let stage: String
-				let error: String
-				switch outcome {
-				case .notReady: stage = "not_ready"; error = "history_read_unavailable"
-				case .sourceUnavailable: stage = "source_unavailable"; error = "history_read_failed"
-				case .complete: stage = "complete"; error = "history_read_failed"
-				}
-				NSLog("[BeamioConetChat] historyRead unavailable stage=%@", stage)
-				self.emitHistoryReadError(reqId, error: error, owner: owner)
-			}
-		}
-	}
-
-	private static func emitHistoryReadError(_ reqId: Int, error: String, owner: Session?) {
-		let event: [String: Any] = ["type": "ack", "reqId": reqId, "ok": false, "error": error]
-		if let owner { emitHistoryLoadEvent(event, owner: owner) }
-		else { ack(reqId, ok: false, error: error) }
-	}
-
-	private static func emitHistoryReadAck(_ reqId: Int, entries: [BeamioConetChatHistoryStore.Entry], owner: Session?) {
-		let event: [String: Any] = ["type": "ack", "reqId": reqId, "ok": true, "result": entries.map(\.json)]
-		if let owner { emitHistoryLoadEvent(event, owner: owner) }
-		else { ack(reqId, ok: true, result: []) }
+		historyPark(body, command: "historyRead")
 	}
 
 	private static func handleHistoryAppend(_ body: [String: Any]) {
@@ -4801,38 +4893,21 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func handleHistoryOpenConversation(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? 0
-		guard let local = currentSession()?.localStore else {
-			ack(reqId, ok: false, error: "not_ready")
+		// the parameters are checked before any wait: a malformed request is bad_request at once
+		guard let conv = (body["convKey"] as? String)?.lowercased(), !conv.isEmpty, parseViewport(body["viewport"]) != nil else {
+			if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) { emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")) }
 			return
 		}
-		guard let conv = (body["convKey"] as? String)?.lowercased(), !conv.isEmpty,
-		      let vp = parseViewport(body["viewport"])
-		else {
-			ack(reqId, ok: false, error: "bad_request")
-			return
-		}
-		ack(reqId, ok: true, result: pageJSON(local.openConversation(convKey: conv, viewport: vp)))
+		historyPark(body, command: "historyOpenConversation")
 	}
 
 	private static func handleHistoryLoadOlder(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? 0
-		guard let local = currentSession()?.localStore else {
-			ack(reqId, ok: false, error: "not_ready")
-			return
-		}
 		guard let conv = (body["convKey"] as? String)?.lowercased(), !conv.isEmpty,
-		      let cursor = body["cursor"] as? String, !cursor.isEmpty,
-		      let vp = parseViewport(body["viewport"])
-		else {
-			ack(reqId, ok: false, error: "bad_request")
+		      let cursor = body["cursor"] as? String, !cursor.isEmpty, parseViewport(body["viewport"]) != nil else {
+			if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) { emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")) }
 			return
 		}
-		do {
-			ack(reqId, ok: true, result: pageJSON(try local.loadOlder(convKey: conv, cursor: cursor, viewport: vp)))
-		} catch {
-			ack(reqId, ok: false, error: "\(error)" == "cursorInvalid" ? "cursor_invalid" : "load_failed")
-		}
+		historyPark(body, command: "historyLoadOlder")
 	}
 
 	private static func handleHistoryReportLayout(_ body: [String: Any]) {
@@ -5550,6 +5625,7 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func destroy() {
+		endHistoryWaitsForTeardown()
 		listen.stop()
 		lock.lock()
 		session?.destroyed = true

@@ -129,7 +129,8 @@ final class PGPBridgeGroupCTests: XCTestCase {
 		let events = dispatch(request)
 		restore()
 		XCTAssertEqual(events.filter { $0["reqId"] as? String == reqId }.count, 1, "A-08: one answer")
-		let differing = try GroupCVector.differences(row: row, answers: events)
+		// only this row's answers: an end event of another test's parked request may arrive on the main queue (history waits, J71)
+		let differing = try GroupCVector.differences(row: row, answers: events.filter { $0["reqId"] as? String == reqId })
 		print("GROUP-A-RUN A-08: \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
 		XCTAssertTrue(differing.isEmpty, "A-08: the answers differ from the vector in \(differing.joined(separator: ", "))")
 	}

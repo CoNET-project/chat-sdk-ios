@@ -69,7 +69,11 @@ public final class BeamioPasscodeSession {
 			if var m = mnemonicKeys.removeValue(forKey: eoa) { for i in m.indices { m[i] = 0 } }
 		}
 		lock.unlock()
-		if committed { vault?.discardPasscodeRecord(eoa: eoa) }
+		if committed {
+			vault?.discardPasscodeRecord(eoa: eoa)
+			// J74 (ruling): a committed supersede is an unlock event for the LOCKED waits
+			BeamioConetChatModule.drainHistoryWaits()
+		}
 	}
 
 	/// True when a passcode is set and the account is not unlocked. Wallet and chat commands are refused then (T-77).
@@ -98,6 +102,8 @@ public final class BeamioPasscodeSession {
 			BeamioNativeWallet.wipe(&mnemonicKeys[eoa, default: []])
 			mnemonicKeys[eoa] = mnemonicKey.map { Self.ownedCopy($0) }
 		}
+		// J72/J74: an unlock event for the LOCKED history waits
+		BeamioConetChatModule.drainHistoryWaits()
 	}
 
 	/// A byte array in storage that nothing else references.

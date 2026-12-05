@@ -119,6 +119,16 @@ final class StorageLockedVectorTests: XCTestCase {
 			let reqId = 9600 + index
 			let events = dispatch(["type": name, "reqId": reqId])
 			restore()
+			if name == "historyRead" || name == "historyLoad" {
+				// table r2 (J71/J72): parked under the storage lock, not answered; the vector row is pending a spec update (reported to the PM)
+				XCTAssertTrue(events.filter { $0["reqId"] as? Int == reqId }.isEmpty, "\(name): parked, not answered")
+				BeamioConetChatModule.endHistoryWaitsForTeardown()
+				continue
+			}
+			if name == "historyLoadOlder" || name == "historyOpenConversation" {
+				XCTAssertEqual(events.first { $0["reqId"] as? Int == reqId }?["error"] as? String, "bad_request", "\(name): parameters missing")
+				continue
+			}
 			XCTAssertEqual(events.count, 1, "\(name): one answer")
 			let ack = events.first { $0["reqId"] as? Int == reqId }
 			XCTAssertEqual(ack?["type"] as? String, "ack", name)
