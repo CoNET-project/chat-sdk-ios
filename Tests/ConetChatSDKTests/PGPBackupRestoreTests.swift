@@ -48,14 +48,17 @@ final class PGPBackupRestoreTests: XCTestCase {
 		}
 	}
 
-	/// D-2 is intentionally resolved in 0.1.15; the shared source vector still awaits its separate publication.
-	func testDivergenceD2AcceptsProtocolWhitespace() throws {
+	/// D-2 (J75): the vector note requires strict rejection on every platform. The backup with inserted line breaks is an invalid format.
+	func testDivergenceD2RejectsInsertedWhitespace() throws {
 		let root = try vectors()
 		let divergences = try XCTUnwrap(root["divergences"] as? [[String: Any]])
 		let d2 = try XCTUnwrap(divergences.first { $0["id"] as? String == "D-2" })
 		let backup = try XCTUnwrap(d2["backup"] as? [String: Any])
-		let result = BeamioPGPBackup.decrypt(base64: backup["base64"] as? String ?? "", passwordString: d2["passwordString"] as? String ?? "")
-		guard case .success = result else { return XCTFail("D-2 must decrypt after ASCII whitespace normalization") }
+		let text = backup["base64"] as? String ?? ""
+		XCTAssertTrue(text.contains("\n"), "the vector carries an inserted line break")
+		XCTAssertEqual(BeamioPGPBackup.decryptDetailed(base64: text, passwordString: d2["passwordString"] as? String ?? ""), .failure(.invalidFormat))
+		let joined = BeamioPGPBackup.decryptDetailed(base64: text.replacingOccurrences(of: "\n", with: ""), passwordString: d2["passwordString"] as? String ?? "")
+		guard case .success = joined else { return XCTFail("without the break the same backup decrypts") }
 	}
 
 	func testRestoreErrorsDistinguishFormatFromAuthentication() throws {

@@ -6,7 +6,7 @@ import X19
 
 /// Restore of the PWA's PGP private key backup (P-IMP-PGP, pgp-backup-compat-vectors.v1.json, spec). The backup is
 /// base64(iv ‖ ciphertext ‖ tag), AES-256-GCM, key = SHA-256(UTF-8(passwordString)), plaintext = the armored private key.
-/// The protocol permits ASCII whitespace in base64, as the PWA does. Other invalid characters are rejected.
+/// D-2 (J75): base64 is strict. Any whitespace or other non-base64 character is rejected as invalid format; the producers emit none.
 /// Any failure is `decrypt_failed`. The restored key is returned to the caller only and is not kept here.
 public enum BeamioPGPBackup {
 	public struct RestoreRefusal: Error, Equatable {
@@ -20,8 +20,7 @@ public enum BeamioPGPBackup {
 	}
 
 	static func decryptDetailed(base64 text: String, passwordString: String) -> Result<String, DetailError> {
-		let normalized = String(text.unicodeScalars.filter { ![" ", "\t", "\r", "\n"].contains(String($0)) })
-		guard let blob = Data(base64Encoded: normalized), blob.count >= 12 + 16 else { return .failure(.invalidFormat) }
+		guard let blob = Data(base64Encoded: text), blob.count >= 12 + 16 else { return .failure(.invalidFormat) }
 		let key = SymmetricKey(data: Data(SHA256.hash(data: Data(passwordString.utf8))))
 		do {
 			let box = try AES.GCM.SealedBox(
