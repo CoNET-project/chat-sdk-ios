@@ -713,10 +713,15 @@ final class SessionClearZeroBytesTests: XCTestCase {
 		BeamioPasscodeSession.shared.lockAll()
 		let events = BeamioWipeProbe.stop()
 		// in place: the buffers that were wiped are the very storage the session held (a copy-on-write copy would sit at another address)
-		for address in [before.bundle, before.mnemonicKey] {
-			let hit = events.filter { $0.address == address }
-			XCTAssertEqual(hit.count, 1, "the held storage was wiped once, in place")
-			XCTAssertTrue(hit.allSatisfy { $0.hadNonZero && $0.allZero })
+		// the earliest wipe at a held address with the held length is the session's own wipe of that storage: removeAll() frees the storage, and
+		// another buffer may reuse the address later in the window, so a later event at that address is not the held storage and is not judged
+		for (address, length) in [(before.bundle, 77), (before.mnemonicKey, 33)] {
+			let held = events.filter { $0.address == address && $0.count == length }
+			guard let wipe = held.first else {
+				XCTFail("the held \(length)-byte storage was not wiped in place")
+				continue
+			}
+			XCTAssertTrue(wipe.hadNonZero && wipe.allZero, "the held \(length)-byte storage held key bytes and was zeroed in place")
 		}
 		for length in [77, 33, 41, chatTestLocalRoot.count] {
 			let seen = events.filter { $0.count == length }
