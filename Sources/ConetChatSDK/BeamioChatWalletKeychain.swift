@@ -1065,7 +1065,15 @@ enum BeamioKeychainCounters {
 /// and account. The Security calls of the other files are answered from these items too (see BeamioTestKeychainStore). The product code paths
 /// are not changed.
 enum BeamioChatWalletTestMemory {
-	static var items: [String: Data]? = [:]
+	/// Guards the two stores below. A test reads and writes them on the main thread while a history store prepares on its own queue (TSan: data race on `items`).
+	private static let guardLock = NSLock()
+	private static var storedItems: [String: Data]? = [:]
+	private static var storedCreatedAt: [String: Date] = [:]
+
+	static var items: [String: Data]? {
+		get { guardLock.lock(); defer { guardLock.unlock() }; return storedItems }
+		set { guardLock.lock(); defer { guardLock.unlock() }; storedItems = newValue }
+	}
 
 	static var on: Bool { items != nil }
 
@@ -1074,23 +1082,34 @@ enum BeamioChatWalletTestMemory {
 	static func get(_ service: String, _ account: String) -> Data? { items?[slot(service, account)] }
 
 	/// The creation time of each item, as the Keychain keeps it: set when the item is added, kept by a change of its value.
-	static var createdAt: [String: Date] = [:]
+	static var createdAt: [String: Date] {
+		get { guardLock.lock(); defer { guardLock.unlock() }; return storedCreatedAt }
+		set { guardLock.lock(); defer { guardLock.unlock() }; storedCreatedAt = newValue }
+	}
 
 	static func put(_ service: String, _ account: String, _ data: Data) {
-		if items == nil { items = [:] }   // never "off": a write with no items creates them, it does not go to the real Keychain
-		if items?[slot(service, account)] == nil { createdAt[slot(service, account)] = Date() }
-		items?[slot(service, account)] = data
+		guardLock.lock(); defer { guardLock.unlock() }
+		if storedItems == nil { storedItems = [:] }   // never "off": a write with no items creates them, it does not go to the real Keychain
+		if storedItems?[slot(service, account)] == nil { storedCreatedAt[slot(service, account)] = Date() }
+		storedItems?[slot(service, account)] = data
 	}
 
 	static func remove(_ service: String, _ account: String) {
-		items?[slot(service, account)] = nil
-		createdAt[slot(service, account)] = nil
+		guardLock.lock(); defer { guardLock.unlock() }
+		storedItems?[slot(service, account)] = nil
+		storedCreatedAt[slot(service, account)] = nil
 	}
 
-	static func created(_ service: String, _ account: String) -> Date? { createdAt[slot(service, account)] }
+	static func created(_ service: String, _ account: String) -> Date? {
+		guardLock.lock(); defer { guardLock.unlock() }
+		return storedCreatedAt[slot(service, account)]
+	}
 
 	/// Test only: sets the creation time of an item already in memory (the ordering of the silent selection needs known times).
-	static func setCreated(_ service: String, _ account: String, _ date: Date?) { createdAt[slot(service, account)] = date }
+	static func setCreated(_ service: String, _ account: String, _ date: Date?) {
+		guardLock.lock(); defer { guardLock.unlock() }
+		storedCreatedAt[slot(service, account)] = date
+	}
 
 	/// The account names of one service, sorted.
 	static func accounts(_ service: String) -> [String] {
