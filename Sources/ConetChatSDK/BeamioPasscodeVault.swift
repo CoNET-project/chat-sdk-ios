@@ -175,6 +175,9 @@ public protocol BeamioPasscodeRecordStoring: AnyObject {
 	func enumerateRecordOwners() -> [String]?
 	/// The creation time of every record of this store (Y.163 第 5 項), from the attributes only. nil: the store cannot list them.
 	func enumerateRecordCreations() -> [BeamioChatKeyCreation]?
+	/// J74 retained copy: appends the bytes of a passcode record as `wallet-retained-<owner>-<UTC>`. Append-only; identical bytes of the same owner reuse the existing copy.
+	/// Never read for use and never deleted. false: the copy is not stored.
+	func appendRetainedCopy(eoa: String, _ data: Data) -> Bool
 }
 
 extension BeamioPasscodeRecordStoring {
@@ -188,6 +191,8 @@ extension BeamioPasscodeRecordStoring {
 	/// A store that cannot list its records answers nil (fail closed). The product store overrides it.
 	public func enumerateRecordOwners() -> [String]? { nil }
 	public func enumerateRecordCreations() -> [BeamioChatKeyCreation]? { nil }
+	/// A store without a retained-copy facility refuses the copy, so no passcode record is superseded (fail closed). The product store overrides it.
+	public func appendRetainedCopy(eoa: String, _ data: Data) -> Bool { false }
 }
 
 /// The hardware layer H for an account. Production: a Secure Enclave P-256 key that wraps with ECIES, or the Keychain
@@ -253,6 +258,15 @@ public final class BeamioPasscodeVault {
 	/// `passcodeStatus`: whether a passcode is set. Lock state belongs to `BeamioPasscodeSession`.
 	public func isSet(eoa: String) -> Bool {
 		protectionState(eoa: eoa) == .passcode
+	}
+
+	/// J74: keeps the raw bytes of the account's passcode record (still the passcode-encrypted envelope) as a retained copy before the record is replaced.
+	/// true: no passcode record to keep, or the copy is stored. false: the copy failed and the record must not be superseded.
+	func retainPasscodeRecordCopy(eoa rawEoa: String) -> Bool {
+		let eoa = rawEoa.lowercased()
+		guard case .passcode = protectionState(eoa: eoa) else { return true }
+		guard case .present(let data) = records.readRecordState(eoa: eoa) else { return false }
+		return records.appendRetainedCopy(eoa: eoa, data)
 	}
 
 	/// J74: removes the account's record when it is a passcode record (its meta goes with it). A device record and an absent record are left as they are.

@@ -163,9 +163,10 @@ enum BeamioPwaWalletSync {
 		// r1 (decision 1): the UI sends the plaintext once it holds no passcode, so the plaintext is saved and made current, beside any envelope version. r1 (decision 3):
 		// the sequence is information only and refuses nothing.
 		// 第 49(2) 项, 第 59(3)(f) 项: a preread still in flight from before the write is dropped, and after the write the store is read again and published.
+		// J74 (F2): the retained copy of an old passcode record is stored first; if it fails, nothing is superseded and nothing is written.
+		guard BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa) else { return syncFailure(reqId: echo, reason: "write_failed") }
 		BeamioPwaPreread.beforeWrite()
 		// J74: the plaintext sync supersedes any passcode state of the account (a forgotten passcode): the mark lifts the lock guard for this write only.
-		BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa)
 		let outcome = Self.phraseWrite(phrase: phrase, derived: derived, store: BeamioNativeWallet.keyStore)
 		switch outcome {
 		case .updated, .idempotent: BeamioPasscodeSession.shared.endSupersede(eoa: derived.eoa, committed: true)

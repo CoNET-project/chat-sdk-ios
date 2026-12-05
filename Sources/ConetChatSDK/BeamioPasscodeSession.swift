@@ -49,13 +49,18 @@ public final class BeamioPasscodeSession {
 
 	/// J74: a `pwaWalletSync` plaintext mnemonic for the account (after a forgotten passcode) supersedes the old passcode state. While this mark is set,
 	/// `isLocked` is false for the account, so the write layer accepts the new set and pointer. Pair with `endSupersede`.
-	func beginSupersede(eoa rawEoa: String) {
+	/// false: the retained copy of the passcode record could not be stored, so the record is not superseded and nothing may be written.
+	@discardableResult
+	func beginSupersede(eoa rawEoa: String) -> Bool {
 		let eoa = rawEoa.lowercased()
 		// only a readable passcode record is superseded; an unreadable one keeps refusing (MS-16: a read fault writes nothing)
-		guard let state = vault?.protectionState(eoa: eoa), case .passcode = state else { return }
+		guard let state = vault?.protectionState(eoa: eoa), case .passcode = state else { return true }
+		// J74 (F2): the copy is written before the old record can be deleted; a failed copy keeps the old record and refuses the supersede.
+		guard vault?.retainPasscodeRecordCopy(eoa: eoa) == true else { return false }
 		lock.lock()
 		defer { lock.unlock() }
 		supersedingAccounts.insert(eoa)
+		return true
 	}
 
 	/// J74: ends the mark. A committed write removes the account's passcode record (the single record is replaced; its meta and counters go with it)
