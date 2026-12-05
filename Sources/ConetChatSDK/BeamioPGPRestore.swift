@@ -115,13 +115,15 @@ enum BeamioPGPRestoreCommands {
 		// evaluation while the coordinator reuses, restores or creates the account's identity.
 		let state = e.state == "first_identity" ? "undetermined" : e.state
 		let code = e.state == "first_identity" ? "not_ready" : e.code
-		return [
+		var result: [String: Any] = [
 			"state": state,
-			"failureClass": e.failureClass as Any? ?? NSNull(),
 			"code": code as Any? ?? NSNull(),
 			"offerEntry": e.state == "first_identity" ? false : e.offerEntry,
 			"uiKey": e.state == "first_identity" ? NSNull() : (e.uiKey as Any? ?? NSNull()),
 		]
+		// J70 Q1: an absent class is omitted, never sent as null.
+		if let failureClass = e.failureClass { result["failureClass"] = failureClass }
+		return result
 	}
 
 	/// Steps 6: judge the local record, then write it and read it back. Returns the code of the event.

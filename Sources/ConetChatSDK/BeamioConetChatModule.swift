@@ -550,7 +550,8 @@ public enum BeamioConetChatModule {
 			}
 			var event: [String: Any] = ["type": "pgpRestoreResult", "reqId": echo, "code": outcome.code, "state": outcome.state]
 			if outcome.state != "ok" {
-				event["failureClass"] = evaluation.failureClass ?? NSNull()
+				// J70 Q1: an absent class is omitted (the page reads it as the generic failure), never sent as null.
+				if let failureClass = evaluation.failureClass { event["failureClass"] = failureClass }
 				event["uiKey"] = evaluation.uiKey ?? NSNull()
 			}
 			reply(event)

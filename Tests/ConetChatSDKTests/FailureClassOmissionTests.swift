@@ -10,7 +10,7 @@ final class FailureClassOmissionTests: XCTestCase {
 		let evaluation = BeamioPGPRestoreCommands.failedInternal("authentication_failed", code: "pgp_backup_undecryptable")
 		let result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
 		XCTAssertEqual(result["state"] as? String, "failed")
-		XCTAssertTrue(result["failureClass"] is NSNull, "the bridge carries no fine class")
+		XCTAssertFalse(result.keys.contains("failureClass"), "the bridge carries no class key (omitted, J70 Q1)")
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
 		XCTAssertNil(evaluation.failureClass)
 		XCTAssertEqual(evaluation.internalFailure, "authentication_failed")
@@ -19,7 +19,7 @@ final class FailureClassOmissionTests: XCTestCase {
 	func testInvalidPrivateSendsNoFailureClassButKeepsItsCode() {
 		let evaluation = BeamioPGPRestoreCommands.failedInternal("invalid_private", code: "pgp_backup_invalid")
 		let result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
-		XCTAssertTrue(result["failureClass"] is NSNull)
+		XCTAssertFalse(result.keys.contains("failureClass"))
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_invalid")
 		XCTAssertEqual(evaluation.internalFailure, "invalid_private")
 	}

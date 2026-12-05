@@ -349,14 +349,7 @@ final class PGPRestoreChainTests: XCTestCase {
 
 	/// The answers for one group C row must match the vector row, through the shared comparator (keys included).
 	private func assertRow(_ id: String, events: [[String: Any]]) throws {
-		var row = try GroupCVector.row(id)
-		if id == "C-09", var expect = row["expect"] as? [String: Any], var expectedEvents = expect["events"] as? [[String: Any]],
-		   let index = expectedEvents.firstIndex(where: { $0["type"] as? String == "pgpRestoreResult" }) {
-			// The registered vector keeps the older broad class; this release sends no failureClass for a GCM tag failure (J70 Q1).
-			expectedEvents[index]["failureClass"] = NSNull()
-			expect["events"] = expectedEvents
-			row["expect"] = expect
-		}
+		let row = try GroupCVector.row(id)
 		let differing = try GroupCVector.differences(row: row, answers: events)
 		print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
 		XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
