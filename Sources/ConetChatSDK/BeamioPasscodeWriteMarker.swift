@@ -18,8 +18,13 @@ enum BeamioPasscodeWriteMarker {
 	static let processStart = Date()
 
 	#if BEAMIO_TEST_HOOKS
-	/// Test build only: told of every `begin` (the account), so that a test can prove a write path sets the marker.
-	static var testOnBegin: ((String) -> Void)?
+	/// Test build only: told of every `begin` (the account), so that a test can prove a write path sets the marker. The hook is written by tests and read by `begin`, so it is guarded.
+	private static let testHookLock = NSLock()
+	private static var storedTestOnBegin: ((String) -> Void)?
+	static var testOnBegin: ((String) -> Void)? {
+		get { testHookLock.lock(); defer { testHookLock.unlock() }; return storedTestOnBegin }
+		set { testHookLock.lock(); defer { testHookLock.unlock() }; storedTestOnBegin = newValue }
+	}
 	#endif
 
 	static func begin(_ eoa: String) {

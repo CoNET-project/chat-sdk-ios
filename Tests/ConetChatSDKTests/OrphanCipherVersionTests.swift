@@ -71,7 +71,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual((first["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertEqual(versionKeys.count, 1, "one version item")
 		let key = try? XCTUnwrap(pointerKey())
-		BeamioChatWalletTestMemory.items?.removeValue(forKey: key ?? "")
+		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: key ?? "") }
 		XCTAssertNil(pointerKey(), "no pointer")
 		BeamioPwaPreread.restartForTests()   // the published reading was taken before the pointer went; a refused pointer write publishes the reading after it
 		BeamioNativeKeySnapshot.invalidate()
@@ -181,7 +181,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	private func removePointer() {
 		let key = pointerKey() ?? ""
-		BeamioChatWalletTestMemory.items?.removeValue(forKey: key)
+		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: key) }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 	}
@@ -221,7 +221,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 		sync(["eoa": syn.eoa, "cipher": envelope()])
 		let versionKey = try? XCTUnwrap(versionKeys.first)
 		let damaged = versionKey ?? ""
-		BeamioChatWalletTestMemory.items?[damaged] = Data("not a record".utf8)
+		BeamioChatWalletTestMemory.mutateItems { $0[damaged] = Data("not a record".utf8) }
 		removePointer()
 		let before = items
 		XCTAssertEqual(preread()["code"] as? String, "read_error", "OV-03")
@@ -374,7 +374,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	private func setPointer(_ bytes: Data) {
 		let key = pointerKey() ?? ""
-		BeamioChatWalletTestMemory.items?[key] = bytes
+		BeamioChatWalletTestMemory.mutateItems { $0[key] = bytes }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 	}
@@ -413,7 +413,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testAPointerWhoseVersionWasLostBlocksTheCreation() {
 		sync(["eoa": syn.eoa, "cipher": envelope()])
 		let version = versionKeys.first ?? ""
-		BeamioChatWalletTestMemory.items?.removeValue(forKey: version)
+		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: version) }
 		XCTAssertTrue(versionKeys.isEmpty)
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
 		assertUnknownPointerBlocks("pointer, version lost")
@@ -423,7 +423,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testAPlaintextPointerWhoseSetIsMissingBlocksTheCreation() {
 		sync(["eoa": syn.eoa, "phrase": syn.phrase])
 		let setKey = items.keys.first { $0.hasSuffix(BeamioMnemonicSets.setName(syn.eoa)) } ?? ""
-		BeamioChatWalletTestMemory.items?.removeValue(forKey: setKey)
+		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: setKey) }
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
 		assertUnknownPointerBlocks("plaintext pointer, set missing")
 	}
@@ -432,7 +432,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testAPointerWhoseVersionIsDamagedBlocksTheCreation() {
 		sync(["eoa": syn.eoa, "cipher": envelope()])
 		let version = versionKeys.first ?? ""
-		BeamioChatWalletTestMemory.items?[version] = Data("not a record".utf8)
+		BeamioChatWalletTestMemory.mutateItems { $0[version] = Data("not a record".utf8) }
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
 		assertUnknownPointerBlocks("pointer, damaged version")
 	}

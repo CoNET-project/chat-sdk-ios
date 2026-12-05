@@ -217,7 +217,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		BeamioMnemonicSets.retireFaultForTests = .deleteFails
 		sync(["eoa": syn.eoa, "cipher": theEnvelope])
 		BeamioMnemonicSets.retireFaultForTests = nil
-		for k in pointerKey { BeamioChatWalletTestMemory.items?.removeValue(forKey: k) }
+		for k in pointerKey { BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: k) } }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 		let read = prereadAck()["result"] as? [String: Any] ?? [:]
@@ -239,7 +239,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertEqual(plainKey.count, 1)
 		let version = versionKeys[0]
 		let original = items[version] ?? Data()
-		if damage { BeamioChatWalletTestMemory.items?[version] = Data("{\"v\":1,\"mode\":\"cipher\"}".utf8) } else { BeamioChatWalletTestMemory.items?.removeValue(forKey: version) }
+		if damage { BeamioChatWalletTestMemory.mutateItems { $0[version] = Data("{\"v\":1,\"mode\":\"cipher\"}".utf8) } } else { BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: version) } }
 		BeamioPwaPreread.restartForTests()
 		return (version, original)
 	}
@@ -259,7 +259,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		let lost = makeUnverifiedCipher(damage: false)
 		assertPlainKeptButUnused("lost version")
 		// the version comes back (restored): the next start finishes the cleanup
-		BeamioChatWalletTestMemory.items?[lost.name] = lost.bytes
+		BeamioChatWalletTestMemory.mutateItems { $0[lost.name] = lost.bytes }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
@@ -468,7 +468,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		BeamioMnemonicSets.retireFaultForTests = nil
 		let version = versionKeys[0]
 		let original = items[version] ?? Data()
-		BeamioChatWalletTestMemory.items?.removeValue(forKey: version)
+		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: version) }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
@@ -476,7 +476,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		assertLegacyHidden("lost version", state: .unreadable, keyState: .unreadable)
 		XCTAssertEqual(preread()["code"] as? String, "read_error")
 		// the version comes back: the next start deletes the copies
-		BeamioChatWalletTestMemory.items?[version] = original
+		BeamioChatWalletTestMemory.mutateItems { $0[version] = original }
 		BeamioPwaPreread.restartForTests()
 		BeamioNativeKeySnapshot.invalidate()
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
@@ -564,12 +564,12 @@ final class PlainSetRetirementTests: XCTestCase {
 		// a damaged pointer
 		let pointer = pointerKey[0]
 		let saved = items[pointer]
-		BeamioChatWalletTestMemory.items?[pointer] = Data("not json".utf8)
+		BeamioChatWalletTestMemory.mutateItems { $0[pointer] = Data("not json".utf8) }
 		BeamioPwaPreread.restartForTests()
 		let damaged = preread()
 		XCTAssertEqual(damaged["code"] as? String, "read_error")
 		XCTAssertNil(damaged["mnemonic"])
-		BeamioChatWalletTestMemory.items?[pointer] = saved
+		BeamioChatWalletTestMemory.mutateItems { $0[pointer] = saved }
 		BeamioPwaPreread.restartForTests()
 		XCTAssertEqual(preread()["code"] as? String, "ok", "restored")
 	}

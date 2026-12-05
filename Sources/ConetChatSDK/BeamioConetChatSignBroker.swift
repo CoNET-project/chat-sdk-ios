@@ -13,12 +13,32 @@ public enum BeamioConetChatSignBroker {
 	private static let lock = NSLock()
 	private static var signerEoa = ""
 #if BEAMIO_TEST_HOOKS
+	/// Test build only: the hook values are written by tests on the main thread and read by signing threads, so every access takes `testHookLock`.
+	typealias TestSignature = (String, @escaping (Result<String, Error>) -> Void) -> Void
+	private static let testHookLock = NSLock()
+	private static var storedSignAttempts = 0
+	private static var storedHangSigning = false
+	private static var storedSignature: TestSignature? = nil
 	/// Test build only: how many signatures were asked of the wallet.
-	static var testSignAttempts = 0
+	static var testSignAttempts: Int {
+		get { testHookLock.lock(); defer { testHookLock.unlock() }; return storedSignAttempts }
+		set { testHookLock.lock(); defer { testHookLock.unlock() }; storedSignAttempts = newValue }
+	}
 	/// Test build only: a signature is asked and never answers.
-	static var testHangSigning = false
+	static var testHangSigning: Bool {
+		get { testHookLock.lock(); defer { testHookLock.unlock() }; return storedHangSigning }
+		set { testHookLock.lock(); defer { testHookLock.unlock() }; storedHangSigning = newValue }
+	}
 	/// Test build only: the signature the test gives in place of the wallet. The test decides when it answers, and may act meanwhile.
-	static var testSignature: ((String, @escaping (Result<String, Error>) -> Void) -> Void)? = nil
+	static var testSignature: TestSignature? {
+		get { testHookLock.lock(); defer { testHookLock.unlock() }; return storedSignature }
+		set { testHookLock.lock(); defer { testHookLock.unlock() }; storedSignature = newValue }
+	}
+	/// Test build only: counts one signature request, atomically.
+	static func bumpTestSignAttempts() {
+		testHookLock.lock(); defer { testHookLock.unlock() }
+		storedSignAttempts += 1
+	}
 #endif
 
 	/// Native key store (the wallet module's). Tests replace it with an in-memory store.
@@ -64,7 +84,7 @@ public enum BeamioConetChatSignBroker {
 			return
 		}
 #if BEAMIO_TEST_HOOKS
-		testSignAttempts += 1
+		bumpTestSignAttempts()
 #endif
 		switch BeamioNativeWallet.signListenAuth(eoa: eoa, message: message) {
 		case .success(let signature): completion(.success(signature))
@@ -80,7 +100,7 @@ public enum BeamioConetChatSignBroker {
 		guard !eoa.isEmpty else { return .failure(SignError.walletKeyMissing) }
 		guard expectedEoa.lowercased() == eoa else { return .failure(SignError.signerChanged) }
 #if BEAMIO_TEST_HOOKS
-		testSignAttempts += 1
+		bumpTestSignAttempts()
 #endif
 		switch BeamioNativeWallet.signEip191(eoa: eoa, message: message) {
 		case .success(let signature): return .success(signature)
@@ -108,7 +128,7 @@ public enum BeamioConetChatSignBroker {
 			return
 		}
 #if BEAMIO_TEST_HOOKS
-		testSignAttempts += 1
+		bumpTestSignAttempts()
 #endif
 #if BEAMIO_TEST_HOOKS
 		if testHangSigning { return }

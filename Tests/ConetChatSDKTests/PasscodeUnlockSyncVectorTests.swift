@@ -515,10 +515,17 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// An arbitrary six digits that no other log line is likely to carry.
 	private var wrongPasscode: String { "739152" }
 
+	/// The pipes are read on their own threads while `body` runs: a write larger than the pipe buffer must not block the writer (the test hung there before).
 	private func captureStdStreams(_ body: () -> Void) -> (stderr: String, stdout: String) {
 		fflush(stderr); fflush(stdout)
 		let savedErr = dup(STDERR_FILENO), savedOut = dup(STDOUT_FILENO)
 		let errPipe = Pipe(), outPipe = Pipe()
+		let readers = DispatchGroup()
+		let errBox = CaptureBox(), outBox = CaptureBox()
+		readers.enter()
+		DispatchQueue.global().async { errBox.set(errPipe.fileHandleForReading.readDataToEndOfFile()); readers.leave() }
+		readers.enter()
+		DispatchQueue.global().async { outBox.set(outPipe.fileHandleForReading.readDataToEndOfFile()); readers.leave() }
 		dup2(errPipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
 		dup2(outPipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
 		body()
@@ -526,8 +533,15 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		dup2(savedErr, STDERR_FILENO); dup2(savedOut, STDOUT_FILENO)
 		close(savedErr); close(savedOut)
 		errPipe.fileHandleForWriting.closeFile(); outPipe.fileHandleForWriting.closeFile()
-		return (String(decoding: errPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-		        String(decoding: outPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+		readers.wait()
+		return (String(decoding: errBox.get(), as: UTF8.self), String(decoding: outBox.get(), as: UTF8.self))
+	}
+
+	/// Hands one reader's bytes to the test thread; `readers.wait()` orders the write before the read.
+	private final class CaptureBox {
+		private var data = Data()
+		func set(_ value: Data) { data = value }
+		func get() -> Data { data }
 	}
 
 	/// The public entry of the passcode form (the shell's seam): the same answers as the internal path, with the passcode optional.

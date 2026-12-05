@@ -347,7 +347,7 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 
 	public func enumerateKeyEntries() -> [BeamioChatKeyEntryCheck]? {
 		#if BEAMIO_TEST_HOOKS
-		BeamioKeychainCounters.entryEnumerations += 1
+		BeamioKeychainCounters.bumpEntryEnumerations()
 		#endif
 		#if BEAMIO_TEST_HOOKS
 		if BeamioChatWalletTestMemory.on {
@@ -390,7 +390,7 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// One item per account. The record must name its owner, and the key it holds must derive the address.
 	private func checkPerAccountItem(owner: String) -> BeamioChatKeyEntryCheck {
 		#if BEAMIO_TEST_HOOKS
-		BeamioKeychainCounters.entryChecks += 1
+		BeamioKeychainCounters.bumpEntryChecks()
 		#endif
 		guard let raw = copyItemData(account: Self.walletKeyAccount(owner)) else { return .unavailable }
 		guard let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
@@ -1052,9 +1052,21 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 #if BEAMIO_TEST_HOOKS
 /// Test build only: counts the key-record reads of the entry checks, so a test can assert that a judgement does not reach them.
 enum BeamioKeychainCounters {
-	static var entryEnumerations = 0
-	static var entryChecks = 0
-	static func reset() { entryEnumerations = 0; entryChecks = 0 }
+	/// The counters are bumped from the product's read paths, which may run on any queue; every access takes `lock`.
+	private static let lock = NSLock()
+	private static var storedEnumerations = 0
+	private static var storedChecks = 0
+	static var entryEnumerations: Int {
+		get { lock.lock(); defer { lock.unlock() }; return storedEnumerations }
+		set { lock.lock(); defer { lock.unlock() }; storedEnumerations = newValue }
+	}
+	static var entryChecks: Int {
+		get { lock.lock(); defer { lock.unlock() }; return storedChecks }
+		set { lock.lock(); defer { lock.unlock() }; storedChecks = newValue }
+	}
+	static func bumpEntryEnumerations() { lock.lock(); defer { lock.unlock() }; storedEnumerations += 1 }
+	static func bumpEntryChecks() { lock.lock(); defer { lock.unlock() }; storedChecks += 1 }
+	static func reset() { lock.lock(); defer { lock.unlock() }; storedEnumerations = 0; storedChecks = 0 }
 }
 #endif
 #if BEAMIO_TEST_HOOKS
@@ -1103,6 +1115,14 @@ enum BeamioChatWalletTestMemory {
 	static func created(_ service: String, _ account: String) -> Date? {
 		guardLock.lock(); defer { guardLock.unlock() }
 		return storedCreatedAt[slot(service, account)]
+	}
+
+	/// Test only: changes the stored items in place, under the lock. This is the atomic form of `items?[k] = v` and `items?.removeValue(forKey:)`;
+	/// like the optional chain it does nothing while the items are off (nil).
+	static func mutateItems(_ body: (inout [String: Data]) -> Void) {
+		guardLock.lock(); defer { guardLock.unlock() }
+		guard storedItems != nil else { return }
+		body(&storedItems!)
 	}
 
 	/// Test only: sets the creation time of an item already in memory (the ordering of the silent selection needs known times).
