@@ -160,10 +160,10 @@ enum BeamioNativeKeySnapshot {
 
 	#if BEAMIO_TEST_HOOKS
 	/// Test only: publishes (or clears) a snapshot that judged the key store unreadable.
-	static func pinUnreadableForTests(_ unreadable: Bool) {
+	static func pinUnreadableForTests(_ unreadable: Bool, gate: BeamioConetChatModule.NativeGate = .g1) {
 		stateLock.lock()
 		state = unreadable
-			? Entry(account: nil, keyState: .normal, gateRule: .fixed(.g1), recordAccount: nil, accountLocked: false, unreadable: true, storageLock: nil,
+			? Entry(account: nil, keyState: .normal, gateRule: .fixed(gate), recordAccount: nil, accountLocked: false, unreadable: true, storageLock: nil,
 			        unreadableCause: BeamioKeychainFailureNote.current)
 			: nil
 		stateLock.unlock()

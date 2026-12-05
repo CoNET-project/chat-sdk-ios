@@ -991,6 +991,11 @@ public enum BeamioConetChatModule {
 				walletAddress(body)
 				return
 			}
+			// N1: the history commands are not answered not_ready (retired for them): at G0 they answer their kind code, or no_key
+			if gate == .g0, historyParkCommands.contains(type), BeamioNativeKeySnapshot.current()?.unreadable == true {
+				answerHistoryG0(body, command: type, deliver: answer)
+				return
+			}
 			if gate == .g0, BeamioNativeKeySnapshot.current()?.unreadable == true, gateRefusal(type: type, gate: gate) == "no_key" {
 				unreadableNotReadyAck(body, deliver: answer)
 				return
@@ -1347,7 +1352,6 @@ public enum BeamioConetChatModule {
 		if attach, let running {
 			s = running
 		} else {
-			if let running { endHistoryWaits(forReplaced: running) }
 			lock.lock()
 			listen.stop()
 			session?.history?.destroy()
@@ -1357,6 +1361,8 @@ public enum BeamioConetChatModule {
 			BeamioVoiceEphemeral.clearAll()
 			session = s
 			lock.unlock()
+			// replaced first, then the old session's waits end: a request in between is served by the new session, not the old one
+			if let running { endHistoryWaits(forReplaced: running) }
 		}
 		DispatchQueue.main.async { pauseOwed = false }
 
@@ -3281,13 +3287,8 @@ public enum BeamioConetChatModule {
 			// table r2: with no session or a locked key the history command waits (LOCKED or SESSION), it is not answered not_ready.
 			// G0 (no key record on the device) keeps its error answer no_key (the gate's own answer).
 			if nativeGate() == .g0 {
-				// F4: an unreadable key store answers history_read_failed; F8: no valid reqId answers bad_request
-				let error = BeamioNativeKeySnapshot.current()?.unreadable == true ? "history_read_failed" : "no_key"
-				if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
-					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: error))
-				} else {
-					deliver(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
-				}
+				// F4 / N1: an unreadable key store answers the command's kind code; F8: no valid reqId answers bad_request
+				answerHistoryG0(body, command: type, deliver: deliver)
 				return true
 			}
 			historyPark(body, command: type)
@@ -4666,20 +4667,39 @@ public enum BeamioConetChatModule {
 	static let historyParks = HistoryParkRegistry<Session>()
 
 	/// Parks one history request and serves it once. The serve answers, or parks again with the wait its state needs.
+	/// The kind of a history command: historyRead is read, historyLoad is load, the page commands are page.
+	static func historyKind(_ command: String) -> HistoryParkRegistry<Session>.Kind {
+		switch command {
+		case "historyRead": return .read
+		case "historyLoad": return .load
+		default: return .page
+		}
+	}
+
+	/// The error of a history command answered at G0 (no key record): an unreadable key store is a real failure with the command's kind code
+	/// (table r5 section 1; historyLoad history_load_incomplete, the others history_read_failed); otherwise no_key. Never not_ready (retired).
+	static func historyG0Error(_ command: String) -> String {
+		guard BeamioNativeKeySnapshot.current()?.unreadable == true else { return "no_key" }
+		return historyKind(command).failCode
+	}
+
+	/// The G0 answer of a history command: the error of `historyG0Error`, or bad_request when the request has no valid reqId (F8).
+	static func answerHistoryG0(_ body: [String: Any], command: String, deliver: ([String: Any]) -> Void) {
+		if let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
+			deliver(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: historyG0Error(command)))
+		} else {
+			deliver(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
+		}
+	}
+
 	static func historyPark(_ body: [String: Any], command: String) {
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			// F8: a history command without a valid reqId is answered bad_request, as on the main path
 			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return
 		}
-		let kind: HistoryParkRegistry<Session>.Kind
-		switch command {
-		case "historyRead": kind = .read
-		case "historyLoad": kind = .load
-		default: kind = .page
-		}
 		let entry = HistoryParkRegistry<Session>.Entry(
-			reqId: echo, kind: kind, command: command, owner: nil,
+			reqId: echo, kind: historyKind(command), command: command, owner: nil,
 			serve: { e in serveHistory(e, body: body) },
 			reply: { ok, result, error in emitHistoryReply(reqId: echo, ok: ok, result: result, error: error) }
 		)
@@ -4715,6 +4735,7 @@ public enum BeamioConetChatModule {
 			e.answer(ok: false, result: nil, error: "history_owner_changed")
 			return
 		}
+		e.settlesWithGate = false
 		// F2: a replay (a request parked before) judges the gate again: no key answers no_key.
 		if e.judged, nativeGate() == .g0 {
 			e.answer(ok: false, result: nil, error: "no_key")
@@ -4739,6 +4760,8 @@ public enum BeamioConetChatModule {
 		}
 		// PM ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
 		if !BeamioNativeKeySnapshot.isKnown {
+			// table r5 section 4 (F4): this wait settles with the gate, a failed startFromStore does not end it
+			e.settlesWithGate = true
 			historyWait(e, .session, since: gen)
 			return
 		}
@@ -4860,9 +4883,11 @@ public enum BeamioConetChatModule {
 		DispatchQueue.main.async { historyParks.drain() }
 	}
 
-	/// startFromStore false: the SESSION waits end with their error (r2 section 6).
+	/// startFromStore false: the ordinary SESSION waits end with their error (r2 section 6). A wait that settles with the gate (table r5 section 4)
+	/// is not ended: it is judged again by the drain (a judged G0 gets no_key; an undecided one keeps waiting).
 	static func endHistorySessionWaits() {
-		historyParks.failWhere({ $0.wait == .session }, code: { $0.kind.failCode })
+		historyParks.failWhere({ $0.wait == .session && !$0.settlesWithGate }, code: { $0.kind.failCode })
+		drainHistoryWaits()
 	}
 
 	/// prepare false: the STORE waits end with their error at once (r2 section 6).

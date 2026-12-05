@@ -170,6 +170,62 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(counter.count, 1, "a committed supersede is an unlock event: the LOCKED wait is replayed once")
 	}
 
+	/// N1: at G0 with an unreadable key store, the history commands answer their kind code (historyLoad history_load_incomplete, the others
+	/// history_read_failed) through the command dispatcher. They never answer not_ready (retired for them).
+	func testHistoryAtG0WithAnUnreadableStoreAnswersItsKindCodeNeverNotReady() {
+		var answers: [String: [String: Any]] = [:]
+		let collect: BeamioConetChatModule.WebEmit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if let id = ev["reqId"] as? String { answers[id] = ev }
+		}
+		BeamioNativeKeySnapshot.pinUnreadableForTests(true, gate: .g0)
+		defer { BeamioNativeKeySnapshot.pinUnreadableForTests(false) }
+		BeamioConetChatModule.handleCommand(["type": "historyLoad", "reqId": "n1-load"], emit: collect)
+		BeamioConetChatModule.handleCommand(["type": "historyRead", "reqId": "n1-read"], emit: collect)
+		BeamioConetChatModule.handleCommand(["type": "historyLoadOlder", "reqId": "n1-page"], emit: collect)
+		drainMainQueue()
+		XCTAssertEqual(answers["n1-load"]?["error"] as? String, "history_load_incomplete")
+		XCTAssertEqual(answers["n1-read"]?["error"] as? String, "history_read_failed")
+		XCTAssertEqual(answers["n1-page"]?["error"] as? String, "history_read_failed")
+		for id in ["n1-load", "n1-read", "n1-page"] {
+			XCTAssertNotEqual(answers[id]?["error"] as? String, "not_ready", id)
+		}
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "answered at once, nothing parked")
+	}
+
+	/// table r5 section 4 (F4): a failed startFromStore does not end a gate-marked wait (the snapshot is not known yet); it keeps waiting.
+	/// An ordinary SESSION wait ends with its kind code at once.
+	func testAFailedStartKeepsAGateMarkedWaitAndEndsAnOrdinaryOne() {
+		var answers: [String: [String: Any]] = [:]
+		BeamioConetChatModule.emit = { p in
+			let ev = (p["event"] as? [String: Any]) ?? p
+			if let id = ev["reqId"] as? String { answers[id] = ev }
+		}
+		defer {
+			BeamioNativeKeySnapshot.pinUnknownForTests(false)
+			BeamioConetChatModule.endHistoryWaitsForTeardown()
+		}
+		// gate-marked: the snapshot is not known, so the serve parks on SESSION and settles with the gate
+		BeamioNativeKeySnapshot.pinUnknownForTests(true)
+		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "n1-gate"], command: "historyRead")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "the unknown snapshot waits on SESSION")
+		// ordinary: a SESSION wait without the gate mark, built directly
+		let ordinary = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
+			reqId: "n1-ord", kind: .read, command: "historyRead", owner: nil,
+			serve: { _ in }, reply: { _, _, err in answers["n1-ord"] = ["error": err ?? ""] })
+		ordinary.wait = .session
+		BeamioConetChatModule.historyParks.park(ordinary)
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session, .session])
+
+		BeamioConetChatModule.endHistorySessionWaits()
+		// the drain replays the gate-marked wait; its judged answer and the ordinary end are emitted on the main queue (two turns)
+		drainMainQueue()
+		drainMainQueue()
+		XCTAssertEqual(answers["n1-ord"]?["error"] as? String, "history_read_failed", "an ordinary SESSION wait ends with its kind code")
+		XCTAssertEqual(answers["n1-gate"]?["error"] as? String, "no_key", "a failed start does not end the gate-marked wait with a failure code; judged again at G0 it answers no_key")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "nothing is left parked")
+	}
+
 	private func drainMainQueue() {
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }

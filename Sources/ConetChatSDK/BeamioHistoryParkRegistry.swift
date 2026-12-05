@@ -32,6 +32,8 @@ final class HistoryParkRegistry<Owner: AnyObject> {
 		var wait: Wait = .session
 		/// True once a serve has parked this request: its later serves are replays, which judge the gate again (F2).
 		var judged = false
+		/// True while this serve waits on a snapshot that is not established yet (table r5 section 4): a failed startFromStore does not end it.
+		var settlesWithGate = false
 		var owner: Owner?
 		private var answered = false
 		private let guardLock = NSLock()
