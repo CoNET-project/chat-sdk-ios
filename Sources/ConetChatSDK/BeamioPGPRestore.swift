@@ -34,6 +34,8 @@ enum BeamioPGPRestoreCommands {
 		var chainPublicArmor: String?
 		var chainSubkeyKeyID: String?
 		var restoredSubkeyKeyID: String?
+		/// Internal diagnosis only (never on the bridge): the fine failure name the first-identity coordinator branches on.
+		var internalFailure: String? = nil
 	}
 
 	static func retry() -> Evaluation {
@@ -44,6 +46,15 @@ enum BeamioPGPRestoreCommands {
 	static func failed(_ failureClass: String, code: String) -> Evaluation {
 		Evaluation(state: "failed", failureClass: failureClass, code: code, offerEntry: true,
 		           uiKey: "chat.restore_failed.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+	}
+
+	/// A failed evaluation that keeps its fine name inside the SDK. The bridge gets no failureClass (J70, Q1): the page reads an
+	/// absent failureClass on a failed state as the generic failure row (nativePgpRestore.ts:96, 100, 103 read every value outside the
+	/// closed enum, and a missing one, as unavailable).
+	static func failedInternal(_ internalFailure: String, code: String) -> Evaluation {
+		Evaluation(state: "failed", failureClass: nil, code: code, offerEntry: true,
+		           uiKey: "chat.restore_failed.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil,
+		           internalFailure: internalFailure)
 	}
 
 	/// steps 1 to 5. The order of the checks is the spec's: a read failure is never a missing record or backup.
@@ -79,12 +90,12 @@ enum BeamioPGPRestoreCommands {
 		switch BeamioPGPBackup.decryptDetailed(base64: chain.backupBase64, passwordString: password) {
 		case .success(let value): armor = value
 		case .failure(.invalidFormat): return retry()
-		case .failure(.authenticationFailed): return failed("authentication_failed", code: "pgp_backup_undecryptable")
+		case .failure(.authenticationFailed): return failedInternal("authentication_failed", code: "pgp_backup_undecryptable")
 		case .failure(.invalidPlaintext): return retry()
 		}
 		// The identity checks need the X-19 framework. Without it, nothing can be called verified: a retry, not a failure.
 		guard armor.contains("-----BEGIN PGP PRIVATE KEY BLOCK-----") else {
-			return failed("invalid_private", code: "pgp_backup_invalid")
+			return failedInternal("invalid_private", code: "pgp_backup_invalid")
 		}
 		// A parser rejection of armored material could also be an unsupported key format; it is not proof that rotation is safe.
 		guard let restored = BeamioPGPBackup.keyIdentity(armor: armor) else { return retry() }

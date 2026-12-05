@@ -502,7 +502,7 @@ public enum BeamioFirstIdentityCoordinator {
 			let hasLocalKey = record != nil || (pending.map { !$0.privateArmor.isEmpty } ?? false)
 			return .retryLater(hasLocalKey ? "recovery_required" : "local_key_missing")
 		case "failed":
-			guard let failure = evaluation.failureClass,
+			guard let failure = evaluation.internalFailure ?? evaluation.failureClass,
 			      ["backup_missing", "authentication_failed", "invalid_private", "fingerprint_mismatch"].contains(failure) else {
 				return .retryLater("recovery_required")
 			}

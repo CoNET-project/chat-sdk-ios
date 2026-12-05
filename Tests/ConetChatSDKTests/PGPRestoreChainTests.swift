@@ -330,7 +330,7 @@ final class PGPRestoreChainTests: XCTestCase {
 		try setChain(identity: "P1", blob: "B_GCM_FAIL")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-09", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
-		XCTAssertEqual(result["failureClass"] as? String, "authentication_failed")
+		XCTAssertNil(result["failureClass"] as? String, "no fine class on the bridge (J70 Q1)")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -352,8 +352,8 @@ final class PGPRestoreChainTests: XCTestCase {
 		var row = try GroupCVector.row(id)
 		if id == "C-09", var expect = row["expect"] as? [String: Any], var expectedEvents = expect["events"] as? [[String: Any]],
 		   let index = expectedEvents.firstIndex(where: { $0["type"] as? String == "pgpRestoreResult" }) {
-			// The registered vector keeps the older broad class; this release narrows GCM tag failure for rotation eligibility.
-			expectedEvents[index]["failureClass"] = "authentication_failed"
+			// The registered vector keeps the older broad class; this release sends no failureClass for a GCM tag failure (J70 Q1).
+			expectedEvents[index]["failureClass"] = NSNull()
 			expect["events"] = expectedEvents
 			row["expect"] = expect
 		}

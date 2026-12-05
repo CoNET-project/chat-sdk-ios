@@ -102,8 +102,9 @@ final class HomeColdStartPGPCoordinatorTests: XCTestCase {
 	func testT2bChainKeyWithConfirmedInvalidBackupKeepsBaselineRotation() {
 		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)
 		world.nextKey = (FirstIdentityWorld.privateB, FirstIdentityWorld.publicB)
-		world.recovery = .init(state: "failed", failureClass: "invalid_private", code: "pgp_backup_invalid", offerEntry: true, uiKey: nil,
-		                       armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		world.recovery = .init(state: "failed", failureClass: nil, code: "pgp_backup_invalid", offerEntry: true, uiKey: nil,
+		                       armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil,
+		                       internalFailure: "invalid_private")
 		let result = BeamioFirstIdentityCoordinator.run(eoa: FirstIdentityWorld.eoa)
 		XCTAssertEqual(result, .activated("rotated"))
 		XCTAssertEqual(world.generated, 1)
