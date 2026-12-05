@@ -529,6 +529,11 @@ public enum BeamioConetChatModule {
 				reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil))
 				return
 			}
+			// J75 (spec C-28): a passcode lock that came while the read was held cancels the restore: no answer beyond the code, no write.
+			if BeamioPasscodeSession.shared.isLocked(eoa: account) {
+				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"])
+				return
+			}
 			if evaluation.state == "first_identity" {
 				// SDK initialization runs from finishInit; legacy restore callers see only a neutral pending result.
 				// P-G (protocol 3): a page command that meets an internal run of this account is a neutral busy answer, never a terminal not_ready.
@@ -539,8 +544,9 @@ public enum BeamioConetChatModule {
 			}
 			let outcome: (code: String, state: String)
 			if evaluation.state == "ok" {
-				// r3: a passcode lock does not cancel this signature-free scoped write.
-				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner)
+				// J75 (spec C-28): a passcode lock that comes after `accepted` and before the local write cancels the restore: no write, code only.
+				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner,
+				                           stillUnlocked: { !BeamioPasscodeSession.shared.isLocked(eoa: account) })
 			} else {
 				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
 			}
@@ -5211,9 +5217,10 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func writeRestoredPGP(
-		eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation, routeOwner: MailboxRouteOwner?
+		eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation, routeOwner: MailboxRouteOwner?,
+		stillUnlocked: () -> Bool = { true }
 	) -> (code: String, state: String) {
-		let outcome = BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation)
+		let outcome = BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation, stillUnlocked: stillUnlocked)
 		if (outcome.code == "ok" || outcome.code == "already_exists"), let routeOwner {
 			scheduleMailboxRouteReconcile(owner: routeOwner)
 		}
