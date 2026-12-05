@@ -4716,7 +4716,7 @@ public enum BeamioConetChatModule {
 		DispatchQueue.global(qos: .userInitiated).async {
 			guard let (owner, hist) = awaitHistoryStore() else {
 				NSLog("[BeamioConetChat] historyRead unavailable stage=session_wait_timeout")
-				emitHistoryReadAck(reqId, entries: [], owner: nil)
+				emitHistoryReadError(reqId, error: "history_read_unavailable", owner: nil)
 				return
 			}
 			runHistoryRead(reqId, options: options, hist: hist, owner: owner)
@@ -4730,16 +4730,26 @@ public enum BeamioConetChatModule {
 			} else {
 				// Presentation contract: no usable rows is an explicit array. The log retains the
 				// unavailable outcome; this answer does not update the chain pointer or claim no record.
+				// Failures are answered as ok:false with the codes the Android SDK already publishes (no new code):
+				// a read that could not reach any row is history_read_failed; a store that is not ready is history_read_unavailable.
+				// An empty history is `.complete([])` above, so a genuinely empty page is still an array.
 				let stage: String
+				let error: String
 				switch outcome {
-				case .notReady: stage = "not_ready"
-				case .sourceUnavailable: stage = "source_unavailable"
-				case .complete: stage = "complete"
+				case .notReady: stage = "not_ready"; error = "history_read_unavailable"
+				case .sourceUnavailable: stage = "source_unavailable"; error = "history_read_failed"
+				case .complete: stage = "complete"; error = "history_read_failed"
 				}
 				NSLog("[BeamioConetChat] historyRead unavailable stage=%@", stage)
-				self.emitHistoryReadAck(reqId, entries: BeamioConetChatHistoryStore.displayEntries(outcome), owner: owner)
+				self.emitHistoryReadError(reqId, error: error, owner: owner)
 			}
 		}
+	}
+
+	private static func emitHistoryReadError(_ reqId: Int, error: String, owner: Session?) {
+		let event: [String: Any] = ["type": "ack", "reqId": reqId, "ok": false, "error": error]
+		if let owner { emitHistoryLoadEvent(event, owner: owner) }
+		else { ack(reqId, ok: false, error: error) }
 	}
 
 	private static func emitHistoryReadAck(_ reqId: Int, entries: [BeamioConetChatHistoryStore.Entry], owner: Session?) {
