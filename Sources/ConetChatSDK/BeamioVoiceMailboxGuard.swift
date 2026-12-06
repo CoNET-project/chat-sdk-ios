@@ -21,7 +21,10 @@ enum BeamioVoiceMailboxGuard {
 	/// The media fields of section 122.3 and 157.3 (`payload` and `sid` count only beside a voice name).
 	static let mediaFields: Set<String> = ["frame", "frameId", "blob", "chunk", "chunkIndex", "chunkCount", "mediaKind", "dataUrl"]
 
-	private static let maxDepth = 8
+	/// Depth limits (D74c8, rule (b)). A chat line may nest up to `chatHardCap` layers; a router command keeps `commandMaxDepth`.
+	/// The whole plaintext is layer 0 (the same count as Android `BeamioVoiceInboundGuard.kt:9`). Depth alone never refuses below the limit; reaching it refuses the whole line.
+	private static let chatHardCap = 32
+	private static let commandMaxDepth = 8
 
 	static func isVoiceName(_ text: String) -> Bool { text.lowercased().hasPrefix("voice") }
 
@@ -35,17 +38,40 @@ enum BeamioVoiceMailboxGuard {
 		return refuses(value: text, allowChatTypes: true, depth: 0)
 	}
 
+	/// Removes leading byte order marks (U+FEFF) before the JSON parse (D102; Android D91c8).
+	static func stripLeadingBOM(_ text: String) -> String {
+		var out = text
+		while out.hasPrefix("\u{FEFF}") { out.removeFirst() }
+		return out
+	}
+
+	/// Standard base64 in the strict form of Android `BeamioVoiceInboundGuard.kt:102–108`: whitespace removed, `^[A-Za-z0-9+/]+={0,2}$`, a length that is a
+	/// multiple of 4, and UTF-8 text. The URL-safe alphabet and unpadded forms are not decoded.
+	private static func strictBase64Utf8(_ text: String) -> String? {
+		let compact = String(text.filter { !$0.isWhitespace })
+		guard !compact.isEmpty, compact.count % 4 == 0,
+		      compact.range(of: #"^[A-Za-z0-9+/]+={0,2}$"#, options: .regularExpression) != nil,
+		      let data = Data(base64Encoded: compact) else { return nil }
+		return String(data: data, encoding: .utf8)
+	}
+
+	/// The JSON value of `text` (an object or an array), or nil.
+	private static func jsonValue(_ text: String) -> Any? {
+		guard let data = text.data(using: .utf8) else { return nil }
+		return try? JSONSerialization.jsonObject(with: data)
+	}
+
 	private static func refuses(value: Any, allowChatTypes: Bool, depth: Int) -> Bool {
-		guard depth < maxDepth else { return true }
+		let limit = allowChatTypes ? chatHardCap : commandMaxDepth
+		guard depth < limit else { return true }
 		if let text = value as? String {
-			let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-			if let data = trimmed.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data) {
+			let trimmed = stripLeadingBOM(text).trimmingCharacters(in: .whitespacesAndNewlines)
+			if let parsed = jsonValue(trimmed) {
 				if let object = parsed as? [String: Any], let name = object["type"] as? String,
-				   isVoiceName(name), data.count > BeamioVoiceV4.maxChatBytes { return true }
+				   isVoiceName(name), trimmed.utf8.count > BeamioVoiceV4.maxChatBytes { return true }
 				return refuses(value: parsed, allowChatTypes: allowChatTypes, depth: depth + 1)
 			}
-			if let data = Data(base64Encoded: trimmed, options: [.ignoreUnknownCharacters]), !trimmed.isEmpty,
-			   let parsed = try? JSONSerialization.jsonObject(with: data) {
+			if let decoded = strictBase64Utf8(trimmed), let parsed = jsonValue(stripLeadingBOM(decoded).trimmingCharacters(in: .whitespacesAndNewlines)) {
 				return refuses(value: parsed, allowChatTypes: allowChatTypes, depth: depth + 1)
 			}
 			return false
