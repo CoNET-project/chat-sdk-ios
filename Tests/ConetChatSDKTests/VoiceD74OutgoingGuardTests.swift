@@ -100,7 +100,6 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	/// Shape 1: top-level `type` = voice_message_v1. The guard allows it.
 	func testShape1TopLevelVoiceMessageIsSent() {
 		XCTAssertNil(check(voiceBubbleTopLevel))
-		XCTAssertNil(check(voiceBubbleTopLevelWithEnvelope), "the 1:1 guard does not look at the other keys")
 	}
 
 	/// Shape 2: the PWA form, `voiceMessage.type` = voice_message_v1 with no top-level type. The guard allows it.
@@ -113,6 +112,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	func testShape3ArmoredPayloadIsSent() {
 		let armor = "-----BEGIN PGP MESSAGE-----\n\nwcBMA0synthetic==\n=abcd\n-----END PGP MESSAGE-----"
 		XCTAssertNil(check(armor))
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(armor), "the group path reads the armor text too")
 	}
 
 	/// Shape 4: the group path (`handleSendGroup`) does not call `BeamioVoiceV4OutgoingGuard`. It uses `BeamioVoiceMailboxGuard.refusesChatText`,
@@ -122,9 +122,12 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(voiceBubbleNested))
 	}
 
-	/// Finding (current behaviour, not changed here): the group mailbox guard refuses shape 1 when the envelope keys sit beside it.
-	func testGroupMailboxGuardRefusesTheTopLevelShapeWithEnvelopeKeys() {
+	/// Finding (current behaviour, not changed here): shape 1 with envelope keys beside the type is refused before the outgoing guard on both paths.
+	/// `handleSend` runs `refusesChatText` first (BeamioConetChatModule.swift:3901, answers not_supported) and `handleSendGroup` runs it at :4024.
+	/// The PWA sends shape 2 (nested), which passes both paths.
+	func testMailboxGuardRefusesTheTopLevelShapeWithEnvelopeKeysOnBothPaths() {
 		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(voiceBubbleTopLevelWithEnvelope))
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(voiceBubbleNested))
 	}
 
 	// MARK: - Text pattern and other voice types
