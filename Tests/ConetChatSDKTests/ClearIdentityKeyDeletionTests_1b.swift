@@ -245,4 +245,133 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the pointer is cleared")
 		// (this key store double removes a key on `delete`; the production store keeps walletKey in clearWalletItems, which the identity-cleared tests assert)
 	}
+
+	/// (1b),: with W items present and no recovery-backup flag, the clear is refused as unregister_refused before any
+	/// removal: the W items, the pointer, and clear_pending stay. With the flag set, the clear completes and the flag is cleared with the items.
+	func testWalletItemsWithoutTheBackupFlagAreNotRemoved() throws {
+		let production = BeamioChatWalletKeychainStore.standard
+		let probe = "0x00000000000000000000000000000000000000ff"
+		let writable = production.writeItem(.key, eoa: probe, value: Data(repeating: 1, count: 32))
+		production.delete(eoa: probe)
+		try XCTSkipUnless(writable, "the Keychain cannot be written in this test host (errSecMissingEntitlement, -34018)")
+		BeamioNativeClearPending.clear()
+		BeamioNativeWallet.keyStore = production
+		defer { BeamioNativeWallet.keyStore = store; _ = production.clearWalletItems(eoa: account); BeamioNativeClearPending.clear() }
+		_ = production.clearWalletItems(eoa: account)
+		_ = production.writeItem(.key, eoa: account, value: keyData)
+		// PY.14 (c): a key-only account fails closed; this case needs a phrase, so the account is not key-only.
+		_ = production.writeItem(.mnemonic, eoa: account, value: Data("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".utf8))
+		// The commit mark the key-record import writes last (BeamioNativeKeyImport, the commit step). Without it the key and the phrase are a half-written import (markerMissing),
+		// which the gate reads as a storage lock, and the clear would not reach its backup check.
+		XCTAssertTrue(production.writeItem(.commit, eoa: account, value: try JSONSerialization.data(withJSONObject: ["v": 1, "eoa": account], options: [.sortedKeys])))
+		BeamioRecoveryBackupFlag.clear(eoa: account)
+		BeamioNativeAccountPointer.set(account)
+		let refused = clearIdentity(1340)
+		XCTAssertEqual(refused?["error"] as? String, "unregister_refused", "no backup flag: refused")
+		XCTAssertEqual(refused?["reason"] as? String, "backup_unconfirmed", "the additional field names the cause; the error code is unchanged")
+		XCTAssertEqual(production.itemState(.key, eoa: account), .present, "the W item is not removed")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
+		XCTAssertFalse(BeamioNativeClearPending.isSet(), "no clear_pending is set")
+		BeamioRecoveryBackupFlag.confirmRecoveryBackup(eoa: account)
+		let done = clearIdentity(1341)
+		XCTAssertEqual(done?["ok"] as? Bool, true, "with the flag the clear completes")
+		XCTAssertEqual(production.itemState(.key, eoa: account), .present, "the walletKey is kept by the clear")
+		XCTAssertFalse(BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: account), "the flag goes with the W items")
+	}
+
+	/// GB-P3b and its counterparts: a published key-only record stays on the device. With no current account and no clear_pending marker, the answer is the gate's no_key
+	/// only when identity_cleared is strictly read as set; unset, unreadable and malformed are refused as key_only (unregister_refused, reason key_only). A current account (GB-P3a)
+	/// is always refused. Nothing is deleted or written in any of them.
+	func testKeyOnlyClearAtG0IsNoKeyOnlyWhenTheIdentityClearedMarkerIsStrictlySet() throws {
+		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear() }
+		func run(_ label: String, current: Bool, setup: (MemoryNativeKeyStore) -> Void, expectError: String, expectReason: String?, _ reqId: Int) {
+			let k = MemoryNativeKeyStore()
+			k.keys[account] = keyData
+			setup(k)
+			BeamioNativeWallet.keyStore = k
+			BeamioNativeClearPending.clear()
+			BeamioNativeAccountPointer.clear()
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+			if current {
+				BeamioNativeAccountPointer.set(account)
+				BeamioConetChatSignBroker.setSignerEoa(account)
+				BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
+			}
+			let keysBefore = k.keys, rawBefore = k.rawAccounts
+			let answer = clearIdentity(reqId)
+			XCTAssertEqual(answer?["ok"] as? Bool, false, "\(label)")
+			XCTAssertEqual(answer?["error"] as? String, expectError, "\(label): the answer")
+			XCTAssertEqual(answer?["reason"] as? String, expectReason, "\(label): the reason")
+			XCTAssertEqual(k.keys, keysBefore, "\(label): nothing is deleted")
+			XCTAssertEqual(k.rawAccounts, rawBefore, "\(label): nothing is written")
+		}
+		// strictly set -> no_key (the gate)
+		run("set", current: false, setup: { XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: $0)) }, expectError: "no_key", expectReason: nil, 1601)
+		// never cleared (unset) -> refused
+		run("unset", current: false, setup: { _ in }, expectError: "unregister_refused", expectReason: "key_only", 1602)
+		// unreadable or malformed marker: never an exemption (not strictly set). Here the same unreadable marker also makes the account listing fail closed, so the key-only judgement itself is
+		// unknown and the command is not_ready (retryable) at the gate instead of unregister_refused. It is still never no_key, and nothing is deleted or written.
+		run("unreadable", current: false, setup: { k in
+			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
+			k.failRawReadAccounts = [BeamioIdentityCleared.itemName]
+		}, expectError: "not_ready", expectReason: nil, 1603)
+		run("malformed", current: false, setup: { $0.rawAccounts[BeamioIdentityCleared.itemName] = Data("not json".utf8) }, expectError: "not_ready", expectReason: nil, 1604)
+		// the marker item stays present after a restore lifts the account, so "set" alone proves nothing. A key-only account restored after the clear is refused as key_only.
+		run("restored after the clear", current: false, setup: { k in
+			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
+			BeamioIdentityCleared.lift(self.account, store: k)
+			XCTAssertTrue(BeamioIdentityCleared.isSetStrict(store: k), "the marker item is still present")
+		}, expectError: "unregister_refused", expectReason: "key_only", 1606)
+		// another key record the marker does not ignore (a second account on the device): not the clear's published copy, refused
+		run("another key record", current: false, setup: { k in
+			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
+			k.keys[self.other] = self.keyData
+		}, expectError: "unregister_refused", expectReason: "key_only", 1607)
+		// counterexamples that must never answer no_key (the device holds more than the published copy): a mnemonic account (also what a locked wallet looks like), a published copy
+		// that cannot be read. They are refused or not_ready, and nothing is deleted or written.
+		for (label, id) in [("mnemonic account present", 1608), ("published copy unreadable", 1609)] {
+			let k = MemoryNativeKeyStore()
+			let acct = ValidTestAccounts.accountA
+			if label.hasPrefix("mnemonic") { ValidTestAccounts.install(k) } else { k.keys[acct.eoa] = acct.key; k.failKeyReadOwners = [acct.eoa] }
+			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [acct.eoa], store: k))
+			BeamioNativeWallet.keyStore = k
+			BeamioNativeClearPending.clear(); BeamioNativeAccountPointer.clear(); BeamioConetChatSignBroker.clearSigner()
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+			let keysBefore = k.keys
+			let answer = clearIdentity(id)
+			XCTAssertEqual(answer?["ok"] as? Bool, false, label)
+			XCTAssertNotEqual(answer?["error"] as? String, "no_key", "\(label): never no_key")
+			XCTAssertTrue(["unregister_refused", "not_ready"].contains(answer?["error"] as? String ?? ""), "\(label): refused or not_ready, got \(String(describing: answer?["error"]))")
+			XCTAssertEqual(k.keys, keysBefore, "\(label): nothing is deleted")
+		}
+		// a current account is refused even when the marker is set (GB-P3a)
+		run("current account, set", current: true, setup: { XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: $0)) }, expectError: "unregister_refused", expectReason: "key_only", 1605)
+	}
+
+	/// PY.14 (c): a private-key-only account (no phrase) fails closed, even with the backup flag set: nothing is removed and the clear answers
+	/// `unregister_refused`.
+	func testKeyOnlyAccountIsRefusedEvenWithTheFlag() throws {
+		let production = BeamioChatWalletKeychainStore.standard
+		let probe = "0x00000000000000000000000000000000000000ff"
+		let writable = production.writeItem(.key, eoa: probe, value: Data(repeating: 1, count: 32))
+		production.delete(eoa: probe)
+		try XCTSkipUnless(writable, "the Keychain cannot be written in this test host (errSecMissingEntitlement, -34018)")
+		BeamioNativeClearPending.clear()
+		BeamioNativeWallet.keyStore = production
+		defer { BeamioNativeWallet.keyStore = store; _ = production.clearWalletItems(eoa: account); BeamioRecoveryBackupFlag.clear(eoa: account); BeamioNativeClearPending.clear() }
+		_ = production.clearWalletItems(eoa: account)
+		_ = production.writeItem(.key, eoa: account, value: keyData)
+		BeamioRecoveryBackupFlag.confirmRecoveryBackup(eoa: account)
+		BeamioNativeAccountPointer.set(account)
+		XCTAssertTrue(BeamioBackupDisplay.isKeyOnlyAccount(eoa: account))
+		let refused = clearIdentity(1342)
+		// A key-only account is no account since Y.163 items 31 and 32 (G0): the gate refuses with no_key before the unregister check (PY.14(c)) is reached. Fail closed either way.
+		// a key-only account is recognised before the gate: unregister_refused with reason key_only (spec 25.52PY.14 item 4 (c)), not the gate's no_key
+		XCTAssertEqual(refused?["error"] as? String, "unregister_refused")
+		XCTAssertEqual(refused?["reason"] as? String, "key_only")
+		XCTAssertEqual(production.itemState(.key, eoa: account), .present, "the key-only W item is not removed")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
+		XCTAssertFalse(BeamioNativeClearPending.isSet())
+	}
 }
