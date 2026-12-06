@@ -408,13 +408,36 @@ enum BeamioMnemonicSets {
 		return saved
 	}
 
-	/// r2 (Q-A, decision 4): the bytes of a record that is about to be written over are kept first, under `mnemonic.kept.<digest>`. The prefix is outside the
-	/// set prefix, so no reader takes the copy for an account. The copy is written and read back equal; a copy of the same bytes already there is kept as it is.
-	/// Nothing is deleted. False when the copy cannot be kept, and then the record is not written over.
+	/// The bytes of a record that is about to be written over are kept first, under `mnemonic.kept.<owner>.<digest>`: `owner` is the address of the
+	/// account whose record it is, and `digest` the first 32 hex digits of the SHA-256 of the record name and bytes. The owner is part of the name, so the
+	/// owner check of the passcode store covers the copy: a locked owner gets neither a copy nor a read of one. The prefix is outside the set prefix, so no
+	/// reader takes the copy for an account. The copy is written and read back equal; a copy of the same bytes already there is kept as it is, and a copy of
+	/// the same name with other bytes is not replaced. Nothing is deleted, and copies of the earlier name form (`mnemonic.kept.<digest>`) are left as they
+	/// are. False when the copy cannot be kept, and then the record is not written over.
 	static let keptPrefix = "mnemonic.kept."
-	static func keepBeforeOverwrite(name: String, bytes: Data, store: BeamioChatRawItemStoring) -> Bool {
+
+	/// The owner named by a copy name `mnemonic.kept.<owner>.<digest>`: the address (lower case, `0x` and 40 hex digits) before the last dot, when the
+	/// digest after it is 32 lower-case hex digits. nil for any other name, including the earlier form `mnemonic.kept.<digest>`, whose digest is never
+	/// taken for an owner.
+	static func keptOwner(inAccount account: String) -> String? {
+		guard account.hasPrefix(keptPrefix) else { return nil }
+		let rest = account.dropFirst(keptPrefix.count)
+		guard let dot = rest.lastIndex(of: ".") else { return nil }
+		let owner = String(rest[..<dot])
+		let digest = rest[rest.index(after: dot)...]
+		guard isLowerHex(digest, count: 32), owner.count == 42, owner.hasPrefix("0x"), isLowerHex(owner.dropFirst(2), count: 40) else { return nil }
+		return owner
+	}
+
+	private static func isLowerHex<S: StringProtocol>(_ text: S, count: Int) -> Bool {
+		text.count == count && text.allSatisfy { $0.isHexDigit && !$0.isUppercase }
+	}
+
+	static func keepBeforeOverwrite(name: String, bytes: Data, owner rawOwner: String, store: BeamioChatRawItemStoring) -> Bool {
+		let owner = rawOwner.lowercased()
 		let digest = SHA256.hash(data: Data(name.utf8) + bytes).map { String(format: "%02x", $0) }.joined()
-		let kept = keptPrefix + String(digest.prefix(32))
+		let kept = keptPrefix + owner + "." + String(digest.prefix(32))
+		guard keptOwner(inAccount: kept) == owner else { return false }
 		switch store.rawRead(account: kept) {
 		case .present(let same): return same == bytes
 		case .unreadable: return false
@@ -448,8 +471,8 @@ enum BeamioMnemonicSets {
 			   let stored = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(stored), parsed.canonical == envelope.canonical {
 				itemExisted = true   // the same envelope bytes: not written again (decision 11)
 			} else {
-				// r2 (Q-A, decision 4): a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
-				guard keepBeforeOverwrite(name: item, bytes: existing, store: store) else { return .failed("storage_write") }
+				// a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
+				guard keepBeforeOverwrite(name: item, bytes: existing, owner: eoa, store: store) else { return .failed("storage_write") }
 			}
 		case .absent:
 			break
@@ -524,8 +547,8 @@ enum BeamioMnemonicSets {
 			   (object["phrase"] as? String).map({ BeamioPwaWalletSync.normalized($0) }) == normalized {
 				setExisted = true
 			} else {
-				// r2 (Q-A, decision 4): a damaged or different record is written over; its bytes are kept first, and nothing is deleted
-				guard keepBeforeOverwrite(name: name, bytes: existing, store: store) else { return .failed("storage_write") }
+				// a damaged or different record is written over; its bytes are kept first, and nothing is deleted
+				guard keepBeforeOverwrite(name: name, bytes: existing, owner: eoa, store: store) else { return .failed("storage_write") }
 			}
 		case .absent:
 			break

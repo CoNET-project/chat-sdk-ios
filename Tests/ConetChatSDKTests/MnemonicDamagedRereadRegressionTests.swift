@@ -3,9 +3,9 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// D74c13 (J308 section C, J311 item 6): a damaged native record answers `read_error` to nativeMnemonicPreread and its bytes stay; a valid
-/// pwaWalletSync of the same account afterwards gives `ok`, and the damaged plaintext bytes are kept under `mnemonic.kept.`. A transient read
-/// failure (the pointer or the set cannot be read once) is never `absent` and never `confirmed_missing`, and the valid record answers `ok` again.
+/// A damaged native record answers `read_error` to nativeMnemonicPreread and its bytes stay. A valid pwaWalletSync of the same account afterwards
+/// is accepted and gives `ok`; the damaged plaintext bytes are kept under the owner's copy name. A transient read failure (the pointer or the set
+/// cannot be read once) is never `absent` and never `confirmed_missing`, and the valid record answers `ok` again.
 /// Synthetic accounts and phrases only. The preread answers the reading of the current epoch: each step that changes the store (or injects a
 /// fault) starts a new epoch through the test seam BeamioPwaPreread.restartForTests, so every answer reads the store as it is now.
 final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
@@ -82,10 +82,11 @@ final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 		result["code"] as? String
 	}
 
-	/// The kept copies (`mnemonic.kept.<digest>`) whose bytes are `bytes`.
-	private func keptCopies(holding bytes: Data) -> Int {
+	/// The copies kept for `owner` (`mnemonic.kept.<owner>.<digest>`) whose bytes are `bytes`.
+	private func keptCopies(of owner: String, holding bytes: Data) -> Int {
+		let prefix = BeamioMnemonicSets.keptPrefix + owner.lowercased() + "."
 		let names = legacy.rawAccountNames() ?? []
-		return names.filter { $0.hasPrefix(BeamioMnemonicSets.keptPrefix) && legacy.rawRead(account: $0) == .present(bytes) }.count
+		return names.filter { $0.hasPrefix(prefix) && legacy.rawRead(account: $0) == .present(bytes) }.count
 	}
 
 	/// The v3 envelope of `phrase` for `eoa`, a test-only seal (the product does not seal).
@@ -108,43 +109,21 @@ final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 
 	// MARK: - damaged records: read_error, bytes kept, a later valid sync is ok
 
-	/// A plaintext set whose bytes no longer parse. The pointer still names it, so the answer is read_error, never confirmed_missing.
-	/// The damaged bytes stay. The current build refuses a later valid sync over this set: the passcode store's owner whitelist does not name
-	/// `mnemonic.kept.` (BeamioPasscodeSession.swift:555–559), so the keep-before-overwrite write is refused (:626–636; BeamioMnemonicSets.swift:415–428,
-	/// :528) and the sync answers write_failed / storage_write. This is pinned as the current behaviour; the desired behaviour is the strict expected
-	/// failure in testTheDesiredLaterSyncOverADamagedSetIsAcceptedAndKeepsTheBytes (D74c13 finding for PM).
-	func testADamagedPlainSetAnswersReadErrorKeepsItsBytesAndTheLaterSyncIsRefusedAsBuilt() throws {
-		let (phrase, eoa) = try account(seed: 0x21)
-		let first = syncPlainAnswer(phrase)
-		XCTAssertEqual(first["ok"] as? Bool, true, "the valid plaintext is written: \(first)")
-		XCTAssertEqual(code(preread()), "ok", "control: the valid set answers ok")
-		let damaged = Data("damaged plain set".utf8)
+	/// A damaged plaintext set answers read_error and its bytes stay until a sync. A valid sync of the same account is accepted, the damaged bytes
+	/// are kept under the owner's copy name, and the current record answers ok.
+	func testAValidSyncOverADamagedPlainSetIsAcceptedAndKeepsTheBytes() throws {
+		let (phrase, eoa) = try account(seed: 0x26)
+		XCTAssertEqual(syncPlainAnswer(phrase)["ok"] as? Bool, true, "the valid plaintext is written")
+		let damaged = Data("damaged plain set for the sync path".utf8)
 		XCTAssertTrue(legacy.rawWrite(account: BeamioMnemonicSets.setName(eoa), bytes: damaged))
 		let answer = preread()
 		XCTAssertEqual(code(answer), "read_error", "a damaged set is read_error, not confirmed_missing: \(answer)")
-		XCTAssertEqual(legacy.rawRead(account: BeamioMnemonicSets.setName(eoa)), .present(damaged), "the damaged bytes are kept")
+		XCTAssertEqual(legacy.rawRead(account: BeamioMnemonicSets.setName(eoa)), .present(damaged), "the damaged bytes stay until a sync")
 		XCTAssertTrue(spy.calls.isEmpty, "the retired passcode layer is not reached")
 		let later = syncPlainAnswer(phrase)
-		XCTAssertEqual(later["ok"] as? Bool, false, "as built: the later sync over the damaged set is refused: \(later)")
-		XCTAssertEqual(later["reason"] as? String, "storage_write", "as built: the refusal is storage_write")
-		XCTAssertEqual(legacy.rawRead(account: BeamioMnemonicSets.setName(eoa)), .present(damaged), "as built: the refused sync leaves the damaged bytes in place")
-		XCTAssertEqual(keptCopies(holding: damaged), 0, "as built: no kept copy is written")
-		XCTAssertEqual(code(preread()), "read_error", "as built: the record stays unreadable after the refused sync")
-	}
-
-	/// The desired behaviour (J308 section C): a valid sync over a damaged plaintext set is accepted, the damaged bytes are kept under `mnemonic.kept.`,
-	/// and the current record is ok. Strict expected failure: the current build refuses the sync (see the pin above). When the defect is fixed this
-	/// test turns red, and the pin above must be removed in the same change.
-	func testTheDesiredLaterSyncOverADamagedSetIsAcceptedAndKeepsTheBytes() throws {
-		let (phrase, eoa) = try account(seed: 0x26)
-		XCTAssertEqual(syncPlainAnswer(phrase)["ok"] as? Bool, true)
-		let damaged = Data("damaged plain set for the desired path".utf8)
-		XCTAssertTrue(legacy.rawWrite(account: BeamioMnemonicSets.setName(eoa), bytes: damaged))
-		XCTExpectFailure("D74c13 finding: the passcode store refuses mnemonic.kept. writes, so the current build refuses a valid sync over a damaged set", strict: true) {
-			XCTAssertEqual(syncPlainAnswer(phrase)["ok"] as? Bool, true, "the valid sync over the damaged set is accepted")
-			XCTAssertEqual(keptCopies(holding: damaged), 1, "the damaged bytes are kept under mnemonic.kept. exactly once")
-			XCTAssertEqual(code(preread()), "ok", "after the sync the current record is ok")
-		}
+		XCTAssertEqual(later["ok"] as? Bool, true, "the valid sync over the damaged set is accepted: \(later)")
+		XCTAssertEqual(keptCopies(of: eoa, holding: damaged), 1, "the damaged bytes are kept once, under the owner's copy name")
+		XCTAssertEqual(code(preread()), "ok", "after the sync the current record is ok")
 	}
 
 	/// A v3 envelope whose item bytes no longer open. The pointer names the envelope: read_error, and the damaged item stays where it is.

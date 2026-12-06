@@ -556,6 +556,8 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 		for prefix in ["mnemonic:", "intent:", "commit:", "walletKey:", BeamioMnemonicSets.retirePrefix, BeamioMnemonicSets.legacyRetirePrefix] where account.hasPrefix(prefix) {
 			return String(account.dropFirst(prefix.count)).lowercased()
 		}
+		// a copy of a record about to be written over is named for the owner of that record (not a prefix of its own: the digest is never an owner)
+		if let kept = BeamioMnemonicSets.keptOwner(inAccount: account) { return kept }
 		return setItemOwner(inRawAccount: account)
 	}
 
@@ -641,6 +643,8 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 	public func rawDelete(account: String) -> Bool {
 		// the sets are not deleted here: the delete path of `mnemonic.set.*` and `mnemonic.current` stays disabled
 		if Self.isSetItem(account) || account == BeamioMnemonicSets.currentName { return false }
+		// a copy of an overwritten record is never deleted through this store
+		if BeamioMnemonicSets.keptOwner(inAccount: account) != nil { return false }
 		// G1: a name of the retired passcode layer is never deleted.
 		if account.hasPrefix(Self.retiredPasscodeRawPrefix) { return false }
 		guard let owner = Self.owner(inRawAccount: account), !session.isLocked(eoa: owner) else { return false }
