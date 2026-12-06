@@ -1,11 +1,17 @@
 {
   "list_id": "chat-sdk-ios-qa-identifier-list",
-  "list_version": "1",
+  "list_version": "2",
   "list_date": "2026-12-05",
   "scope_note": "QA identifier list for the frozen SDK source gate (scripts/qa-freeze-check.py). Categories: M = macros and environment switches, Q = QA-named identifiers, T = test hooks and test doubles, F = QA or test names in file paths, D = advisory candidates (reported, not gated).",
-  "gate_prefixes": ["Sources/"],
-  "gate_files": ["Package.swift"],
-  "gate_prefixes_extra": ["scripts/"],
+  "gate_prefixes": [
+    "Sources/"
+  ],
+  "gate_files": [
+    "Package.swift"
+  ],
+  "gate_prefixes_extra": [
+    "scripts/"
+  ],
   "exempt_files": [
     {
       "path": "scripts/qa-identifier-list.json",
@@ -14,6 +20,16 @@
     {
       "path": "scripts/qa-freeze-check.py",
       "reason": "The checker: its docstrings and comments describe the gate. Its correctness is shown by the mutation and ancestor negative controls, not by scanning itself."
+    },
+    {
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "sha256": "46d3e5b6bfe4f0d19b44fd3aa826ac1c67174e95a97be082a3982160b6caae4e",
+      "reason": "Third-party minified OpenPGP bundle (vendored). Gate hits are base64 strings and minified local names (for example qa=), checked line by line by context (PM ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
+    },
+    {
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "sha256": "9a85a5aa81305f85e6546452fd2093a8a68932bed3cec4f6491e4d031a90bc95",
+      "reason": "Third-party minified ethers bundle (vendored). Gate hits are base64 strings and minified local names, checked line by line by context (PM ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
     }
   ],
   "formal_config": {
@@ -93,6 +109,27 @@
       "gate": false,
       "regex": "\\b\\w*(?:[Pp]robe|[Dd]iagnos|[Ff]ault|[Ii]nject|[Cc]anary|[Ss]ink|[Cc]ounter|[Tt]race|[Mm]ock|[Ss]tub|[Ff]ixture|[Hh]arness)\\w*",
       "desc": "Advisory candidates that may be product code: reported, not gated. PM rules them in or out."
+    },
+    {
+      "id": "B1",
+      "category": "B 构建模式（正式链须单一）",
+      "gate": true,
+      "paths": [
+        "Package.swift"
+      ],
+      "regex": "\\benvironment\\s*\\[",
+      "desc": "Package.swift reads the environment: a build mode switched by a variable. The formal chain must have one mode (PM ruling 2026-12-05, one formal build chain per repository)."
+    },
+    {
+      "id": "B2",
+      "category": "B 构建模式（正式链须单一）",
+      "gate": true,
+      "paths": [
+        "Package.swift",
+        "scripts/"
+      ],
+      "regex": "Vendor/|x19Vendor|install-x19",
+      "desc": "Second build chain: a local Vendor/ binary used instead of the locked artifact (development path). Listed for PM ruling; the formal chain uses the locked artifact only."
     }
   ],
   "defines_proof": {
@@ -100,5 +137,12 @@
     "allowed_define_file": "Package.swift",
     "gate_regex": "environment\\[\"BEAMIO_TEST_HOOKS\"\\] == \"1\"",
     "forbidden_define_regex": "(?:\\.define\\(\"BEAMIO_|SWIFT_ACTIVE_COMPILATION_CONDITIONS[^\\n]*BEAMIO_|BEAMIO_TEST_HOOKS=1|\"BEAMIO_TEST_HOOKS\"\\s*:\\s*\"1\")"
-  }
+  },
+  "negative_controls": [
+    {
+      "id": "x19-binary-positive-control",
+      "build_flag": "BEAMIO_X19_LINK",
+      "where": "QA variant only, kept on the qa/ branch (never in main). Its definition lives here so that scripts/x19/verify-no-x19-in-binary.sh carries no QA literal (PM ruling D6)."
+    }
+  ]
 }

@@ -224,6 +224,7 @@ def compile_patterns(lst):
             "category": p["category"],
             "gate": bool(p["gate"]),
             "target": p.get("target", "line"),
+            "paths": p.get("paths"),
             "rx": re.compile(p["regex"]),
             "desc": p.get("desc", ""),
         })
@@ -252,6 +253,8 @@ def run(args):
     gate_prefixes = lst["gate_prefixes"] + lst.get("gate_prefixes_extra", [])
     gate_files = set(lst["gate_files"])
     exempt = {e["path"]: e["reason"] for e in lst["exempt_files"]}
+    exempt_pin = {e["path"]: e["sha256"] for e in lst["exempt_files"] if "sha256" in e}
+    exempt_mismatch = []
     defines = lst["defines_proof"]
     forbidden_rx = re.compile(defines["forbidden_define_regex"])
     gate_rx = re.compile(defines["gate_regex"])
@@ -270,7 +273,12 @@ def run(args):
         sha, data = files[path]
         if path in exempt:
             scope_counts["exempt"] += 1
-            exempt_report.append({"path": path, "blob_sha": sha, "sha256": sha256_hex(data), "reason": exempt[path]})
+            got = sha256_hex(data)
+            pinned = exempt_pin.get(path)
+            if pinned and pinned != got:
+                exempt_mismatch.append({"path": path, "pinned": pinned, "found": got})
+            exempt_report.append({"path": path, "blob_sha": sha, "sha256": got, "pinned_sha256": pinned,
+                                  "reason": exempt[path]})
             continue
         if b"\0" in data[:8000]:
             scope_counts["binary_skipped"] += 1
@@ -324,6 +332,8 @@ def run(args):
             for p in pats:
                 if p["target"] != "line":
                     continue
+                if p["paths"] and not any(path == x or path.startswith(x) for x in p["paths"]):
+                    continue
                 for m in p["rx"].finditer(r["text"]):
                     tok = m.group(0)
                     hits.append({"path": path, "line": r["no"], "active": r["active"], "pattern": p["id"],
@@ -356,7 +366,7 @@ def run(args):
     # The only allowed definition is the environment gate in Package.swift (0 or 1 occurrences of the gate line).
     # Any other definition of a BEAMIO_* test or QA macro in the gated scope fails the proof.
     defines_ok = (len(forbidden_gate) == 0) and (gate_rx_count <= 1)
-    verdict = "PASS" if (gate_formal == 0 and defines_ok) else "FAIL"
+    verdict = "PASS" if (gate_formal == 0 and defines_ok and not exempt_mismatch) else "FAIL"
 
     report = {
         "checker_sha256": sha256_hex(open(os.path.abspath(__file__), "rb").read()),
@@ -386,6 +396,7 @@ def run(args):
             "ok": defines_ok,
         },
         "exempt_files": exempt_report,
+        "exempt_sha_mismatch": exempt_mismatch,
         "by_file": {k: v for k, v in by_file.items() if (v["gate_tree"] or v["report_tree"] or v["advisory_tree"])},
         "census_directives_gated": census,
         "hits": hits,
