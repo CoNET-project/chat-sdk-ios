@@ -1,0 +1,104 @@
+{
+  "list_id": "chat-sdk-ios-qa-identifier-list",
+  "list_version": "1",
+  "list_date": "2026-12-05",
+  "scope_note": "QA identifier list for the frozen SDK source gate (scripts/qa-freeze-check.py). Categories: M = macros and environment switches, Q = QA-named identifiers, T = test hooks and test doubles, F = QA or test names in file paths, D = advisory candidates (reported, not gated).",
+  "gate_prefixes": ["Sources/"],
+  "gate_files": ["Package.swift"],
+  "gate_prefixes_extra": ["scripts/"],
+  "exempt_files": [
+    {
+      "path": "scripts/qa-identifier-list.json",
+      "reason": "The list itself: it must contain the QA names it defines. Its integrity is recorded by sha256 in every report and in the receipt."
+    },
+    {
+      "path": "scripts/qa-freeze-check.py",
+      "reason": "The checker: its docstrings and comments describe the gate. Its correctness is shown by the mutation and ancestor negative controls, not by scanning itself."
+    }
+  ],
+  "formal_config": {
+    "note": "Configuration of the formal (release) build of the SDK as an SPM library on iOS. Macros are undefined in release. Unknown conditions are kept (fail closed): both branches are scanned.",
+    "macros": {
+      "DEBUG": false,
+      "BEAMIO_TEST_HOOKS": false,
+      "BEAMIO_QA": false,
+      "BEAMIO_QA_BUILD": false,
+      "BEAMIO_SHELL_RECORD_QA": false,
+      "BEAMIO_QA_MEASURE": false,
+      "BEAMIO_QA_OTA": false,
+      "BEAMIO_PGP_REGISTRATION_READONLY_QA": false
+    },
+    "funcs": {
+      "os(iOS)": true,
+      "os(macOS)": false
+    }
+  },
+  "qa_config": {
+    "note": "Negative control configuration: a QA or test-hook build. Every gated QA macro is defined. The gate must report hits under this configuration.",
+    "macros": {
+      "DEBUG": true,
+      "BEAMIO_TEST_HOOKS": true,
+      "BEAMIO_QA": true,
+      "BEAMIO_QA_BUILD": true,
+      "BEAMIO_SHELL_RECORD_QA": true,
+      "BEAMIO_QA_MEASURE": true,
+      "BEAMIO_QA_OTA": true,
+      "BEAMIO_PGP_REGISTRATION_READONLY_QA": true
+    },
+    "funcs": {
+      "os(iOS)": true,
+      "os(macOS)": false
+    }
+  },
+  "patterns": [
+    {
+      "id": "M1",
+      "category": "M 宏与环境开关",
+      "gate": true,
+      "regex": "\\bBEAMIO_(?:TEST_HOOKS|QA(?:_[A-Z0-9]+)*|SHELL_RECORD_QA|PGP_REGISTRATION_READONLY_QA|ISOLATED_V4_TEST|MCF3_FIXTURE_DIR|KEYCHAIN_PHASE|VOICE_END_VECTOR|X19_LINK)\\b",
+      "desc": "QA and test macros or environment switches named BEAMIO_*"
+    },
+    {
+      "id": "M2",
+      "category": "M 宏与环境开关",
+      "gate": true,
+      "regex": "\\bV4_SI_WRAPPED_LOOPBACK\\b",
+      "desc": "Environment switch read by product code, only under the isolated test switch"
+    },
+    {
+      "id": "Q1",
+      "category": "Q QA 命名标识符",
+      "gate": true,
+      "regex": "(?:\\bqa(?=[A-Z_]|\\b)|(?<![A-Za-z0-9])QA(?![a-z])|(?<=[a-z])QA(?![a-z]))",
+      "desc": "QA-named identifiers and words: qaSendId, qa_x, QAKeyStore, readOnlyQA, standalone QA"
+    },
+    {
+      "id": "T1",
+      "category": "T 测试钩子与替身",
+      "gate": true,
+      "regex": "(?:TestHook|testHook|TestDouble|testDouble|TestKeychain|testKeychain|TestSeam|testSeam|[Ff]orTest(?:s|ing)?(?![a-z]))",
+      "desc": "Test-hook, test-double and test-seam naming, and ForTest/ForTests/ForTesting suffixes"
+    },
+    {
+      "id": "F1",
+      "category": "F 文件名",
+      "gate": true,
+      "target": "basename",
+      "regex": "(?:QA|Qa|qa|TestKeychain|TestHook|Probe)",
+      "desc": "File names carrying QA, test-hook or probe names"
+    },
+    {
+      "id": "D1",
+      "category": "D 待判定候选（不入门禁）",
+      "gate": false,
+      "regex": "\\b\\w*(?:[Pp]robe|[Dd]iagnos|[Ff]ault|[Ii]nject|[Cc]anary|[Ss]ink|[Cc]ounter|[Tt]race|[Mm]ock|[Ss]tub|[Ff]ixture|[Hh]arness)\\w*",
+      "desc": "Advisory candidates that may be product code: reported, not gated. PM rules them in or out."
+    }
+  ],
+  "defines_proof": {
+    "note": "Proof that BEAMIO_TEST_HOOKS is not defined by the formal build. Package.swift is the only place that may define it, and only from the environment flag BEAMIO_TEST_HOOKS == \"1\".",
+    "allowed_define_file": "Package.swift",
+    "gate_regex": "environment\\[\"BEAMIO_TEST_HOOKS\"\\] == \"1\"",
+    "forbidden_define_regex": "(?:\\.define\\(\"BEAMIO_|SWIFT_ACTIVE_COMPILATION_CONDITIONS[^\\n]*BEAMIO_|BEAMIO_TEST_HOOKS=1|\"BEAMIO_TEST_HOOKS\"\\s*:\\s*\"1\")"
+  }
+}
