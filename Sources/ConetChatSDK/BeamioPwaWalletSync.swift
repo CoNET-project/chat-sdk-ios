@@ -144,6 +144,11 @@ enum BeamioPwaWalletSync {
 			// no removal. The signal is accepted and the store is left as it is.
 			return accepted
 		}
+		if body["phrase"] != nil, body["cipher"] != nil {
+			// A phrase and a cipher in one request are one shape error. They are refused as bad_request before anything is read or
+			// written: no store write, no pointer move, no session start, and the phrase is not echoed or logged. The shape is judged before the passcode.
+			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
+		}
 		if body["cipher"] != nil {
 			return cipherSync(body, echo: echo, seq: seq, snapshotKnown: snapshotKnown, storageLocked: storageLocked)
 		}
