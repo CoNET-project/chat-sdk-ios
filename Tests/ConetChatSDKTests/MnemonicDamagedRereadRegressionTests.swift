@@ -25,7 +25,7 @@ final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 		savedPointer = BeamioNativeAccountPointer.get()
 		savedVault = BeamioPasscodeSession.shared.vault
 		BeamioPasscodeSession.shared.vault = nil
-		legacyService = "com.beamio.qa.d74c13-j308.\(UUID().uuidString.lowercased())"
+		legacyService = "com.beamio.test.damaged-reread.\(UUID().uuidString.lowercased())"
 		legacy = BeamioChatWalletKeychainStore(service: legacyService)
 		spy = PasscodeRecordSpy()
 		store = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
