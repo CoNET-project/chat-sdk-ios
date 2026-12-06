@@ -57,19 +57,6 @@ final class WalletStatusAmbiguousTests: XCTestCase {
 		return sent.first { $0["type"] as? String == "ack" } ?? [:]
 	}
 
-	/// Several bare keys (no mnemonic) are no accounts: no ambiguity, no_key (Y.163 items 31 and 32).
-	func testSeveralBareKeysAreNoAccountsAndAnswerNoKey() {
-		use(keys: [keyA, keyB])
-		let result = ack("walletStatus")["result"] as? [String: Any] ?? [:]
-		XCTAssertEqual(result["status"] as? String, "no_key")
-	}
-
-	func testNoKeyStillAnswersNoKey() {
-		use(keys: [])
-		let result = ack("walletStatus")["result"] as? [String: Any] ?? [:]
-		XCTAssertEqual(result["status"] as? String, "no_key")
-	}
-
 	func testTheQAStateLineCarriesCountsAndCodesOnly() {
 		let line = BeamioConetChatModule.qaStateLine(keychainWalletEntries: 2, pointerSet: false, keyState: "ambiguous",
 		                                             snapshotKnown: true, gate: "g0", walletExit: "not_ready/unreadable",

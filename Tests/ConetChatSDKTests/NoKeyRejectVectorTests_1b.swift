@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-final class NoKeyRejectVectorTestsIndependent: XCTestCase {
+final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 	static let expectedSHA256 = "7491137e9532fe199aa9f9ff9d57fce09c33f55e2dab7e094c07045220cb08e5"  // registration (; walletCommands 25, noKeyTotal 54)
 	private let accountWithoutKey = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let secret = String(repeating: "11", count: 32)
@@ -265,6 +265,20 @@ final class NoKeyRejectVectorTestsIndependent: XCTestCase {
 			}
 		}
 		XCTAssertEqual(store.writes, 0)
+	}
+
+	// MARK: - T-155: the status queries and the secret-payload controls (表 D, 表 E)
+
+	func testWalletStatusReportsNoKeyWithoutAnAccountKey() {
+		for state in State.allCases {
+			enter(state)
+			let events = dispatch(["type": "walletStatus", "reqId": 5001])
+			XCTAssertEqual(events.count, 1, "\(state)")
+			XCTAssertEqual(events.first?["ok"] as? Bool, true, "\(state)")
+			let result = events.first?["result"] as? [String: Any]
+			XCTAssertEqual(result?["status"] as? String, "no_key", "\(state)")
+			XCTAssertNil(result?["accountKey"], "\(state): no account key is returned without a key")
+		}
 	}
 
 	func testPasscodeStatusReportsNoRecordAsAllFalse() {

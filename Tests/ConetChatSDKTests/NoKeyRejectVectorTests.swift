@@ -155,20 +155,6 @@ final class NoKeyRejectVectorTests: XCTestCase {
 		return body
 	}
 
-	// MARK: - T-155: the status queries and the secret-payload controls (表 D, 表 E)
-
-	func testWalletStatusReportsNoKeyWithoutAnAccountKey() {
-		for state in State.allCases {
-			enter(state)
-			let events = dispatch(["type": "walletStatus", "reqId": 5001])
-			XCTAssertEqual(events.count, 1, "\(state)")
-			XCTAssertEqual(events.first?["ok"] as? Bool, true, "\(state)")
-			let result = events.first?["result"] as? [String: Any]
-			XCTAssertEqual(result?["status"] as? String, "no_key", "\(state)")
-			XCTAssertNil(result?["accountKey"], "\(state): no account key is returned without a key")
-		}
-	}
-
 	// MARK: - The gate does not refuse a native-key account
 
 	/// The gate is for accounts with no record only. With a key for the account, `walletStatus` answers its state and the
