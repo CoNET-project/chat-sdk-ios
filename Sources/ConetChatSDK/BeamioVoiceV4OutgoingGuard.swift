@@ -6,13 +6,16 @@ enum BeamioVoiceV4OutgoingGuard {
 	/// nil = allow send; otherwise a stable failure code (`bad_voice_signal`).
 	static func check(payload: String, localEoa: String, targetEoa: String, nowMs: Int64) -> String? {
 		guard let signal = BeamioConetChatCallSignal.classify(payload) else {
+			// D74续7, Android `malformedVoice` (VoiceV4OutgoingGuard.kt:12): the text pattern judges only a payload that does not parse as a JSON
+			// object. A parsed object is judged by its top-level type alone: voice_message_v1 passes, another type that starts with "voice" is
+			// refused, and no type passes. The voice bubble wire (voice_message_v1, top-level or nested) is never refused by the text pattern.
 			if let data = payload.data(using: .utf8),
-			   let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-			   let type = raw["type"] as? String,
-			   type != "voice_message_v1",
-			   type.lowercased().hasPrefix("voice")
+			   let raw = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
 			{
-				return "bad_voice_signal"
+				if let type = raw["type"] as? String, type != "voice_message_v1", type.hasPrefix("voice") {
+					return "bad_voice_signal"
+				}
+				return nil
 			}
 			if payload.range(of: #""type"\s*:\s*"voice"#, options: .regularExpression) != nil {
 				return "bad_voice_signal"

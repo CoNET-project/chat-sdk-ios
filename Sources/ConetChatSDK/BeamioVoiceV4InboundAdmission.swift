@@ -57,7 +57,8 @@ public enum BeamioVoiceV4InboundAdmission {
 	private static func admitAccept(
 		_ accept: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
 	) -> String? {
-		guard (accept["from"] as? String) == outerFrom else { return "inner_from_mismatch" }
+		// D101: the outer address is the EIP-55 checksum form, the inner `from` may be lower case. Compare without case, as the offer does.
+		guard let innerFrom = accept["from"] as? String, innerFrom.caseInsensitiveCompare(outerFrom) == .orderedSame else { return "inner_from_mismatch" }
 		if BeamioVoiceV4.acceptShape(accept, localEoa: localEoa, nowMs: nowMs) { return nil }
 		if (accept["to"] as? String) != localEoa { return "recipient" }
 		if let expires = int64(accept["expiresAt"]), nowMs > expires { return "time" }
@@ -67,7 +68,7 @@ public enum BeamioVoiceV4InboundAdmission {
 	private static func admitControl(
 		_ signal: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
 	) -> String? {
-		guard (signal["from"] as? String) == outerFrom else { return "inner_from_mismatch" }
+		guard let innerFrom = signal["from"] as? String, innerFrom.caseInsensitiveCompare(outerFrom) == .orderedSame else { return "inner_from_mismatch" }
 		guard let callId = signal["callId"] as? String,
 		      let sessionId = signal["sessionId"] as? String
 		else { return "shape" }

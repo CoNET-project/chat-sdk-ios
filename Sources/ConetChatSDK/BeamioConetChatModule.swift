@@ -1306,7 +1306,9 @@ public enum BeamioConetChatModule {
 			session?.localStore?.lock()
 			s = Session()
 			BeamioVoiceEphemeral.clearAll()
-			BeamioVoiceV4CallStage.clear()
+			// D74续7 (D98 condition 2): a retained call survives a re-init of the same account. Android clears the call stage only on an account change
+			// (VoiceV4CallStage.clear at BeamioConetChatModule.kt:889). Account isolation (isolateSession) and destroy clear it as well.
+			if initClearsCallStage(previousEoa: running?.eoa, nextEoa: idEoa) { BeamioVoiceV4CallStage.clear() }
 			session = s
 			lock.unlock()
 			// replaced first, then the old session's waits end: a request in between is served by the new session, not the old one
@@ -1587,6 +1589,13 @@ public enum BeamioConetChatModule {
 				}
 			)
 		}
+	}
+
+	/// D74续7: whether a non-attach init clears the retained voice calls. Only a previous account that differs from the account being initialised does
+	/// (Android `running != null && running.eoa != idEoa`, BeamioConetChatModule.kt:889). A same-account re-init keeps the retained calls.
+	static func initClearsCallStage(previousEoa: String?, nextEoa: String) -> Bool {
+		guard let previousEoa else { return false }
+		return previousEoa.lowercased() != nextEoa.lowercased()
 	}
 
 	/// Stops the session of another account (CS-1): its listen, its history and local store, and the voice of the old account. The process

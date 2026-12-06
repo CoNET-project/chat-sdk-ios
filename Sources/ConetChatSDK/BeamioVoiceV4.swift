@@ -378,7 +378,8 @@ public enum BeamioVoiceV4 {
         guard keys(signal, expected), number(signal, "proto") == 4,
               let call = string(signal, "callId"), hex(call, count: 32),
               let session = string(signal, "sessionId"), hex(session, count: 32),
-              string(signal, "from") == authenticatedFrom, address(authenticatedFrom),
+              // D101 (Android D91c6): the outer recovery returns the EIP-55 checksum form, the inner `from` is lower case. Compare without case.
+              string(signal, "from")?.lowercased() == authenticatedFrom.lowercased(), address(authenticatedFrom.lowercased()),
               string(signal, "to") == localEoa, address(localEoa),
               let created = number(signal, "createdAt"),
               let expires = number(signal, "expiresAt"),
