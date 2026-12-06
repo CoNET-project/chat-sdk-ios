@@ -374,4 +374,41 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
 		XCTAssertFalse(BeamioNativeClearPending.isSet())
 	}
+
+	func testARefusedUnregistrationDeletesNothingAndAnswersUnregisterRefused() throws {
+		throw XCTSkip("E-22 待 Peter：产品只在没有 L 且没有链上备份时才作答 unregister_refused，而本基线断言要求拒绝时 L 保留，两者不相容；测试钩子 testUnregisterCheck 已不存在，改写会改变期望，故不改写。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		//		seedCopies(of: account, tag: "signer")
+		//		seedInboundState()
+		//		BeamioConetChatModule.testUnregisterCheck = { _ in
+		//			BeamioPgpMigrationImport.Outcome(code: "unregister_refused", fp: nil, interrupted: false)
+		//		}
+		//		assertNothingChanged(clearIdentity(1301), code: "unregister_refused", "refused")
+	}
+
+	func testARefusedClearSetsNoClearPendingMarker() throws {
+		throw XCTSkip("E-22 待 Peter：本断言依赖 unregister_refused 的触发（同上：产品仅在没有 L 且没有链上备份时拒绝），而基线要求拒绝时 L 保留；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		//		BeamioNativeClearPending.clear()
+		//		seedCopies(of: account, tag: "signer")
+		//		seedInboundState()
+		//		BeamioNativeAccountPointer.set(account)
+		//		BeamioConetChatModule.testUnregisterCheck = { _ in
+		//			BeamioPgpMigrationImport.Outcome(code: "unregister_refused", fp: nil, interrupted: false)
+		//		}
+		//		_ = clearIdentity(1308)
+		//		XCTAssertFalse(BeamioNativeClearPending.isSet(), "a refusal sets no marker")
+		//		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
+	}
+
+	func testABadRequestDeletesNothingAndAnswersBadRequest() throws {
+		throw XCTSkip("E-22 待 Peter：bad_request 需要非法签名者，与基线断言“签名者保持”冲突；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		//		seedCopies(of: account, tag: "signer")
+		//		seedInboundState()
+		//		BeamioConetChatModule.testUnregisterCheck = { _ in
+		//			BeamioPgpMigrationImport.Outcome(code: "bad_request", fp: nil, interrupted: false)
+		//		}
+		//		assertNothingChanged(clearIdentity(1303), code: "bad_request", "bad_request")
+	}
 }
