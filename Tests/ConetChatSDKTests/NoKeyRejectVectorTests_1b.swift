@@ -37,6 +37,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	override func setUp() {
 		super.setUp()
+		// D74c13: a session start in the no-key states starts the first-identity schedule of the account; reset it before and after the class,
+		// so no running entry reaches a later class of the same process (PGPRestoreChainTestsIndependent saw busy from it).
+		BeamioFirstIdentityScheduler.resetForTests()
 		AdmittedCreationDevice.install()
 		NativeAccountPointerIsolation.begin()
 		savedStore = BeamioNativeWallet.keyStore
@@ -46,6 +49,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 	}
 
 	override func tearDown() {
+		BeamioFirstIdentityScheduler.resetForTests()
 		NativeAccountPointerIsolation.end()
 		BeamioConetChatSignBroker.clearSigner()
 		BeamioNativeWallet.keyStore = savedStore
@@ -341,11 +345,23 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(store.keys.isEmpty)
 	}
 
-	/// The allowed names of the vector are not gated in the no-key state: no `no_key` answer.
+	/// The names answered without `no_key` in the no-key state, at runtime (D74c13 item 2): nine names, `accountCreateRegister` included.
+	/// Not read from the vector: its allowedUnderNoKey is the older list (with passcodeStatus, without accountCreateRegister). Each name is exempt
+	/// from the gate at runtime (BeamioConetChatModule.swift:290–300 gateExemptCommands, :314 statusCommands, BeamioPwaWalletSync.swift:21 commands).
+	static let allowedUnderNoKeyRuntime: Set<String> = [
+		"accountCreateRegister", "destroy", "hello", "nativeAccountCreateOpen", "nativeMnemonicPreread", "nativeRecoveryOpen", "pause", "resume", "walletStatus",
+	]
+
+	/// The allowed names of the runtime are not gated in the no-key state: no `no_key` answer.
 	func testTheAllowedNamesAreNotGatedInTheNoKeyState() throws {
-		let loaded = try vectorUnwrap { try vectorRoot()["allowedUnderNoKey"] as? [String] }
-		let allowed = Set(loaded).subtracting(["passcodeStatus"])
-		XCTAssertEqual(allowed, ["destroy", "hello", "nativeAccountCreateOpen", "nativeMnemonicPreread", "nativeRecoveryOpen", "pause", "resume", "walletStatus"])
+		let allowed = Self.allowedUnderNoKeyRuntime
+		XCTAssertEqual(allowed.count, 9, "the runtime allowed list has nine names")
+		for name in allowed {
+			let exempt = BeamioConetChatModule.gateExemptCommands.contains(name)
+				|| BeamioConetChatModule.statusCommands.contains(name)
+				|| BeamioPwaWalletSync.commands.contains(name)
+			XCTAssertTrue(exempt, "\(name) is exempt from the gate at runtime")
+		}
 		// The recovery page is registered: without a host, nativeRecoveryOpen answers not_supported.
 		BeamioNativeRecovery.onRecoveryRequired = { _ in true }
 		defer { BeamioNativeRecovery.onRecoveryRequired = nil }
@@ -365,5 +381,52 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		let open = dispatch(["type": "nativeRecoveryOpen", "reqId": 8100]).first { ($0["type"] as? String) == "ack" }
 		XCTAssertEqual(open?["ok"] as? Bool, true)
 		XCTAssertNil(open?["result"])
+		// G0 (no record): accountCreateRegister is a bridge command answered by its own handler, not refused by the gate. The request carries the
+		// four fields the handler accepts (type, reqId, tag, password); with no record account it answers not_ready at once, nothing is made.
+		enter(.coldStart)
+		let registered = dispatch(["type": "accountCreateRegister", "reqId": 8150, "tag": "d74c13probe", "password": "synthetic-password-1"])
+		XCTAssertEqual(registered.count, 1, "one answer and nothing else")
+		XCTAssertNotEqual(registered.first?["error"] as? String, "no_key", "accountCreateRegister is not refused by the gate")
+		XCTAssertNotEqual(registered.first?["error"] as? String, "unknown_command", "accountCreateRegister is a bridge command")
+		XCTAssertEqual(registered.first?["error"] as? String, "not_ready", "measured at G0 with no record: not_ready")
+		XCTAssertTrue(store.keys.isEmpty, "no record is created")
+	}
+
+	// MARK: - the known differences from Android pub9 (D74c13 item 2): exactly six names
+
+	/// The no-key differences from Android pub9 (6b1d7af, spec/no-key-reject-vectors.v1.pub9.json, sha256 304c0e57…) are exactly these six:
+	/// NK-N1, NK-N2, NK-N3, NK-N3b, NK-N4 (wallet names) and NK-K16 (historyListConversations). pub9 expects unknown_command for them; iOS answers no_key.
+	static let knownNoKeyDifferences: Set<String> = ["NK-N1", "NK-N2", "NK-N3", "NK-N3b", "NK-N4", "NK-K16"]
+
+	/// The pub9 expectation of every row that pub9 changes from the embedded copy (provenance 6012a48). The four NK-PC rows are unknown_command in
+	/// pub9 and in iOS (passcodeRun is retired; see retiredPasscodeRunRows), so they agree and are not in the known list.
+	static let pub9Expectations: [String: String] = [
+		"NK-PC1": "unknown_command", "NK-PC2": "unknown_command", "NK-PC3": "unknown_command", "NK-PC4": "unknown_command",
+		"NK-N1": "unknown_command", "NK-N2": "unknown_command", "NK-N3": "unknown_command", "NK-N3b": "unknown_command", "NK-N4": "unknown_command",
+		"NK-K16": "unknown_command",
+	]
+
+	/// Every row of the no-key list, in both states: a row differs from pub9 exactly when it is in the known list, and the known rows answer no_key.
+	func testKnownNoKeyDifferencesAreExactlyTheSixNames() throws {
+		let names = try rows("walletCommands") + rows("chatCommands")
+		XCTAssertEqual(names.count, 54)
+		var differing = Set<String>()
+		for state in State.allCases {
+			enter(state)
+			for (index, row) in names.enumerated() {
+				let id = row["id"] as? String ?? "?"
+				let expected = Self.pub9Expectations[id] ?? (row["expectCode"] as? String ?? "")
+				let events = dispatch(body(for: row, reqId: 9000 + index))
+				let answer = events.first?["error"] as? String ?? "?"
+				if answer != expected { differing.insert(id) }
+				if Self.knownNoKeyDifferences.contains(id) {
+					XCTAssertEqual(answer, "no_key", "\(id) (\(state)): the known difference, iOS answers no_key")
+				}
+			}
+		}
+		XCTAssertEqual(
+			differing, Self.knownNoKeyDifferences,
+			"exactly the six listed names differ from pub9 (a listed name that agrees is a stale list; any other difference is new)"
+		)
 	}
 }
