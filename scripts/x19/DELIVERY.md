@@ -11,17 +11,13 @@ The native OpenPGP framework `X19.xcframework` is **not in git**. The SDK and th
 | `Package.swift` (`x19Url`, `x19Sha`) | Copies of the two artifact values. Literals on purpose: SwiftPM caches manifest evaluation by content. |
 | `verify-x19-artifact-lock.sh` | Fails if `Package.swift` and the lock differ. Run before each commit and in CI. |
 | `make-x19-artifact.sh` | Packs a verified framework into the zip, outside the repo. Does not upload. |
-| `install-x19.sh` | Development: checks the zip's SHA-256, unpacks into `Vendor/` (git-ignored), runs the per-file check. |
 | `verify-x19-xcframework.sh` | Checks an unpacked framework against the per-file lock. |
 
 ## How the SDK links X19 (`Package.swift`)
 
-0. X-19 is linked into every iOS build (macOS does not link it). The environment variables `BEAMIO_X19_LINK` and `BEAMIO_REQUIRE_X19` no longer decide the link.
-1. `x19Url` and `x19Sha` set: `.binaryTarget(url:checksum:)`. SwiftPM downloads the zip over https and refuses it on a SHA-256 mismatch.
-2. Otherwise a local `Vendor/X19.xcframework` (installed by `install-x19.sh`) is linked. Development only.
-3. Otherwise X19 is not linked and C3 reports `pgp_native_pending`.
-4. `BEAMIO_REQUIRE_X19=1` also turns case 3 into a build error. On iOS case 3 cannot pass anyway: a build without the artifact fails with the explicit `#error` of `X19Required.swift`.
-5. Verification: `scripts/x19/verify-no-x19-in-binary.sh <binary | bundle | framework | archive | app>` reports whether a built product holds X-19 symbols. X-19 is linked into every iOS build, so for an iOS build it exits 1 (X-19 present); a macOS build links none. Use a separate `-derivedDataPath` for each configuration: SwiftPM caches the manifest evaluation.
+0. X-19 is linked into every iOS build (macOS does not link it). One build chain: `x19Url` and `x19Sha` set `.binaryTarget(url:checksum:)`. SwiftPM downloads the zip over https and refuses it on a SHA-256 mismatch. No environment variable changes the link.
+1. A build that cannot import X19 fails with the explicit `#error` of `X19Required.swift`. There is no local-path fallback on main.
+2. Verification: `scripts/x19/verify-no-x19-in-binary.sh <binary | bundle | framework | archive | app>` reports whether a built product holds X-19 symbols. X-19 is linked into every iOS build, so for an iOS build it exits 1 (X-19 present); a macOS build links none. Use a separate `-derivedDataPath` for each configuration: SwiftPM caches the manifest evaluation.
 
 ## Steps to publish (done for v0.1.10; the project owner decided the hosting)
 
@@ -102,7 +98,7 @@ Earlier v2 record (for history, in git at commit 96308fb): device `4e0486e8…`,
 ## Costs and risks
 
 - Needs an https host and a publication step, which is an outward action (needs approval).
-- Builds need network access to the host; an offline build must use the development path.
+- Builds need network access to the host; an offline build cannot fetch the artifact and fails. Main has no local-path fallback.
 - The zip's SHA-256 depends on the zip bytes. Whoever re-packs the framework must update the lock.
 - The trust root is the reviewed framework behind the lock; v6 can be rebuilt byte for byte from the same inputs.
 - SwiftPM caches manifest evaluation by content. After a manifest-only change that does not touch `Package.swift`, reset the cache (`swift package reset`) to be sure.
@@ -110,4 +106,4 @@ Earlier v2 record (for history, in git at commit 96308fb): device `4e0486e8…`,
 ## Not verified here
 
 - SwiftPM's https download and checksum step: this environment cannot serve https with a trusted certificate without changing system trust settings, which is not done. The http variant is refused by SwiftPM ("valid schemes are: https").
-- The development path (`install-x19.sh` into `Vendor/`) was verified: wrong zip refused, right zip installed, second install refused.
+- The former development path (a local-path installer, kept on a separate branch outside main) was verified before its removal from main: wrong zip refused, right zip installed, second install refused.

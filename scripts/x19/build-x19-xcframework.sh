@@ -4,7 +4,7 @@
 # Inputs (environment, all required unless noted):
 #   X19_GO       path to the go 1.27.4 binary
 #   X19_MODCACHE a module cache folder with the verified modules (read only in practice)
-#   X19_OUT      output path for the framework (for example Vendor/X19.xcframework; must not exist)
+#   X19_OUT      output path for the framework (a folder outside the repository; must not exist)
 #   X19_PROXY    optional: file:// URL of a local module proxy (for example file://$X19_MODCACHE/cache/download), used by gomobile bind's go mod tidy
 # The build runs in /tmp/x19w (a fixed, neutral folder; the build refuses if it exists), not in the repository. It does not use the network (GOPROXY=off unless X19_PROXY is set).
 # gomobile's go mod tidy also loads the test-only dependencies of the dependencies; a cache without them would stop it. The build therefore runs

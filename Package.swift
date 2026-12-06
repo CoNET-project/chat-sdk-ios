@@ -3,22 +3,13 @@ import PackageDescription
 import Foundation
 
 // X-19: the native OpenPGP xcframework (gomobile bind of the audited wrapper, gopenpgp v3.5.2). It is NOT in git.
-// Delivery is by hash:
-// 1. artifactURL and artifactSHA256 are set in the lock: SwiftPM fetches the zip and refuses it on a hash mismatch.
-// 2. otherwise a local Vendor/X19.xcframework (installed with scripts/x19/install-x19.sh) is used, development only.
-// 3. otherwise the package builds without X19 and the native C3 path reports pending.
-// BEAMIO_REQUIRE_X19=1 turns case 3 into a build error. The 1–3 cases above apply to every iOS build.
+// Delivery is by hash: artifactURL and artifactSHA256 are set in the lock, SwiftPM fetches the zip and refuses it on a hash mismatch.
+// One build chain: the locked artifact is linked on every iOS build. No environment variable selects the link.
 // These two values are copied from scripts/x19/X19.artifact.lock. They are literals here, not read from the file, because
 // SwiftPM caches the manifest evaluation by manifest content: a lock change would otherwise be ignored. The check script
 // scripts/x19/verify-x19-artifact-lock.sh fails when they differ from the lock. Change both in the same commit.
 let x19Url = "https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.1.10/X19.xcframework.zip"
 let x19Sha = "fc32fdb365287a663c0f1ee4954d637c7cdd05deedd9609d5809966e89249d62"
-let x19Vendor = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Vendor/X19.xcframework").path
-let x19Required = ProcessInfo.processInfo.environment["BEAMIO_REQUIRE_X19"] == "1"
-// X-19 is linked by default on iOS (the condition below). The environment is not read for the link: the locked zip is fetched from the release
-// URL above, and an iOS build without the artifact fails in the SDK with an explicit #error (X19Required.swift). A macOS `swift test` does not
-// link X-19 (it is iOS only).
-let x19LinkRequested = true
 
 // The test hooks (`#if BEAMIO_TEST_HOOKS`) of the SDK and of its tests. They are defined only when BEAMIO_TEST_HOOKS=1 is set
 // for the build, so a release or store build never has them. Test command: BEAMIO_TEST_HOOKS=1 xcodebuild -scheme ConetChatSDK... test
@@ -32,15 +23,9 @@ var sdkDependencies: [Target.Dependency] = [
 	"CArgon2",
 ]
 var extraTargets: [Target] = []
-if !x19LinkRequested {
-	// No X-19 in this build: the SDK compiles its `canImport(X19)` branches as not available (C3 reports pending).
-} else if !x19Url.isEmpty, !x19Sha.isEmpty {
-	sdkDependencies.append(.target(name: "X19", condition: .when(platforms: [.iOS])))
-	extraTargets.append(.binaryTarget(name: "X19", url: x19Url, checksum: x19Sha))
-} else if FileManager.default.fileExists(atPath: x19Vendor) {
-	sdkDependencies.append(.target(name: "X19", condition: .when(platforms: [.iOS])))
-	extraTargets.append(.binaryTarget(name: "X19", path: "Vendor/X19.xcframework"))
-}
+// X-19 is linked on every iOS build from the locked artifact above (one build chain, iOS only).
+sdkDependencies.append(.target(name: "X19", condition: .when(platforms: [.iOS])))
+extraTargets.append(.binaryTarget(name: "X19", url: x19Url, checksum: x19Sha))
 
 let package = Package(
 	name: "ConetChatSDK",

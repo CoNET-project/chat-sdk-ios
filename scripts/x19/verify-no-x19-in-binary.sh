@@ -4,7 +4,7 @@
 # exit 0: no marker found (a Release build must give this)
 # exit 1: at least one marker found
 # exit 2: usage or missing input
-# Positive control: a QA build made with BEAMIO_X19_LINK=1 must give exit 1 with this same script. Without the control, a 0 proves nothing.
+# Positive control: the negative control x19-binary-positive-control of the freeze-source gate list must give exit 1 with this same script. Without the control, a 0 proves nothing.
 # Markers are the strings and symbols the X19 wrapper and the Go runtime leave in a binary (the shell evidence of found the Go ones).
 # Stripped global symbols do not hide the strings, so both are checked. The script prints file and marker names only, never any content.
 set -uo pipefail

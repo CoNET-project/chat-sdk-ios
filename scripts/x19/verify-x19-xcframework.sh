@@ -1,10 +1,10 @@
 #!/bin/bash
 # Verifies an X19.xcframework against the lock file scripts/x19/X19.xcframework.sha256 (X-19 v2, 2026-11-13).
-# Usage: verify-x19-xcframework.sh [path/to/X19.xcframework]   (default: Vendor/X19.xcframework next to Package.swift)
+# Usage: verify-x19-xcframework.sh <path/to/X19.xcframework>
 # Exit status 1 on any mismatch, missing file, or manifest difference.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-fw="${1:-$here/../../Vendor/X19.xcframework}"
+fw="${1:?usage: verify-x19-xcframework.sh <path/to/X19.xcframework>}"
 lock="$here/X19.xcframework.sha256"
 if [ ! -d "$fw" ]; then
   echo "FAIL no framework at $fw"
