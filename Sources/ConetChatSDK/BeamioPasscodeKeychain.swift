@@ -39,32 +39,7 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		return .present(data)
 	}
 
-	/// Replaces the record and reads it back. Returns false unless the stored bytes are the bytes written.
-	public func writeRecord(eoa: String, _ data: Data) -> Bool {
-		// The one choke point of every write of a passcode record or staging copy (the main record store and the staging store are two instances of this class): the write
-		// marker is set for the account while the write runs, on every path, and released by `defer`.
-		BeamioPasscodeWriteMarker.begin(eoa)
-		defer { BeamioPasscodeWriteMarker.end(eoa) }
-		// An existing record is updated in place (Y.163 第 5 項: its creation time orders the silent selection). Add only when absent.
-		let query = baseQuery(eoa: eoa)
-		let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-		if update != errSecSuccess {
-			guard update == errSecItemNotFound else { return false }
-			var add = query
-			add[kSecValueData as String] = data
-			add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-			add[kSecAttrSynchronizable as String] = kCFBooleanFalse
-			guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return false }
-		}
-		return readRecord(eoa: eoa) == data
-	}
 
-	public func deleteRecord(eoa: String) {
-		// as writeRecord: the one choke point of every delete of a record or staging copy
-		BeamioPasscodeWriteMarker.begin(eoa)
-		defer { BeamioPasscodeWriteMarker.end(eoa) }
-		SecItemDelete(baseQuery(eoa: eoa) as CFDictionary)
-	}
 
 	/// Any record of this service, for any account. Only the account names are read. Any failure other than "no item" answers true.
 	public func hasAnyRecord() -> Bool {

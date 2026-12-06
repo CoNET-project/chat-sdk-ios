@@ -1,37 +1,51 @@
+import CryptoKit
+import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// a key that cannot be read for a real reason is reported as an unreadable store (not_ready), never as a missing
-/// key. Three real failures are tested, each with a control that really is missing and is reported as missing:
-/// the keychain cannot be read, the device protection (the Secure Enclave key) is not ready, and the stored data is damaged.
-final class HonestUnknownTests: XCTestCase {
-	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
-
-	private final class Legacy: BeamioChatWalletKeyStoring {
-		func write(eoa: String, key: Data) -> Bool { true }
+/// Unknown and missing are different answers (D74c8 G1). Each real case is paired with a control that really is missing and is reported as missing:
+/// a damaged mnemonic set, a v3 account whose session is locked, a published walletKey that cannot be read (not a key source, so missing), and an old
+/// passcode record, which is neither read nor judged. Synthetic data only.
+final class HonestUnknownTests: SecurityFakeTestCase {
+	private final class LegacyStub: BeamioChatWalletKeyStoring {
+		var state: BeamioChatWalletKeyRecordState = .absent
+		func write(eoa: String, key: Data) -> Bool { false }
 		func read(eoa: String) -> Data? { nil }
+		func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState { state }
 		func enumerateKeyOwners() -> [String]? { [] }
 		func delete(eoa: String) {}
 		func migrationMarkerExists(eoa: String) -> Bool { false }
 		func setMigrationMarker(eoa: String) -> Bool { true }
 	}
 
-	private var records: PasscodeMemRecords!
-	private var hardware: PasscodeMemHardware!
+	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+	private let passcode = "135790"
+	private var savedStore: BeamioChatWalletKeyStoring!
+	private var savedPointer = ""
+	private var savedVault: BeamioPasscodeVault?
+	private var legacyService = ""
+	private var legacy: BeamioChatWalletKeychainStore!
+	private var spy: PasscodeRecordSpy!
 	private var store: BeamioPasscodeWalletStore!
-	private var saved: BeamioChatWalletKeyStoring!
 
 	override func setUp() {
 		super.setUp()
-		records = PasscodeMemRecords()
-		hardware = PasscodeMemHardware()
-		store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: Legacy(), session: BeamioPasscodeSession())
-		saved = BeamioNativeWallet.keyStore
+		savedStore = BeamioNativeWallet.keyStore
+		savedPointer = BeamioNativeAccountPointer.get()
+		savedVault = BeamioPasscodeSession.shared.vault
+		BeamioPasscodeSession.shared.vault = nil
+		legacyService = "com.beamio.qa.d74c8-honest.\(UUID().uuidString.lowercased())"
+		legacy = BeamioChatWalletKeychainStore(service: legacyService)
+		spy = PasscodeRecordSpy()
+		store = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
 		BeamioNativeWallet.keyStore = store
 	}
 
 	override func tearDown() {
-		BeamioNativeWallet.keyStore = saved
+		BeamioCipherUnlock.clear()
+		BeamioNativeWallet.keyStore = savedStore
+		BeamioNativeAccountPointer.set(savedPointer)
+		BeamioPasscodeSession.shared.vault = savedVault
 		super.tearDown()
 	}
 
@@ -39,52 +53,76 @@ final class HonestUnknownTests: XCTestCase {
 		BeamioNativeWallet.withAccountKeyUnchecked(eoa: eoa) { _ in true }
 	}
 
-	private func deviceRecord(blob: Data) {
-		records.values[eoa] = try? JSONEncoder().encode(BeamioPasscodeRecord(mode: "device", salt: nil, blob: blob))
-	}
-
-	/// the control: no record anywhere is a missing key, and only then
+	/// Control: no item anywhere is a missing key, and only then.
 	func testNoRecordAtAllIsReportedAsAMissingKey() {
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent)
 		XCTAssertEqual(key(), .failure(.walletKeyMissing))
+		XCTAssertTrue(spy.calls.isEmpty)
 	}
 
-	/// 1. the keychain cannot be read: unknown, never a missing key
-	func testAKeychainThatCannotBeReadIsReportedUnreadableNotMissing() {
-		deviceRecord(blob: Data([1]))
-		records.unavailable = true
+	/// 1. A published walletKey that cannot be read is not a key source: it neither makes the key unknown nor present. Missing.
+	func testAPublishedWalletKeyThatCannotBeReadIsNotAKeySource() {
+		let stub = LegacyStub()
+		stub.state = .unreadable
+		let s = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: stub, session: BeamioPasscodeSession.shared)
+		BeamioNativeWallet.keyStore = s
+		XCTAssertEqual(s.keyRecordState(eoa: eoa), .absent)
+		XCTAssertEqual(key(), .failure(.walletKeyMissing))
+		XCTAssertTrue(spy.calls.isEmpty)
+	}
+
+	/// 2. A v3 account whose session is locked: unknown and retryable, not missing. The envelope is stored by a sync without its passcode.
+	func testAV3AccountThatIsNotUnlockedIsReportedUnreadableNotMissing() throws {
+		let entropy = Array(UUID().uuidString.utf8.prefix(16))
+		let phrase = try XCTUnwrap(BeamioNativeAccountCreate.phrase(entropy: entropy))
+		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
+		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
+		let answer = BeamioPwaWalletSync.answer(
+			["type": "pwaWalletSync", "reqId": 7601, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			snapshotKnown: true, storageLocked: false)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "locked: the key is not readable yet")
+		XCTAssertEqual(BeamioNativeWallet.withAccountKeyUnchecked(eoa: derived.eoa) { _ in true }, .failure(.storageUnreadable))
+		XCTAssertTrue(spy.calls.isEmpty)
+	}
+
+	/// 3. A damaged mnemonic set: unknown, never a missing key. Control: with the set removed the account is missing.
+	func testADamagedMnemonicSetIsReportedUnreadableNotMissing() {
+		XCTAssertTrue(store.rawWrite(account: BeamioMnemonicSets.setName(eoa), bytes: Data("damaged set".utf8)))
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .unreadable)
 		XCTAssertEqual(key(), .failure(.storageUnreadable))
-		records.unavailable = false
-		records.values = [:]
-		XCTAssertEqual(key(), .failure(.walletKeyMissing), "control: a readable keychain with no record is missing")
+		XCTAssertTrue(legacy.rawDelete(account: BeamioMnemonicSets.setName(eoa)))
+		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent, "control: with no set the account is missing")
+		XCTAssertEqual(key(), .failure(.walletKeyMissing))
 	}
 
-	/// 2. the device protection is not ready (no hardware key to unwrap with): unknown, never a missing key
-	func testADeviceProtectionThatIsNotReadyIsReportedUnreadableNotMissing() {
-		deviceRecord(blob: Data(repeating: 7, count: 48))
-		XCTAssertFalse(hardware.hasKey(eoa: eoa), "the hardware key is not there yet")
-		XCTAssertEqual(store.keyRecordState(eoa: eoa), .unreadable)
-		XCTAssertEqual(key(), .failure(.storageUnreadable))
-		// control: once the hardware key is ready and the record unwraps, the key is there
-		hardware.present.insert(eoa)
-		let aad = BeamioPasscodeWrap.aadH(eoa: eoa)
-		deviceRecord(blob: aad + Data([0xFF]) + Data(repeating: 0x11, count: 32))
-		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
-	}
-
-	/// 3. damaged data (a record that cannot be decoded): unknown, never a missing key
-	func testDamagedDataIsReportedUnreadableNotMissing() {
-		records.values[eoa] = Data("not a passcode record".utf8)
-		XCTAssertEqual(store.keyRecordState(eoa: eoa), .unreadable)
-		XCTAssertEqual(key(), .failure(.storageUnreadable))
-	}
-
-	/// a passcode record whose bundle has not been provided gives no key: unknown and retryable, not a missing key
-	func testAPasscodeRecordWithoutItsBundleIsReportedUnreadableNotMissing() {
-		records.values[eoa] = try? JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 1, count: 16), blob: Data([2])))
-		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
+	/// 4. An old passcode record is neither read nor judged: absent, and the layer is never reached.
+	func testOldPasscodeRecordIsNeitherReadNorJudged() throws {
+		let record = try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 1, count: 16), blob: Data(repeating: 2, count: 48)))
+		let oldService = "com.beamio.qa.d74c8-honest-old.fixture"
+		XCTAssertEqual(PasscodeLayerPreset.write(service: oldService, account: eoa, bytes: record), errSecSuccess)
+		defer { PasscodeLayerPreset.delete(service: oldService, account: eoa) }
+		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent)
 		XCTAssertNil(store.read(eoa: eoa))
-		XCTAssertEqual(key(), .failure(.storageUnreadable))
+		XCTAssertEqual(key(), .failure(.walletKeyMissing))
+		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")
+	}
+
+	/// The v3 envelope used by case 2 (a test-only seal; the product does not seal).
+	private func seal(phrase: String, eoa: String) throws -> [String: Any] {
+		let saltBytes = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
+		let ivBytes = Data((0..<12).map { _ in UInt8.random(in: 0...255) })
+		guard case .success(var key) = BeamioArgon2id.deriveV3Key(passcode: Array(passcode.utf8), salt: Array(saltBytes)) else {
+			throw XCTSkip("argon2 fixture")
+		}
+		defer { BeamioNativeWallet.wipe(&key) }
+		let nonce = try AES.GCM.Nonce(data: ivBytes)
+		let box = try AES.GCM.seal(BeamioPwaWalletSync.normalized(phrase), using: SymmetricKey(data: key), nonce: nonce,
+		                           authenticating: Data((BeamioMnemonicCipherV3.aadPrefix + eoa.lowercased()).utf8))
+		return [
+			"v": BeamioMnemonicCipherV3.version, "mode": "passcode", "eoa": eoa.lowercased(), "kdf": BeamioMnemonicCipherV3.kdfLabel,
+			"salt": saltBytes.base64EncodedString(), "iv": ivBytes.base64EncodedString(), "alg": BeamioMnemonicCipherV3.algorithm,
+			"ct": (box.ciphertext + box.tag).base64EncodedString(),
+		]
 	}
 }

@@ -139,7 +139,7 @@ enum BeamioAccountCleanupProduction {
 
 	/// The cleanup environment of the product over `stores`: the gate (G2 and not locked), the read-back sources, the listing of the accounts the device holds (a union
 	/// of the mnemonic, key and passcode owners; nil when any of them cannot be listed), the items and the deletion of this file, and the passcode items.
-	static func environment(stores: Stores = .standard, passcode: BeamioAccountCleanup.PasscodeItems = BeamioAccountCleanup.productionPasscodeItems()) -> BeamioAccountCleanup.Environment {
+	static func environment(stores: Stores = .standard, passcode: BeamioAccountCleanup.PasscodeItems? = nil) -> BeamioAccountCleanup.Environment {
 		let keyStore = BeamioNativeWallet.keyStore
 		// One reading of the pointer and the address derived from that same value, so that an account switch between two reads cannot split them. The derived address is nil when the
 		// pointer is empty, the key record of that account is not readable as present, or the key cannot be read.
@@ -180,8 +180,7 @@ enum BeamioAccountCleanupProduction {
 		guard let mnemonics = keyStore.enumerateMnemonicCreations(), let keys = keyStore.enumerateKeyOwners() else { return nil }
 		var all = Set(mnemonics.map { $0.owner.lowercased() })
 		all.formUnion(keys.map { $0.lowercased() })
-		guard let records = BeamioPasscodeKeychainRecords.standard.enumerateRecordOwners() else { return nil }
-		all.formUnion(records.map { $0.lowercased() })
+		// G1 (plan A): the old passcode layer is not enumerated, so its owners are neither counted nor deleted.
 		guard let pgp = stores.pgpKAccounts(), let pages = stores.pageKeyAccounts(), let walletNames = stores.walletNames(), let hardware = stores.hardwareAccounts() else { return nil }
 		var residue: [String] = []
 		for name in pgp where name.hasPrefix("K.v1|") {

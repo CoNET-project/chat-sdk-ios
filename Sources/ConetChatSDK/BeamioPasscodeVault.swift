@@ -70,8 +70,6 @@ public enum BeamioPasscodeRecordRead: Equatable {
 public protocol BeamioPasscodeRecordStoring: AnyObject {
 	func readRecord(eoa: String) -> Data?
 	func readRecordState(eoa: String) -> BeamioPasscodeRecordRead
-	func writeRecord(eoa: String, _ data: Data) -> Bool
-	func deleteRecord(eoa: String)
 	/// Whether any record of this store exists, for any account. A store that cannot enumerate answers true (fail closed).
 	func hasAnyRecord() -> Bool
 	/// The account names of every record of this store. nil: the store cannot list them (fail closed).

@@ -81,29 +81,6 @@ enum BeamioAccountCleanup {
 		var seKeyState: (String) -> BeamioPasscodeHardwareKeyState = { _ in .absent }
 	}
 
-	/// The passcode items of the product: the record store, the staging store and the H layer, each by the old account's exact lower-case address (v204 section 224).
-	/// The staging copy's age is its creation time (it is written once and replaced in place, which keeps the creation time). The passcode attempt and cooldown counters
-	/// of an account are fields of its own record (`BeamioPasscodeRecord.failures` and `lastFailureAt`, BeamioPasscodeVault.swift:151–152), so they are deleted with the old account's record
-	/// as one; the device-level or global counters that are not keyed by an address (the native-recovery PIN counter in UserDefaults, the retry and
-	/// backoff counters of the listen, gossip and guardian paths) are not touched here and must never be added. Reached by nothing while the command is not registered.
-	static func productionPasscodeItems(
-		records: BeamioPasscodeKeychainRecords = .standard,
-		staging: BeamioPasscodeKeychainRecords = .staging,
-		hardware: BeamioPasscodeKeychainHardware = .standard
-	) -> PasscodeItems {
-		PasscodeItems(
-			recordState: { records.readRecordState(eoa: $0) },
-			deleteRecord: { records.deleteRecord(eoa: $0) },
-			hardwareState: { hardware.fallbackState(eoa: $0) },
-			deleteHardware: { hardware.deleteFallback(eoa: $0) },
-			stagingState: { staging.readRecordState(eoa: $0) },
-			stagingModified: { eoa in staging.enumerateRecordCreations()?.first { $0.owner == eoa.lowercased() }?.created },
-			deleteStaging: { staging.deleteRecord(eoa: $0) },
-			writeInProgress: { BeamioPasscodeWriteMarker.isInProgress($0) },
-			processStart: BeamioPasscodeWriteMarker.processStart,
-			seKeyState: { hardware.seKeyState(eoa: $0) }
-		)
-	}
 
 	/// The production environment (the deletion set of v198 to v201, v210 and the passcode items) is `BeamioAccountCleanupProduction.environment()`. The command is still not
 	/// registered: nothing calls it until it is explicitly enabled.

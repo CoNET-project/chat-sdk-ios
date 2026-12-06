@@ -297,10 +297,8 @@ public final class BeamioPasscodeSession {
 /// The wallet key store (BeamioChatWalletKeyStoring) over the passcode vault.
 ///
 /// - A device record (no passcode): the key is wrapped by H only. Reads unwrap it.
-/// - A passcode record: the key is wrapped by P around H. There is no key in memory until the account is unlocked; reads
-/// return the unlocked bundle, and nil while locked.
-/// - No record yet: a key from the older store (`legacy`, the published `walletKey` item) is only read: it is not moved to a device record and the old item
-/// is not deleted. Nothing is written.
+/// - D74c9: the old passcode layer is never read, and the published `walletKey` item is not a key source. The key comes from a mnemonic set
+/// (the phrase) or from a v3 envelope held unlocked by the session. Nothing is written, moved or deleted.
 /// - Writes never downgrade: while a passcode is set, a write is refused.
 /// - Migration phases (X-21) stay in the legacy store.
 public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
@@ -324,109 +322,53 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		self.session = session
 	}
 
-	/// The state of the key record. A device record that cannot be unwrapped, or a record that cannot be decoded, is unreadable. A passcode
-	/// record is present: its lock is judged by the gate, not here.
+	/// The state of the key of this account (D74c9). A key source is a mnemonic set (its phrase) or a v3 envelope (method Y). The published
+	/// `walletKey` item is not a key source: an owner with only that item is absent. The old passcode layer is never read.
 	public func keyRecordState(eoa rawEoa: String) -> BeamioChatWalletKeyRecordState {
 		let eoa = rawEoa.lowercased()
-		switch records.readRecordState(eoa: eoa) {
-		case .unavailable:
-			return .unreadable
-		case .present(let raw):
-			guard let r = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw) else { return .unreadable }
-			if r.mode == "device" {
-				guard var key = try? hardware.unwrap(r.blob, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa)) else { return .unreadable }
-				BeamioNativeWallet.wipe(&key)
-				return .present
-			}
-			return .present
+		guard let raw = rawLegacyStore else { return .absent }
+		switch BeamioMnemonicSets.readSet(store: raw, eoa: eoa) {
 		case .absent:
-			let published = legacy.keyRecordState(eoa: eoa)
-			if published != .absent { return published }
-			// no published key record: a no-passcode set of this owner stands in as the key source (the key is derived in memory, never stored)
-			guard let raw = rawLegacyStore else { return .absent }
-			switch BeamioMnemonicSets.readSet(store: raw, eoa: eoa) {
-			case .absent:
-				// method Y: the account of a v3 envelope has a key only while its session is unlocked; locked, the key cannot be read yet (never "absent")
-				if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa {
-					return BeamioCipherUnlock.isUnlocked(eoa: eoa) ? .present : .unreadable
-				}
-				return .absent
-			case .unreadable, .damaged: return .unreadable
-			case .phrase: return BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) == nil ? .unreadable : .present
+			// method Y: the account of a v3 envelope has a key only while its session is unlocked; locked, the key cannot be read yet (never "absent")
+			if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa {
+				return BeamioCipherUnlock.isUnlocked(eoa: eoa) ? .present : .unreadable
 			}
+			return .absent
+		case .unreadable, .damaged: return .unreadable
+		case .phrase: return BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) == nil ? .unreadable : .present
 		}
 	}
 
-	/// Any key record of this store, for any account: a passcode record or a legacy record. Fail closed: a layer that cannot
-	/// enumerate answers true.
+	/// Any legacy key item of this store, for any account (E1, G1): the physical listing of the published `walletKey` items. The old passcode layer is not counted.
+	/// A listed item is not a key source (see `keyRecordState`).
+	/// Fail closed: a layer that cannot enumerate answers true.
 	public func hasAnyKeyRecord() -> Bool {
-		records.hasAnyRecord() || legacy.hasAnyKeyRecord()
+		legacy.hasAnyKeyRecord()
 	}
 
-	/// The owners of every record, from the record attributes only. nil when a layer cannot name its records.
+	/// The owners of the published key records (E1, G1). The old passcode layer is not listed. nil when the legacy layer cannot list.
 	public func enumerateKeyOwners() -> [String]? {
-		guard let owners = records.enumerateRecordOwners(), let legacyOwners = legacy.enumerateKeyOwners() else { return nil }
-		return owners.map { $0.lowercased() } + legacyOwners.map { $0.lowercased() }
+		legacy.enumerateKeyOwners()?.map { $0.lowercased() }
 	}
 
-	/// The creation time of every key record: the passcode and device records, then the legacy records (Y.163 第 5 項). nil when a layer cannot list.
+	/// The creation time of every published key record (E1, G1). nil when the legacy layer cannot list.
 	public func enumerateKeyCreations() -> [BeamioChatKeyCreation]? {
-		guard let owners = records.enumerateRecordCreations(), let legacyCreations = legacy.enumerateKeyCreations() else { return nil }
-		return owners.map { BeamioChatKeyCreation(owner: $0.owner.lowercased(), created: $0.created) }
-			+ legacyCreations.map { BeamioChatKeyCreation(owner: $0.owner.lowercased(), created: $0.created) }
+		legacy.enumerateKeyCreations()?.map { BeamioChatKeyCreation(owner: $0.owner.lowercased(), created: $0.created) }
 	}
 
-	/// Every key record of this store: the passcode and device records, then the legacy records. nil when a layer cannot enumerate.
+	/// Every published key record of this store (E1, G1). The old passcode layer is not checked. nil when the legacy layer cannot enumerate.
 	public func enumerateKeyEntries() -> [BeamioChatKeyEntryCheck]? {
-		guard let owners = records.enumerateRecordOwners(), let legacyEntries = legacy.enumerateKeyEntries() else { return nil }
-		return owners.map { checkRecord(owner: $0) } + legacyEntries
+		legacy.enumerateKeyEntries()
 	}
 
-	/// One passcode or device record. A passcode record whose passcode is locked is `locked`, not judged.
-	private func checkRecord(owner rawOwner: String) -> BeamioChatKeyEntryCheck {
-		let eoa = rawOwner.lowercased()
-		guard let raw = records.readRecord(eoa: eoa) else { return .unavailable }
-		guard let r = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw) else { return .corrupt }
-		var key: Data
-		if r.mode == "device" {
-			guard let unwrapped = try? hardware.unwrap(r.blob, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa)) else { return .unavailable }
-			key = unwrapped
-		} else {
-			guard let bundle = session.bundle(eoa: eoa) else {
-				return session.appState(eoa: eoa) == .locked ? .locked(eoa: eoa) : .unavailable
-			}
-			key = bundle
-		}
-		defer { BeamioNativeWallet.wipe(&key) }
-		guard key.count == 32, let address = BeamioNativeEthSigner.address(privateKey: [UInt8](key)), address.lowercased() == eoa else {
-			return .corrupt
-		}
-		return .valid(eoa: eoa)
-	}
 
+	/// The key of this account (D74c9). The mnemonic set first, then the v3 envelope held unlocked by the session (method Y). The published `walletKey`
+	/// item is never read here, and the old passcode layer is never read. Nothing is written.
 	public func read(eoa rawEoa: String) -> Data? {
 		let eoa = rawEoa.lowercased()
-		let raw: Data
-		switch records.readRecordState(eoa: eoa) {
-		case .unavailable: return nil
-		case .present(let record): raw = record
-		case .absent:
-			// (2026): the key of the older store (the published `walletKey` item of chat-sdk-ios 0.1.8) is only
-			// read. It is not moved into a device record and the old item is not deleted; nothing is written.
-			if let published = legacy.read(eoa: eoa) { return published }
-			// the no-passcode set of the owner: the key is derived in memory from its phrase and only when it derives the owner's own address
-			guard let raw = rawLegacyStore else { return nil }
-			if let derived = BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) { return derived }
-			// method Y: the native record is the account's v3 envelope; after a correct passcode the session holds its key in memory (nothing stored)
-			if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa { return BeamioCipherUnlock.key(eoa: eoa) }
-			return nil
-		}
-		if let r = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw) {
-			if r.mode == "device" {
-				return try? hardware.unwrap(r.blob, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa))
-			}
-			return session.bundle(eoa: eoa)
-		}
+		guard let raw = rawLegacyStore else { return nil }
+		if let derived = BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) { return derived }
+		if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa { return BeamioCipherUnlock.key(eoa: eoa) }
 		return nil
 	}
 
@@ -458,15 +400,6 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 
 	// MARK: - Private
 
-	private func isPasscodeSet(eoa: String) -> Bool {
-		switch records.readRecordState(eoa: eoa) {
-		case .absent: return false
-		case .unavailable: return true
-		case .present(let raw):
-			guard let r = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw) else { return true }
-			return r.mode == "passcode" || r.mode != "device"
-		}
-	}
 
 }
 
@@ -536,15 +469,10 @@ extension BeamioPasscodeWalletStore: BeamioChatMnemonicKeyStoring {
 		}
 	}
 
-	/// A locked account whose `mnemonic:<eoa>` item is the header and whose passcode record exists and holds a phrase: "valid, locked" (frozen
-	/// protocol §7.3). The phrase itself is judged after the unlock.
+	/// G1: the passcode record is not read, so no header of a passcode record is judged valid here.
 	public func lockedMnemonicHeaderIsValid(owner rawOwner: String) -> Bool {
-		let eoa = rawOwner.lowercased()
-		guard session.isLocked(eoa: eoa), mnemonicHeaderPresent(eoa: eoa),
-		      case .present(let raw) = records.readRecordState(eoa: eoa),
-		      let record = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw),
-		      record.mode == "passcode", record.mnemonicBlob != nil else { return false }
-		return true
+		_ = rawOwner
+		return false
 	}
 
 	/// The `mnemonic:<eoa>` item is the passcode header (no secret in it).
@@ -554,14 +482,10 @@ extension BeamioPasscodeWalletStore: BeamioChatMnemonicKeyStoring {
 		return BeamioShellMnemonicItem.isHeader(data, owner: eoa)
 	}
 
-	/// The phrase of an unlocked passcode record. nil when the account is locked, the session has no P key, or the record has no phrase.
+	/// G1: the phrase of an old passcode record is never read or opened. nil.
 	func phraseFromRecord(eoa rawEoa: String) -> Data? {
-		let eoa = rawEoa.lowercased()
-		guard !session.isLocked(eoa: eoa), var p = session.mnemonicKey(eoa: eoa),
-		      case .present(let raw) = records.readRecordState(eoa: eoa),
-		      let record = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw), let blob = record.mnemonicBlob else { return nil }
-		defer { BeamioNativeWallet.wipe(&p) }
-		return try? BeamioPasscodeWrap.open(blob, key: SymmetricKey(data: p), aad: BeamioPasscodeWrap.aadM(eoa: eoa))
+		_ = rawEoa
+		return nil
 	}
 
 	/// Replaces the device-bound item by the header (frozen protocol §7.4 step 5). The blob key K of the walletCredential is made first when it is missing.
@@ -590,8 +514,7 @@ extension BeamioPasscodeWalletStore: BeamioChatMnemonicKeyStoring {
 		let eoa = rawEoa.lowercased()
 		switch kind {
 		case .key:
-			// A rollback removes the key record only. delete(eoa:) is not used: it also removes the hardware key and locks every account.
-			BeamioNativeKeySnapshot.mutate { records.deleteRecord(eoa: eoa) }
+			// G1: nothing is removed from the old passcode layer. A rollback of the key has no record to remove here.
 			return keyRecordState(eoa: eoa) == .absent
 		case .mnemonic, .intent, .commit:
 			return mnemonicItems?.deleteItem(kind, eoa: eoa) ?? false
@@ -614,7 +537,8 @@ extension BeamioPasscodeWalletStore: BeamioChatMnemonicKeyStoring {
 /// in the legacy wallet service. This adapter exposes the stored bytes without unwrapping them so the overwrite journal
 /// can isolate and restore each exact payload. It refuses raw access to a passcode account while that account is locked.
 extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
-	private static var passcodeRawKeyPrefix: String { "__beamio_passcode_wallet_key__:" }
+	/// The name prefix of the retired passcode layer. No product path reads, writes or deletes a name with this prefix.
+	private static let retiredPasscodeRawPrefix = "__beamio_passcode_wallet_key__:"
 
 	private var rawLegacyStore: BeamioChatRawItemStoring? {
 		legacy as? BeamioChatRawItemStoring
@@ -623,9 +547,6 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 	var rawLegacyStoreForShell: BeamioChatRawItemStoring? { rawLegacyStore }
 
 	private static func owner(inRawAccount account: String) -> String? {
-		if account.hasPrefix(passcodeRawKeyPrefix) {
-			return String(account.dropFirst(passcodeRawKeyPrefix.count)).lowercased()
-		}
 		for prefix in ["mnemonic:", "intent:", "commit:", "walletKey:", BeamioMnemonicSets.retirePrefix, BeamioMnemonicSets.legacyRetirePrefix] where account.hasPrefix(prefix) {
 			return String(account.dropFirst(prefix.count)).lowercased()
 		}
@@ -658,22 +579,11 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 		return eoa.lowercased()
 	}
 
-	private func isPasscodeRecordAccount(_ account: String) -> String? {
-		guard account.hasPrefix(Self.passcodeRawKeyPrefix) else { return nil }
-		return String(account.dropFirst(Self.passcodeRawKeyPrefix.count)).lowercased()
-	}
 
+	/// The name of an item in the legacy layer (G1, Q2). A key is never named in the old passcode layer.
 	public func accountName(_ kind: BeamioChatWalletItemKind, eoa rawEoa: String) -> String {
 		let eoa = rawEoa.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 		guard !eoa.isEmpty else { return "" }
-		if kind == .key {
-			if records.readRecord(eoa: eoa) != nil { return Self.passcodeRawKeyPrefix + eoa }
-			if let rawLegacyStore,
-			   case .present = rawLegacyStore.rawRead(account: rawLegacyStore.accountName(.key, eoa: eoa)) {
-				return rawLegacyStore.accountName(.key, eoa: eoa)
-			}
-			return Self.passcodeRawKeyPrefix + eoa
-		}
 		return rawLegacyStore?.accountName(kind, eoa: eoa) ?? ""
 	}
 
@@ -697,19 +607,9 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 		return rawLegacyStore.deleteRetiredLegacyItems(eoa: eoa)
 	}
 
+	/// G1: a name of the retired passcode layer is never read; it answers unreadable, not absent.
 	public func rawRead(account: String) -> BeamioChatRawItem {
-		if let eoa = isPasscodeRecordAccount(account) {
-			guard !session.isLocked(eoa: eoa) else { return .unreadable }
-			switch records.readRecordState(eoa: eoa) {
-			case .present(let raw): return .present(raw)
-			case .unavailable: return .unreadable
-			case .absent:
-				guard let rawLegacyStore else { return .unreadable }
-				let legacyName = rawLegacyStore.accountName(.key, eoa: eoa)
-				if legacyName.isEmpty { return .unreadable }
-				return rawLegacyStore.rawRead(account: legacyName)
-			}
-		}
+		if account.hasPrefix(Self.retiredPasscodeRawPrefix) { return .unreadable }
 		if let eoa = Self.owner(inRawAccount: account), session.isLocked(eoa: eoa) {
 			return .unreadable
 		}
@@ -723,14 +623,11 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 			guard !bytes.isEmpty, let owner = Self.currentRecordOwner(bytes), !session.isLocked(eoa: owner), let rawLegacyStore else { return false }
 			return rawLegacyStore.rawWrite(account: account, bytes: bytes)
 		}
+		// G1 (Q2): a write to a name of the retired passcode layer is refused. It is not redirected to another layer.
+		if account.hasPrefix(Self.retiredPasscodeRawPrefix) { return false }
 		guard !bytes.isEmpty,
 		      let owner = Self.owner(inRawAccount: account),
 		      !session.isLocked(eoa: owner) else { return false }
-		if let eoa = isPasscodeRecordAccount(account) {
-			guard !session.isLocked(eoa: eoa), records.writeRecord(eoa: eoa, bytes), records.readRecord(eoa: eoa) == bytes else { return false }
-			return true
-		}
-		if let eoa = Self.owner(inRawAccount: account), session.isLocked(eoa: eoa) { return false }
 		guard let rawLegacyStore else { return false }
 		return rawLegacyStore.rawWrite(account: account, bytes: bytes)
 	}
@@ -738,20 +635,9 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 	public func rawDelete(account: String) -> Bool {
 		// the sets are not deleted here: the delete path of `mnemonic.set.*` and `mnemonic.current` stays disabled
 		if Self.isSetItem(account) || account == BeamioMnemonicSets.currentName { return false }
+		// G1: a name of the retired passcode layer is never deleted.
+		if account.hasPrefix(Self.retiredPasscodeRawPrefix) { return false }
 		guard let owner = Self.owner(inRawAccount: account), !session.isLocked(eoa: owner) else { return false }
-		if let eoa = isPasscodeRecordAccount(account) {
-			switch records.readRecordState(eoa: eoa) {
-			case .unavailable: return false
-			case .present:
-				records.deleteRecord(eoa: eoa)
-				return records.readRecordState(eoa: eoa) == .absent
-			case .absent:
-				guard let rawLegacyStore else { return false }
-				let legacyName = rawLegacyStore.accountName(.key, eoa: eoa)
-				return !legacyName.isEmpty && rawLegacyStore.rawDelete(account: legacyName)
-			}
-		}
-		if let eoa = Self.owner(inRawAccount: account), session.isLocked(eoa: eoa) { return false }
 		guard let rawLegacyStore else { return false }
 		return rawLegacyStore.rawDelete(account: account)
 	}
