@@ -90,20 +90,6 @@ final class ChatLocalWalletBoundaryTests: XCTestCase {
 
 	private let viewport = BeamioChatViewport(widthPt: 390, heightPt: 780, orientation: .portrait)
 
-	// MARK: - Keychain round trip (an item of the in-memory test Keychain under a test service; the real Keychain is never reached in a test build)
-
-	func testKeychainStoreRoundTripAndDelete() {
-		let store = BeamioChatWalletKeychainStore(service: "com.beamio.test.chat-wallet.\(UUID().uuidString)")
-		addTeardownBlock { store.delete(eoa: self.eoa) }
-		XCTAssertNil(store.read(eoa: eoa))
-		XCTAssertTrue(store.write(eoa: eoa, key: keyBytes()), "Keychain write")
-		XCTAssertEqual(store.read(eoa: eoa), keyBytes(), "Keychain read-back equals the input")
-		// Diagnostic only: which storage mode this host used ("se" when a Secure Enclave wrap worked, else "keychain").
-		print("WALLET_STORAGE_MODE=\(store.storageMode(eoa: eoa) ?? "nil")")
-		store.delete(eoa: eoa)
-		XCTAssertNil(store.read(eoa: eoa))
-	}
-
 	// MARK: - Bridge refuses keys; the one-time command is the only key path
 
 	private func runBridge(_ body: [String: Any]) -> [String: Any]? {
@@ -117,41 +103,6 @@ final class ChatLocalWalletBoundaryTests: XCTestCase {
 		})
 		wait(for: [done], timeout: 5)
 		return ack
-	}
-
-	/// The account has a native key, so the refusal is the answer (: without a record the answer is `no_key`, see
-	/// NoKeyRejectVectorTests).
-	func testProvisionIdentityRefusesAnyPrivateKeyField() {
-		let store = MemoryWalletKeyStore()
-		store.keys[eoa] = keyBytes()
-		BeamioConetChatSignBroker.keyStore = store
-		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
-		for field in ["privateKeyHex", "walletPrivateKey", "pgpPrivateKeyArmored"] {
-			let ack = runBridge(["type": "provisionIdentity", "reqId": 7, "payload": ["eoa": eoa, field: "secret"]])
-			XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused", field)
-			XCTAssertEqual(ack?["ok"] as? Bool, false)
-		}
-		XCTAssertEqual(store.keys.count, 1, "nothing stored from the bridge")
-		XCTAssertEqual(store.keys[eoa], keyBytes(), "the stored key is unchanged")
-	}
-
-	func testProvisionIdentityOnlyReportsAStoredKey() {
-		let store = MemoryWalletKeyStore()
-		BeamioConetChatSignBroker.keyStore = store
-		XCTAssertEqual(runBridge(["type": "provisionIdentity", "reqId": 8, "payload": ["eoa": eoa]])?["error"] as? String, "no_key")
-		store.keys[eoa] = keyBytes()
-		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
-		let ack = runBridge(["type": "provisionIdentity", "reqId": 9, "payload": ["eoa": eoa]])
-		XCTAssertEqual(ack?["ok"] as? Bool, true)
-	}
-
-	func testProvisionIdentityRefusesPgpPassphrase() {
-		let store = MemoryWalletKeyStore()
-		store.keys[eoa] = keyBytes()
-		BeamioConetChatSignBroker.keyStore = store
-		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
-		let ack = runBridge(["type": "provisionIdentity", "reqId": 10, "payload": ["eoa": eoa, "pgpPassphrase": "x"]])
-		XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused")
 	}
 
 	/// T-104: `ready` needs a stored key that derives the account (read-back), never a key stored for another account.

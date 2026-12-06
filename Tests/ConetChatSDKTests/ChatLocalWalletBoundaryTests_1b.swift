@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-final class ChatLocalWalletBoundaryTestsIndependent: XCTestCase {
+final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 	/// In-memory store with failure injection for the migration rollback paths.
 	final class MemoryWalletKeyStore: BeamioChatWalletKeyStoring {
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
@@ -141,6 +141,20 @@ final class ChatLocalWalletBoundaryTestsIndependent: XCTestCase {
 		               "no key: locked, nothing is transferred over the bridge")
 	}
 
+	// MARK: - Keychain round trip (an item of the in-memory test Keychain under a test service; the real Keychain is never reached in a test build)
+
+	func testKeychainStoreRoundTripAndDelete() {
+		let store = BeamioChatWalletKeychainStore(service: "com.beamio.test.chat-wallet.\(UUID().uuidString)")
+		addTeardownBlock { store.delete(eoa: self.eoa) }
+		XCTAssertNil(store.read(eoa: eoa))
+		XCTAssertTrue(store.write(eoa: eoa, key: keyBytes()), "Keychain write")
+		XCTAssertEqual(store.read(eoa: eoa), keyBytes(), "Keychain read-back equals the input")
+		// Diagnostic only: which storage mode this host used ("se" when a Secure Enclave wrap worked, else "keychain").
+		print("WALLET_STORAGE_MODE=\(store.storageMode(eoa: eoa) ?? "nil")")
+		store.delete(eoa: eoa)
+		XCTAssertNil(store.read(eoa: eoa))
+	}
+
 	// MARK: - One-time migration
 
 	func testMigrationStoresOnceAndThenRefuses() {
@@ -224,6 +238,41 @@ final class ChatLocalWalletBoundaryTestsIndependent: XCTestCase {
 		var got: Result<String, Error>?
 		BeamioConetChatSignBroker.requestEip191(message: "x") { got = $0 }
 		if case .failure(let e)? = got { XCTAssertEqual(e as? BeamioConetChatSignBroker.SignError, .walletKeyMissing) } else { XCTFail() }
+	}
+
+	/// The account has a native key, so the refusal is the answer (: without a record the answer is `no_key`, see
+	/// NoKeyRejectVectorTests).
+	func testProvisionIdentityRefusesAnyPrivateKeyField() {
+		let store = MemoryWalletKeyStore()
+		store.keys[eoa] = keyBytes()
+		BeamioConetChatSignBroker.keyStore = store
+		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+		for field in ["privateKeyHex", "walletPrivateKey", "pgpPrivateKeyArmored"] {
+			let ack = runBridge(["type": "provisionIdentity", "reqId": 7, "payload": ["eoa": eoa, field: "secret"]])
+			XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused", field)
+			XCTAssertEqual(ack?["ok"] as? Bool, false)
+		}
+		XCTAssertEqual(store.keys.count, 1, "nothing stored from the bridge")
+		XCTAssertEqual(store.keys[eoa], keyBytes(), "the stored key is unchanged")
+	}
+
+	func testProvisionIdentityOnlyReportsAStoredKey() {
+		let store = MemoryWalletKeyStore()
+		BeamioConetChatSignBroker.keyStore = store
+		XCTAssertEqual(runBridge(["type": "provisionIdentity", "reqId": 8, "payload": ["eoa": eoa]])?["error"] as? String, "no_key")
+		store.keys[eoa] = keyBytes()
+		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+		let ack = runBridge(["type": "provisionIdentity", "reqId": 9, "payload": ["eoa": eoa]])
+		XCTAssertEqual(ack?["ok"] as? Bool, true)
+	}
+
+	func testProvisionIdentityRefusesPgpPassphrase() {
+		let store = MemoryWalletKeyStore()
+		store.keys[eoa] = keyBytes()
+		BeamioConetChatSignBroker.keyStore = store
+		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+		let ack = runBridge(["type": "provisionIdentity", "reqId": 10, "payload": ["eoa": eoa, "pgpPassphrase": "x"]])
+		XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused")
 	}
 
 	/// S-1: the X-21 one-time transfer is retired. A key offered over the bridge is refused without being

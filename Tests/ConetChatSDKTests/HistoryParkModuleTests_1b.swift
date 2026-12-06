@@ -36,6 +36,22 @@ final class HistoryParkModuleTestsIndependent: SecurityFakeTestCase {
 		wait(for: [drained], timeout: 5)
 	}
 
+	/// The first serve parks the read on its wait; a drain replays it, and a replay at no key (G0) is judged again: answered no_key once (F2).
+	func testAReplayAtNoKeyIsAnsweredOnceAndNotParkedAgain() {
+		var answers: [[String: Any]] = []
+		BeamioConetChatModule.emit = { payload in
+			guard let event = payload["event"] as? [String: Any], event["reqId"] as? String == "h-park-1" else { return }
+			answers.append(event)
+		}
+		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-park-1"], command: "historyRead")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "the first serve parks on SESSION (no session)")
+		BeamioConetChatModule.historyParks.drain()
+		drainMainQueue()
+		XCTAssertEqual(answers.count, 1, "the replay is answered exactly once")
+		XCTAssertEqual(answers.first?["error"] as? String, "no_key", "F2: the replay judges the gate again; no key is no_key")
+		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "nothing is parked again")
+	}
+
 	func testAHistoryRequestWithoutAReqIdIsNotParked() {
 		var answers: [[String: Any]] = []
 		BeamioConetChatModule.emit = { payload in

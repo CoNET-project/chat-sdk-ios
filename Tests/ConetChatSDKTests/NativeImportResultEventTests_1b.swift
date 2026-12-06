@@ -10,6 +10,8 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 	override func tearDown() {
 		super.tearDown()
 	}
+
+	private let keyHex = String(repeating: "11", count: 32)
 	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
 
 	func testEveryOutcomeMapsToOneOfTheFiveWireCodes() {
@@ -46,6 +48,37 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 			XCTAssertNil(event["eoa"], "\(outcome) carries no eoa")
 			XCTAssertEqual(Set(event.keys), ["type", "reqId", "code"], "\(outcome): only type, reqId and code")
 		}
+	}
+
+	func testAnImportedKeyReportsItsDerivedAccountInLowerCase() {
+		let store = NativeKeyImportTestStore()
+		let report = BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: "", store: store)
+		XCTAssertEqual(report.outcome, .imported)
+		XCTAssertEqual(report.eoa, eoa)
+	}
+
+	func testAnExistingRecordReportsAlreadyExistsWithTheAccount() {
+		let store = NativeKeyImportTestStore()
+		store.keys[eoa] = Data(repeating: 0x11, count: 32)
+		let report = BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: eoa, store: store)
+		XCTAssertEqual(report.outcome, .alreadyPresent)
+		XCTAssertEqual(report.eoa, eoa)
+	}
+
+	func testFailuresBeforeTheAccountIsKnownCarryNoEoa() {
+		let store = NativeKeyImportTestStore()
+		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKeyReport(text: "zz", expectedEoa: "", store: store),
+		               .init(outcome: .invalidFormat, eoa: nil))
+		let other = "0x" + String(repeating: "0", count: 40)
+		let mismatch = BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: other, store: store)
+		XCTAssertEqual(mismatch.outcome, .addressMismatch)
+		XCTAssertNil(mismatch.eoa)
+		XCTAssertTrue(store.keys.isEmpty, "nothing is written by a refused import")
+	}
+
+	/// r2.5.18 第 59(6) 項: the page-result hooks belong to the removed import page, so they are deleted. The test asserts the removal.
+	func testAnArmedPageSendsExactlyOneResult() {
+		RemovedImportHostHooks.assertAbsent()
 	}
 
 	/// r2.5.18 第 59(6) 項: without an armed page there is no result hook to report to; the hooks are deleted, so the test asserts their absence.
