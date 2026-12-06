@@ -5,11 +5,11 @@ import XCTest
 final class ChatRouteRegisterVectorTestsIndependent: XCTestCase {
 	static let expectedSHA256 = "634d98c25e7339b7dac18b0c97525700176d42b94e2ab3b784bb9b5503f3e5c5"
 
-	/// 待 Peter 排除 E-11 (NR-01 to NR-10: bad_request is reached only with the route capability declared, and the shipped build
+	/// pending project ruling 排除 E-11 (NR-01 to NR-10: bad_request is reached only with the route capability declared, and the shipped build
 	/// does not declare it, so the shape stage cannot be reached through the product) and E-12 (NR-15: the product answers the
 	/// passcode lock as not_ready with passcode_not_provided, and the vector code is locked). The cases are not run here; the
 	/// 需 Sources 接缝 table in the batch receipt carries the reasons and the alternatives.
-	private static let pendingPeterE11E12: Set<String> = Set((1 ... 10).map { String(format: "NR-%02d", $0) } + ["NR-15"])
+	private static let pendingProjectRulingE11E12: Set<String> = Set((1 ... 10).map { String(format: "NR-%02d", $0) } + ["NR-15"])
 
 	/// In-memory native store for the record account: the account has a valid mnemonic record, so the gate reads it as present.
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -70,7 +70,7 @@ final class ChatRouteRegisterVectorTestsIndependent: XCTestCase {
 		let cases = try negatives()
 		XCTAssertEqual(cases.count, 16, "NR-01 to NR-16")
 		var notRun: [String] = []
-		for c in cases where !Self.pendingPeterE11E12.contains(c["id"] as? String ?? "?") {
+		for c in cases where !Self.pendingProjectRulingE11E12.contains(c["id"] as? String ?? "?") {
 			let id = c["id"] as? String ?? "?"
 			if id == "NR-11" || id == "NR-12" {
 				notRun.append(id)

@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Frequency of the G1 key-record read (PM 2026-12-04, commit 2): one walletStatus G1 answer calls keyRecordState exactly once. The answers themselves
+/// Frequency of the G1 key-record read (project 2026-12-04, commit 2): one walletStatus G1 answer calls keyRecordState exactly once. The answers themselves
 /// are pinned by ColdStartLocalWalletUnreadableTests and G1RecordUnreadablePinTests; this file only counts the calls. Synthetic state only.
 final class G1KeyRecordReadCountTests: XCTestCase {
 	private let account = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"

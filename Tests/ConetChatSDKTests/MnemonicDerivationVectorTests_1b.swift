@@ -63,7 +63,7 @@ final class MnemonicDerivationVectorTestsIndependent: XCTestCase {
 
 
 	func testDerivationCasesMatchTheVectors() throws {
-		try XCTSkipIf(true, "待 Peter 排除 E-06 pin 3ddfa206 not found; HEAD copy digest differs; MI-1/MI-2 expect noPasscode, product returns unknown")
+		try XCTSkipIf(true, "pending project ruling 排除 E-06 pin 3ddfa206 not found; HEAD copy digest differs; MI-1/MI-2 expect noPasscode, product returns unknown")
 		let cases = try vectorUnwrap { try vectorRoot()["derivation"] as? [[String: Any]] }
 		XCTAssertEqual(cases.count, 14, "MD-1 to MD-14")
 		for c in cases {
@@ -89,7 +89,7 @@ final class MnemonicDerivationVectorTestsIndependent: XCTestCase {
 	}
 
 	func testImportCasesMatchTheVectors() throws {
-		try XCTSkipIf(true, "待 Peter 排除 E-07 pin 3ddfa206 not found; HEAD copy digest differs; MI-1/MI-2 expect noPasscode, product returns unknown")
+		try XCTSkipIf(true, "pending project ruling 排除 E-07 pin 3ddfa206 not found; HEAD copy digest differs; MI-1/MI-2 expect noPasscode, product returns unknown")
 		let cases = try vectorUnwrap { try vectorRoot()["importMnemonicMode"] as? [[String: Any]] }
 		XCTAssertEqual(cases.count, 8, "MI-1 to MI-8")
 		for c in cases {

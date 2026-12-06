@@ -5,7 +5,7 @@ import XCTest
 /// The route armor of the mailbox route read: `BeamioMailboxRouteReadiness.read` → `decode` → `publicArmor`, through a fake node.
 /// Synthetic, non-secret fixtures only: the armor bodies are marker text; the PGP identity and the encryption recipient come from the test hooks.
 /// So no real key, account or node record is used. The base64 layer and the armor checks are the real code.
-/// Missing `=` padding is restored for the route armor only (`publicArmor(_:allowMissingPadding:)`). Excess padding is rejected (D3, approved by Peter 2026-12-04);
+/// Missing `=` padding is restored for the route armor only (`publicArmor(_:allowMissingPadding:)`). Excess padding is rejected (D3, project-approved 2026-12-04);
 /// every other rejection stays as it was.
 final class MailboxRouteArmorPaddingTests: XCTestCase {
 	private let eoa = "0x3333333333333333333333333333333333333333"
@@ -186,7 +186,7 @@ final class MailboxRouteArmorPaddingTests: XCTestCase {
 		}
 	}
 
-	// MARK: - Behaviour tightening (D3, approved by Peter 2026-12-04): excess padding is rejected
+	// MARK: - Behaviour tightening (D3, project-approved 2026-12-04): excess padding is rejected
 
 	/// D3: the base accepted some route armor with excess padding; the change rejects it. Every case is a real armor with a wrong padding count.
 	/// Red on the base where the base accepts the case, green with the change. A bare fragment such as "ABCD=" or "====" is not armor and is

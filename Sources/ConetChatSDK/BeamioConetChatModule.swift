@@ -1244,7 +1244,7 @@ public enum BeamioConetChatModule {
 		// any key, armor or passphrase.
 		// Y.163 第 4 至 8 項: several native keys and no account pointer are chosen silently here, the first by creation time, and the pointer is
 		// written and read back. A choice that cannot be decided is not_ready, unreadable; nothing is written, deleted or created.
-		// Seventh item (PM 2026-12-04): the unreadable exit carries its category in `reason` (a code only). walletStatus answers the same wallet as unreadable.
+		// Seventh item (project 2026-12-04): the unreadable exit carries its category in `reason` (a code only). walletStatus answers the same wallet as unreadable.
 		let selection = BeamioNativeSilentSelect.runWithReason(store: BeamioNativeWallet.keyStore)
 		switch selection.decision {
 		case .unreadable:
@@ -3058,7 +3058,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// The read category of the account's phrase for the G1 answer (seventh item, PM 2026-12-04 ruling 1): `mnemonic_unreadable` or `mnemonic_invalid`, or nil
+	/// The read category of the account's phrase for the G1 answer (seventh item, project 2026-12-04 ruling 1): `mnemonic_unreadable` or `mnemonic_invalid`, or nil
 	/// when the phrase is readable or absent. Only the phrase state is read here: the key record is read once by walletStatus itself, and a readable phrase
 	/// whose key record is missing keeps g1_uninitialized (a key-level failure is not a reason to go to onboarding).
 	static func g1UnreadableReadCategory(eoa: String) -> String? {
@@ -3143,16 +3143,16 @@ public enum BeamioConetChatModule {
 			// 25.52Y.117 / Y.118: the G1 form of `not_ready` names its reason, `g1_uninitialized` (no init has completed yet). A mnemonic that is readable but not verified, or not readable,
 			// is `unreadable` (v227 section 247.1).
 			let mnemonicVerified = account.map { BeamioNativeWallet.keyStore.mnemonicAccountState(owner: $0) == .valid } ?? true
-			// Cold start with a local wallet that is temporarily unreadable (Peter ruling): `not_ready` / `unreadable`, with the real reason, when the
+			// Cold start with a local wallet that is temporarily unreadable (project ruling): `not_ready` / `unreadable`, with the real reason, when the
 			// phrase, the record, the markers or the snapshot cannot be read (the snapshot is judged at each event). A phrase that is not verified readable
 			// is unreadable, as before (`mnemonic_unverified`). A key record that the store reports unreadable is unreadable (`record_unreadable`) whatever the
 			// phrase says: a readable phrase does not override it (Y.163 §23.1, §24.2 P2; Y.39 item 9 (b)). A missing key record with a readable phrase keeps
-			// `g1_uninitialized` (PM 2026-12-04 ruling 1). walletStatus G1 calls keyRecordState, which reads the key record and wipes the bytes it read (existing
+			// `g1_uninitialized` (project ruling 2026-12-04, item 1). walletStatus G1 calls keyRecordState, which reads the key record and wipes the bytes it read (existing
 			// behaviour, unchanged here); no key material is returned. The checks only read: nothing is written.
 			var unreadableReason: String? = recordState == .unreadable ? "record_unreadable"
 				: markersUnreadable ? "markers_unreadable"
 				: snapshotUnreadable ? "snapshot_unreadable" : nil
-			// Seventh item (PM 2026-12-04): the phrase categories that init answers as unreadable (silentSelect, keyCheck) are unreadable here too.
+			// Seventh item (project 2026-12-04): the phrase categories that init answers as unreadable (silentSelect, keyCheck) are unreadable here too.
 			// A passcode-locked account keeps its own answer. Only reads: the decision is made without any write and without a key read.
 			let passcodeLocked = BeamioNativeKeySnapshot.current()?.accountLocked == true
 			if unreadableReason == nil, !passcodeLocked, let account {
@@ -4325,7 +4325,7 @@ public enum BeamioConetChatModule {
 	// MARK: - History waits (table r2: J71 and J72)
 
 	/// The four history commands that wait for their end event instead of answering not_ready (table r2 section 1). `historyListConversations` is not
-	/// among them: its gate answer is kept, pending the PM ruling (r2 section 7 f).
+	/// among them: its gate answer is kept, pending the project ruling (r2 section 7 f).
 	static let historyParkCommands: Set<String> = ["historyRead", "historyLoad", "historyLoadOlder", "historyOpenConversation"]
 
 	/// The waits of this process. A request is not bound to one session (r2 section 3): its owner is set when a session serves it.
@@ -4423,7 +4423,7 @@ public enum BeamioConetChatModule {
 			historyWait(e, .clear, since: gen)
 			return
 		}
-		// PM ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
+		// project ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
 		if !BeamioNativeKeySnapshot.isKnown {
 			// table r5 section 4 (F4): this wait settles with the gate, a failed startFromStore does not end it
 			e.settlesWithGate = true

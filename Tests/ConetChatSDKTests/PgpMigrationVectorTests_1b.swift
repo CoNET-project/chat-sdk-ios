@@ -261,15 +261,15 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 		RunLoop.main.run(until: Date().addingTimeInterval(0.02))
 	}
 
-	/// 待 Peter 排除 E-14 (M-03, G2locked); see the batch receipt.
-	private static let pendingPeterE14: Set<String> = ["M-03"]
+	/// pending project ruling 排除 E-14 (M-03, G2locked); see the batch receipt.
+	private static let pendingProjectRulingE14: Set<String> = ["M-03"]
 
 	func testStateCasesMatchTheVectors() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let root = try vectorRoot()
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
 		XCTAssertEqual(cases.count, 36, "36 state cases")
-		for c in cases where !Self.pendingPeterE14.contains(c["id"] as? String ?? "?") {
+		for c in cases where !Self.pendingProjectRulingE14.contains(c["id"] as? String ?? "?") {
 			runCase(c)
 		}
 	}

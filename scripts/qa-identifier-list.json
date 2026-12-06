@@ -24,12 +24,12 @@
     {
       "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
       "sha256": "46d3e5b6bfe4f0d19b44fd3aa826ac1c67174e95a97be082a3982160b6caae4e",
-      "reason": "Third-party minified OpenPGP bundle (vendored). Gate hits are base64 strings and minified local names (for example qa=), checked line by line by context (PM ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
+      "reason": "Third-party minified OpenPGP bundle (vendored). Gate hits are base64 strings and minified local names (for example qa=), checked line by line by context (project ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
     },
     {
       "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
       "sha256": "9a85a5aa81305f85e6546452fd2093a8a68932bed3cec4f6491e4d031a90bc95",
-      "reason": "Third-party minified ethers bundle (vendored). Gate hits are base64 strings and minified local names, checked line by line by context (PM ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
+      "reason": "Third-party minified ethers bundle (vendored). Gate hits are base64 strings and minified local names, checked line by line by context (project ruling D4, 2026-12-05). Pinned by path and sha256: any change to the file fails the gate."
     }
   ],
   "formal_config": {
@@ -108,7 +108,7 @@
       "category": "D 待判定候选（不入门禁）",
       "gate": false,
       "regex": "\\b\\w*(?:[Pp]robe|[Dd]iagnos|[Ff]ault|[Ii]nject|[Cc]anary|[Ss]ink|[Cc]ounter|[Tt]race|[Mm]ock|[Ss]tub|[Ff]ixture|[Hh]arness)\\w*",
-      "desc": "Advisory candidates that may be product code: reported, not gated. PM rules them in or out."
+      "desc": "Advisory candidates that may be product code: reported, not gated. project rules them in or out."
     },
     {
       "id": "B1",
@@ -118,7 +118,7 @@
         "Package.swift"
       ],
       "regex": "\\benvironment\\s*\\[",
-      "desc": "Package.swift reads the environment: a build mode switched by a variable. The formal chain must have one mode (PM ruling 2026-12-05, one formal build chain per repository)."
+      "desc": "Package.swift reads the environment: a build mode switched by a variable. The formal chain must have one mode (project ruling 2026-12-05, one formal build chain per repository)."
     },
     {
       "id": "B2",
@@ -129,7 +129,7 @@
         "scripts/"
       ],
       "regex": "Vendor/|x19Vendor|install-x19",
-      "desc": "Second build chain: a local Vendor/ binary used instead of the locked artifact (development path). Listed for PM ruling; the formal chain uses the locked artifact only."
+      "desc": "Second build chain: a local Vendor/ binary used instead of the locked artifact (development path). Listed for project ruling; the formal chain uses the locked artifact only."
     }
   ],
   "defines_proof": {
@@ -142,7 +142,7 @@
     {
       "id": "x19-binary-positive-control",
       "build_flag": "BEAMIO_X19_LINK",
-      "where": "QA variant only, kept on the qa/ branch (never in main). Its definition lives here so that scripts/x19/verify-no-x19-in-binary.sh carries no QA literal (PM ruling D6)."
+      "where": "QA variant only, kept on the qa/ branch (never in main). Its definition lives here so that scripts/x19/verify-no-x19-in-binary.sh carries no QA literal (project ruling D6)."
     }
   ]
 }

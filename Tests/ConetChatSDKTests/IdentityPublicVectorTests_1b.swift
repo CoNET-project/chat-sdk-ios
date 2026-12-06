@@ -109,8 +109,8 @@ final class IdentityPublicVectorTestsIndependent: SecurityFakeTestCase {
 		return sink.events
 	}
 
-	/// 待 Peter 排除 E-13 (IP-02, IP-03, IP-05, IP-07, IP-14); see the batch receipt.
-	private static let pendingPeterE13: Set<String> = ["IP-02", "IP-03", "IP-05", "IP-07", "IP-14"]
+	/// pending project ruling 排除 E-13 (IP-02, IP-03, IP-05, IP-07, IP-14); see the batch receipt.
+	private static let pendingProjectRulingE13: Set<String> = ["IP-02", "IP-03", "IP-05", "IP-07", "IP-14"]
 
 	func testTheFourteenCasesAnswerTheVectorResults() throws {
 		let root = try vectorRoot()
@@ -122,7 +122,7 @@ final class IdentityPublicVectorTestsIndependent: SecurityFakeTestCase {
 		let fullResult = try XCTUnwrap(((try XCTUnwrap(full["expect"] as? [[String: Any]])).first?["detail"] as? [String: Any])?["event"] as? [String: Any])
 		let fullValues = try XCTUnwrap(fullResult["result"] as? [String: Any])
 
-		for c in cases where !Self.pendingPeterE13.contains(c["id"] as? String ?? "?") {
+		for c in cases where !Self.pendingProjectRulingE13.contains(c["id"] as? String ?? "?") {
 			let id = try XCTUnwrap(c["id"] as? String)
 			let env = c["env"] as? [String: Any] ?? [:]
 			applyGate(env["state"] as? String)

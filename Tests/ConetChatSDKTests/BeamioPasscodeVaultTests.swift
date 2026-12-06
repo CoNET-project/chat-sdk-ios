@@ -88,7 +88,7 @@ final class BeamioPasscodeVaultTests: XCTestCase {
 	// MARK: - T-71 backoff
 
 	func testT71BackoffMatchesTheVectorSchedule() throws {
-		try XCTSkipIf(true, "待 Peter 排除 E-01 passcode-vectors.v1 has no backoff.schedule (retired 2026-11-20; cooldown is in backoff.cases)")
+		try XCTSkipIf(true, "pending project ruling 排除 E-01 passcode-vectors.v1 has no backoff.schedule (retired 2026-11-20; cooldown is in backoff.cases)")
 		let v = try vectors()
 		let schedule = try XCTUnwrap((v["backoff"] as? [String: Any])?["schedule"] as? [[String: Any]])
 		for row in schedule {

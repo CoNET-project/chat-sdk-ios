@@ -17,9 +17,10 @@
 
 ## 0.1.15 (tag `v0.1.15`)
 
-- Mainline de-QA close-out (D74): gate formal hits cleared to 0. Production Sources keep test hooks only behind `#if BEAMIO_TEST_HOOKS` (off in formal builds). Package.swift no longer excludes HostReady/QAShell test files by name; those orphan suites are XCTSkip stubs. Formal freeze check PASS; negative control (one injected active T1) FAIL→1 then restore PASS→0.
-- Includes D34 `wallet.credential.v1` (every iOS build) and D58 hello re-pin to 22 product capabilities (both independently reviewed).
-- First identity checks local legacy PGP keys by EOA. A K item or scoped legacy key for another account cannot block a new account. An unscoped pre-D5 item participates only when its `recipientEoa` names the current account; an item without a proven owner is retained and never imported for that account. Inbound decryption continues to select the active key by session EOA.
+- D74 de-QA: formal freeze gate cleared to 0 active hits. Production Sources keep test hooks only behind `#if BEAMIO_TEST_HOOKS` (off in formal builds). Package.swift no longer excludes HostReady/QAShell suites by name; those orphan suites are XCTSkip stubs. Formal freeze check PASS.
+- D79 three-platform alignment: realtime inbound voice must pass `verifyOffer` before handover; failures are dropped silently. Offers with `callId == sessionId` are rejected. Codec strings that contain `\n` or `\r` are rejected. Hello drops `shell.chat.local-first.v1` and ships 21 capabilities. Shared admission vectors live in `offer-admission-shared.json` (sha256 `89ddd4cbacdd65d1f1a0cf4e752c0b8854062d48de653ddf9bf9445d22d28263`).
+- Offer-admission failure codes are for SDK functions and tests only; they are not bridged and do not appear in shell-visible replies.
+- Includes D34 `wallet.credential.v1` (every iOS build). First identity checks local legacy PGP keys by EOA. A K item or scoped legacy key for another account cannot block a new account. An unscoped pre-D5 item participates only when its `recipientEoa` names the current account; an item without a proven owner is retained and never imported for that account. Inbound decryption continues to select the active key by session EOA.
 
 First identity in every build, aligned with the Android SDK 0.2.34 (project approval, 2026-12-02). A host only has to update the SDK version: the
 host's single RPC endpoint keeps working, and the SDK uses its own default node when the host gives none.

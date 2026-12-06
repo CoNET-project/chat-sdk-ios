@@ -21,7 +21,7 @@ enum EmbeddedVectors {
 {
   "file": "gate-state-vectors.v2.json",
   "spec": "门控状态向量（gate-state）：外层门控与内层应答的期望。版本 v2。判定字段与期望以接口规格现行版为准；本描述不含规格编号。",
-  "revision": "版本 v2：由版本 v1 去除描述字段中的内部编号得到。判定字段、输入与期望均未改动。变更记录见接口规格的修订行。Peter 裁定删除 consoleLog（未知动作静默丢弃）：shellNotGated 删去 consoleLog 一名，删去 G0、G1 两条 consoleLog NG 向量；版本号仍为 v2，条目计数与 sha256 已按此更新。",
+  "revision": "版本 v2：由版本 v1 去除描述字段中的内部编号得到。判定字段、输入与期望均未改动。变更记录见接口规格的修订行。project ruling删除 consoleLog（未知动作静默丢弃）：shellNotGated 删去 consoleLog 一名，删去 G0、G1 两条 consoleLog NG 向量；版本号仍为 v2，条目计数与 sha256 已按此更新。",
   "generator": "gen-mnemonic-nokey-scan-vectors.mjs",
   "testKeyNote": "合成测试私钥，SHA-256(\"chat-local-test-private-key-v1\")；记录 EOA 由此派生。不是真实钱包，禁止用于生产。",
   "recordEoa": "0x39581c72b8c7d0de85ff22cf3ae178ae813957aa",
@@ -3204,7 +3204,7 @@ enum EmbeddedVectors {
     {
       "id": "C-01",
       "group": "C",
-      "title": "只读评估：备份缺失，返回失败类与入口，不写本地不写链（pub3：应答含 legacy 与 chain，依 2026-11-20 总PM 裁定 RULING-first-identity-gate…）",
+      "title": "只读评估：备份缺失，返回失败类与入口，不写本地不写链（pub3：应答含 legacy 与 chain，依 2026-11-20 总project ruling RULING-first-identity-gate…）",
       "testIds": [
         "T-213"
       ],
@@ -3242,7 +3242,7 @@ enum EmbeddedVectors {
     {
       "id": "C-02",
       "group": "C",
-      "title": "只读评估：链上无记录，进入首次建立入口，不显示失败提示（pub3：应答含 legacy 与 chain，依 2026-11-20 总PM 裁定 RULING-first-identity-gate…）",
+      "title": "只读评估：链上无记录，进入首次建立入口，不显示失败提示（pub3：应答含 legacy 与 chain，依 2026-11-20 总project ruling RULING-first-identity-gate…）",
       "testIds": [
         "T-213"
       ],
@@ -3280,7 +3280,7 @@ enum EmbeddedVectors {
     {
       "id": "C-03",
       "group": "C",
-      "title": "只读评估：链上或备份读取失败，状态 undetermined，只提供重试（mock RPC 超时）（pub3：应答含 legacy 与 chain，依 2026-11-20 总PM 裁定 RULING-first-identity-gate…）",
+      "title": "只读评估：链上或备份读取失败，状态 undetermined，只提供重试（mock RPC 超时）（pub3：应答含 legacy 与 chain，依 2026-11-20 总project ruling RULING-first-identity-gate…）",
       "testIds": [
         "T-213",
         "T-216"
@@ -5652,7 +5652,7 @@ enum EmbeddedVectors {
 			text: #"""
 {
   "file": "no-key-reject-vectors.v1.json",
-  "spec": "spec §25.26（r3e，第二十七批，PM 裁定）",
+  "spec": "spec §25.26（r3e，第二十七批，project ruling）",
   "generator": "gen-mnemonic-nokey-scan-vectors.mjs",
   "testKeyNote": "合成测试私钥，SHA-256(\"chat-local-test-private-key-v1\")，与 §23、§25.23、§25.25 同源；不是真实钱包，禁止用于生产。",
   "mnemonicNote": "助记词只使用 BIP-39 公开测试向量（由 00 熵生成）；不是真实钱包，禁止用于生产。",
@@ -7174,7 +7174,7 @@ enum EmbeddedVectors {
     {
       "name": "saveRecoveryQrToPhotos",
       "class": "恢复二维码（是否携带钱包材料待定）",
-      "recommendation": "待 PM",
+      "recommendation": "pending project ruling",
       "listed": false,
       "pendingPm": true
     },
@@ -7188,7 +7188,7 @@ enum EmbeddedVectors {
     {
       "name": "scanRecoveryQr",
       "class": "恢复二维码（是否携带钱包材料待定）",
-      "recommendation": "待 PM",
+      "recommendation": "pending project ruling",
       "listed": false,
       "pendingPm": true
     },
@@ -7667,7 +7667,7 @@ enum EmbeddedVectors {
 			text: #"""
 {
   "file": "pgp-purpose-vectors.v1.json",
-  "spec": "spec §25.27 REGISTERED_PURPOSES（r3i，PM 加派 2026-11-13）",
+  "spec": "spec §25.27 REGISTERED_PURPOSES（r3i，project assignment 2026-11-13）",
   "generator": "gen-pgp-purpose-vectors.mjs",
   "testKeyNote": "本向量不含任何密钥，也不含签名。输出为确定性数据。",
   "registeredPurposes": [],
@@ -12041,7 +12041,7 @@ enum EmbeddedVectors {
       "AK-56 符号名映射（§25.52Y.110 第 1 条）：a1、a2 映射为固定派生的测试专用 EOA 私钥（公开测试值，非真实钱包，两把不同）；占位 \"EOA\" 替换为 a1 的规范 W 形式；派生校验（derivationMismatch）不放宽。"
     ],
     "spec": "interface/spec.md §25.52X.2（r3kf；本文件的 newUser、本地三态与 init 向量以 §25.52X.2 为准）。其余批次的 spec 注见各组向量的 meta；§25.52H 为旧注（r3bb），不再作为本文件的依据。",
-    "status": "final-pending-PM-gates",
+    "status": "final-pending-project-gates",
     "generator": "gen-pgp-migration-vectors.mjs（r3bz）",
     "scope": "旧 PGP 私钥迁移（U5）。来源为 SDK 账户记录 L（只读）；目标为 N（每账户一条）；成功标记 M。只含状态与应答；不含密钥材料、armor、指纹全文、nonce 或签名输出。",
     "invariants": [
@@ -18153,7 +18153,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-29",
-      "title": "账户 a1（有钥匙）的页面副本不含 a1 档案（A：他账户记录不可见，§25.52U.4）；旧存储确认为空：error（account_mismatch），不答 absent（iOS 用例 1；规格 §25.52U.4）。iOS 原期望 account_record_missing，与规格不符，待 PM 裁定",
+      "title": "账户 a1（有钥匙）的页面副本不含 a1 档案（A：他账户记录不可见，§25.52U.4）；旧存储确认为空：error（account_mismatch），不答 absent（iOS 用例 1；规格 §25.52U.4）。iOS 原期望 account_record_missing，与规格不符，待 project ruling",
       "kind": "read",
       "reqId": "r29",
       "ctx": {
@@ -18187,7 +18187,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-30",
-      "title": "同 AK-29 的记录（无匹配档案）；指针为空；旧存储确认为空：写入按 rev 处理，返回 conflict（currentRev 1），不返回 migrating（iOS 用例 2 的写入部分；规格 §25.52W 表“原生记录存在，无匹配档案：按 rev 处理”）。iOS 原期望写入门闸关闭，与规格不符；PM 已裁定（总PM：conflict，currentRev 1，依据 r3lo：rev 校验先于 W 字段与 schema 校验）",
+      "title": "同 AK-29 的记录（无匹配档案）；指针为空；旧存储确认为空：写入按 rev 处理，返回 conflict（currentRev 1），不返回 migrating（iOS 用例 2 的写入部分；规格 §25.52W 表“原生记录存在，无匹配档案：按 rev 处理”）。iOS 原期望写入门闸关闭，与规格不符；project ruling（project：conflict，currentRev 1，依据 r3lo：rev 校验先于 W 字段与 schema 校验）",
       "kind": "write",
       "reqId": "w30",
       "ctx": {
@@ -18228,7 +18228,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-31",
-      "title": "指针为空；原生记录存在且与账户 EOA 匹配、档案有 privateKeyArmor；旧存储确认为空：ok（记录优先，§25.52U.5；读到记录时指针修复置位）。iOS 原期望 account_record_missing，与规格不符，待 PM 裁定（iOS 用例 2 的读取部分，若记录为匹配账户）",
+      "title": "指针为空；原生记录存在且与账户 EOA 匹配、档案有 privateKeyArmor；旧存储确认为空：ok（记录优先，§25.52U.5；读到记录时指针修复置位）。iOS 原期望 account_record_missing，与规格不符，待 project ruling（iOS 用例 2 的读取部分，若记录为匹配账户）",
       "kind": "read",
       "reqId": "r31",
       "ctx": {
@@ -18272,7 +18272,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-33",
-      "title": "原生记录存在且与账户 EOA 匹配、档案有 privateKeyArmor；旧存储未读取（legacy 未读）：ok，不答 migrating（记录优先；§25.52U.3 的 migrating 只用于无记录）。iOS 原期望 migrating，与规格不符，待 PM 裁定（iOS 用例 4）",
+      "title": "原生记录存在且与账户 EOA 匹配、档案有 privateKeyArmor；旧存储未读取（legacy 未读）：ok，不答 migrating（记录优先；§25.52U.3 的 migrating 只用于无记录）。iOS 原期望 migrating，与规格不符，待 project ruling（iOS 用例 4）",
       "kind": "read",
       "reqId": "r33",
       "ctx": {
@@ -18609,7 +18609,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-43",
-      "title": "PY.18(b)，第二账户建号本版不支持：第二个账户、指针已置位、建号事务内写入：写入答 migrating，不写入、不切换指针、不删钥、不改现有副本（r3rz 总PM 确认 (b)；原“首次写入放行”期望作废）",
+      "title": "PY.18(b)，第二账户建号本版不支持：第二个账户、指针已置位、建号事务内写入：写入答 migrating，不写入、不切换指针、不删钥、不改现有副本（r3rz project 确认 (b)；原“首次写入放行”期望作废）",
       "kind": "write",
       "reqId": "w43",
       "ctx": {
@@ -18733,7 +18733,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-48",
-      "title": "PY.18(b)，第二账户建号本版不支持：建号模式（用户明确选择）但指针指向 a1（非空）：读取答 migrating，不进入建号，不删钥，不改现有副本（r3rz 总PM 裁定；原“absent”期望作废；R1525 第 3 项 A 的 absent 仅适用于指针为空）",
+      "title": "PY.18(b)，第二账户建号本版不支持：建号模式（用户明确选择）但指针指向 a1（非空）：读取答 migrating，不进入建号，不删钥，不改现有副本（r3rz 总project ruling；原“absent”期望作废；R1525 第 3 项 A 的 absent 仅适用于指针为空）",
       "kind": "read",
       "reqId": "r48",
       "ctx": {
@@ -18809,7 +18809,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "AK-50",
-      "title": "建号模式：旧记录已找到、导入未完成：import_not_done，不答 absent（R1525 第 3 项）。判定依据：legacyFound 的 import_not_done 先于 PY.18(b) 的通用拒绝（总PM 确认 (a)，与 creationModeReadAnswer 顺序一致）",
+      "title": "建号模式：旧记录已找到、导入未完成：import_not_done，不答 absent（R1525 第 3 项）。判定依据：legacyFound 的 import_not_done 先于 PY.18(b) 的通用拒绝（project 确认 (a)，与 creationModeReadAnswer 顺序一致）",
       "kind": "read",
       "reqId": "r50",
       "ctx": {
@@ -21544,7 +21544,7 @@ enum EmbeddedVectors {
     },
     {
       "id": "BL-50",
-      "title": "r3kj（F-3）：创建路径 G0，设备存在 K 而无钱包私钥，tag 路径零地址：lookup_unavailable（fail-closed，待 PM 裁定）",
+      "title": "r3kj（F-3）：创建路径 G0，设备存在 K 而无钱包私钥，tag 路径零地址：lookup_unavailable（fail-closed，待 project ruling）",
       "ctx": {
         "path": "creation_G0",
         "queryKind": "tag",

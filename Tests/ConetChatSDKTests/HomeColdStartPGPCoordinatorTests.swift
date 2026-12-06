@@ -96,7 +96,7 @@ final class HomeColdStartPGPCoordinatorTests: XCTestCase {
 		XCTAssertNil(world.pending)
 	}
 
-	/// T2b (characterization, P-F2 open to Peter): no local key, the chain holds a key and its backup is confirmed invalid: the current behaviour is
+	/// T2b (characterization, P-F2 open to project ruling): no local key, the chain holds a key and its backup is confirmed invalid: the current behaviour is
 	/// kept, which rotates to one new key. This test fixes that behaviour; it does not assert that replacement is forbidden.
 	func testT2bChainKeyWithConfirmedInvalidBackupKeepsBaselineRotation() {
 		world.onChain = FirstIdentityWorld.registered(FirstIdentityWorld.publicA)

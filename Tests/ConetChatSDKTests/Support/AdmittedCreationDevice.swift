@@ -7,7 +7,7 @@ import Foundation
 /// TK replacement (stage 2, batch 1): `BeamioShellRecord.testDeviceOverride` was removed from Sources in 182da35. The admitting state is written
 /// into the production device store (`BeamioShellRecord.productionDevice`) by `install` and again by `remove`, so each install starts from the same state.
 ///
-/// Fidelity change (PM condition, stage 2 batch 2): at 5b38b38 the override was an in-memory `Device` that lived only for the test and was dropped by
+/// Fidelity change (project condition, stage 2 batch 2): at 5b38b38 the override was an in-memory `Device` that lived only for the test and was dropped by
 /// `remove`. Now the state is the production file store under Application Support, so it persists in the simulator sandbox between runs; `remove` leaves
 /// the admitting state in that file (the pre-test content is not restored). Only the simulator may run this: a device build does not compile.
 /// Every caller calls `install` in setUp (or setUpWithError) and `remove` in tearDown; checked for all 20 callers at stage 2 batch 2.

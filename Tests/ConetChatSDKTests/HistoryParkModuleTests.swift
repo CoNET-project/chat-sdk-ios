@@ -19,7 +19,7 @@ final class HistoryParkModuleTests: XCTestCase {
 		super.tearDown()
 	}
 
-	/// Driving test (PM ruling d2): an unknown key snapshot parks the history read on SESSION, not LOCKED. It is judged again when the session is ready.
+	/// Driving test (project ruling d2): an unknown key snapshot parks the history read on SESSION, not LOCKED. It is judged again when the session is ready.
 	func testAnUnknownSnapshotParksTheHistoryReadOnSession() {
 		BeamioNativeKeySnapshot.pinUnknownForTests(true)
 		defer {

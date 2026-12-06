@@ -63,7 +63,7 @@ final class HistoryParkModuleTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(answers.first?["error"] as? String, "bad_request", "F8: answered bad_request, as on the main path")
 	}
 
-	/// Driving test (PM ruling d3): a wrong passcode does not end a LOCKED wait. Only a successful unlock (install, hold, supersede) drains it.
+	/// Driving test (project ruling d3): a wrong passcode does not end a LOCKED wait. Only a successful unlock (install, hold, supersede) drains it.
 	func testAWrongPasscodeKeepsALockedHistoryWait() throws {
 		let suffix = UUID().uuidString.lowercased()
 		let records = BeamioPasscodeKeychainRecords(service: "com.beamio.qa.j76-d3.\(suffix)")
@@ -85,7 +85,7 @@ final class HistoryParkModuleTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "a failed unlock leaves the LOCKED wait in place")
 	}
 
-	/// Driving test (PM ruling e): a backup that cannot be decrypted is answered without failureClass (the internal name stays in the SDK).
+	/// Driving test (project ruling e): a backup that cannot be decrypted is answered without failureClass (the internal name stays in the SDK).
 	func testAnUndecryptableBackupSendsNoFailureClass() {
 		let result = BeamioPGPRestoreCommands.evaluationResult(BeamioPGPRestoreCommands.failedInternal("authentication_failed", code: "pgp_backup_undecryptable"))
 		XCTAssertEqual(result["state"] as? String, "failed")

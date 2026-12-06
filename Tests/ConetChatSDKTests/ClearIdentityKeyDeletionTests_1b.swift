@@ -123,7 +123,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertNil(store.keys[account], "the wallet key of the signer's account is deleted")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the account pointer is cleared after an ok unregistration")
 		XCTAssertEqual(BeamioConetChatSignBroker.currentSignerEoa(), "", "the signer is cleared")
-		throw XCTSkip("E-19 testClearIdentityDeletesTheWalletKeyAndClearsThePointerOnlyAfterAnOkUnregistration: 待 Peter（需 Sources 接缝）：会话是否已销毁的断言依赖 BeamioConetChatModule 私有 session，现存 Sources 无测试读取入口（testCurrentSession 已不存在）。其余断言照常执行，仅此断言以跳过替代，未删除或减弱。")
+		throw XCTSkip("E-19 testClearIdentityDeletesTheWalletKeyAndClearsThePointerOnlyAfterAnOkUnregistration: pending project ruling（需 Sources 接缝）：会话是否已销毁的断言依赖 BeamioConetChatModule 私有 session，现存 Sources 无测试读取入口（testCurrentSession 已不存在）。其余断言照常执行，仅此断言以跳过替代，未删除或减弱。")
 	}
 
 	func testABusyAccountDeletesNothingAndAnswersBusy() throws {
@@ -133,7 +133,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(BeamioPgpMigrationImport.begin(account: runKey), "the test holds the run lock of the account: a run of it is in progress")
 		defer { BeamioPgpMigrationImport.end(account: runKey) }
 		assertNothingChanged(clearIdentity(1302), code: "busy", "busy")
-		throw XCTSkip("E-19 testABusyAccountDeletesNothingAndAnswersBusy: 待 Peter（需 Sources 接缝）：会话是否已销毁的断言依赖 BeamioConetChatModule 私有 session，现存 Sources 无测试读取入口（testCurrentSession 已不存在）。其余断言照常执行，仅此断言以跳过替代，未删除或减弱。")
+		throw XCTSkip("E-19 testABusyAccountDeletesNothingAndAnswersBusy: pending project ruling（需 Sources 接缝）：会话是否已销毁的断言依赖 BeamioConetChatModule 私有 session，现存 Sources 无测试读取入口（testCurrentSession 已不存在）。其余断言照常执行，仅此断言以跳过替代，未删除或减弱。")
 	}
 
 	/// The closed-set field `reason` of unregister_refused, driven over the harness store: a key-only account is refused with reason key_only and
@@ -376,8 +376,8 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 	}
 
 	func testARefusedUnregistrationDeletesNothingAndAnswersUnregisterRefused() throws {
-		throw XCTSkip("E-22 待 Peter：产品只在没有 L 且没有链上备份时才作答 unregister_refused，而本基线断言要求拒绝时 L 保留，两者不相容；测试钩子 testUnregisterCheck 已不存在，改写会改变期望，故不改写。原断言以注释保留于下方。")
-		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		throw XCTSkip("E-22 pending project ruling：产品只在没有 L 且没有链上备份时才作答 unregister_refused，而本基线断言要求拒绝时 L 保留，两者不相容；测试钩子 testUnregisterCheck 已不存在，改写会改变期望，故不改写。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		seedCopies(of: account, tag: "signer")
 		//		seedInboundState()
 		//		BeamioConetChatModule.testUnregisterCheck = { _ in
@@ -387,8 +387,8 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 	}
 
 	func testARefusedClearSetsNoClearPendingMarker() throws {
-		throw XCTSkip("E-22 待 Peter：本断言依赖 unregister_refused 的触发（同上：产品仅在没有 L 且没有链上备份时拒绝），而基线要求拒绝时 L 保留；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
-		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		throw XCTSkip("E-22 pending project ruling：本断言依赖 unregister_refused 的触发（同上：产品仅在没有 L 且没有链上备份时拒绝），而基线要求拒绝时 L 保留；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		BeamioNativeClearPending.clear()
 		//		seedCopies(of: account, tag: "signer")
 		//		seedInboundState()
@@ -402,8 +402,8 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 	}
 
 	func testABadRequestDeletesNothingAndAnswersBadRequest() throws {
-		throw XCTSkip("E-22 待 Peter：bad_request 需要非法签名者，与基线断言“签名者保持”冲突；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
-		// 原基线断言（5b38b38，未编译，仅供待 Peter 裁定时参照；不执行）：
+		throw XCTSkip("E-22 pending project ruling：bad_request 需要非法签名者，与基线断言“签名者保持”冲突；测试钩子 testUnregisterCheck 已不存在。原断言以注释保留于下方。")
+		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		seedCopies(of: account, tag: "signer")
 		//		seedInboundState()
 		//		BeamioConetChatModule.testUnregisterCheck = { _ in

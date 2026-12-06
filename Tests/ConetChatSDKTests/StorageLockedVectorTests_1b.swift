@@ -121,7 +121,7 @@ final class StorageLockedVectorTestsIndependent: XCTestCase {
 				let answers = events.filter { $0["reqId"] as? Int == reqId }
 				XCTAssertEqual(answers.count, 1, "\(name): one answer")
 				XCTAssertEqual(answers.first?["ok"] as? Bool, false, "\(name): ok false")
-				// PM ruling: historyRead and the page commands fail with history_read_failed; historyLoad with history_load_incomplete (table r2/r5)
+				// project ruling: historyRead and the page commands fail with history_read_failed; historyLoad with history_load_incomplete (table r2/r5)
 				XCTAssertEqual(answers.first?["error"] as? String, name == "historyLoad" ? "history_load_incomplete" : "history_read_failed", "\(name): a read failure")
 				BeamioConetChatModule.endHistoryWaitsForTeardown()
 				continue

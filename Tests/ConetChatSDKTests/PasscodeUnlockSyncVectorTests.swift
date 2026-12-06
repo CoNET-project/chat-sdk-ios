@@ -371,7 +371,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-16: a read fault on the current record (the owner is locked): write_failed/internal_state, nothing written, the pointer unchanged.
-	/// MS-16 as changed by J74 (Peter, 2026-12-05): a plaintext sync for an account with an old passcode record is accepted and supersedes that record;
+	/// MS-16 as changed by J74 (project, 2026-12-05): a plaintext sync for an account with an old passcode record is accepted and supersedes that record;
 	/// a locked passcode state no longer refuses it. The earlier expectation (refused, nothing written) is withdrawn.
 	func testMS16PlaintextSyncSupersedesALockedPasscodeRecordInsteadOfRefusing() throws {
 		let a = ValidTestAccounts.accountA

@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Pin (PM 2026-12-04, option B): a readable phrase does not override an unreadable key record. walletStatus G1 answers `not_ready` / `unreadable`
+/// Pin (project 2026-12-04, option B): a readable phrase does not override an unreadable key record. walletStatus G1 answers `not_ready` / `unreadable`
 /// for an account whose phrase is valid and whose key record the store reports unreadable. This pins the answer on the base tree (23e64ff8) too,
 /// which has no `reason` field: `reason` is asserted only when the reply carries it. Synthetic state only; nothing is written.
 final class G1RecordUnreadablePinTests: XCTestCase {

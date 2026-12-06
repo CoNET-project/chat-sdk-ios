@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Seventh item (PM 2026-12-04, Peter's ruling): a local wallet that cannot be read at cold start goes to the existing onboarding. The init ack carries the
+/// Seventh item (project ruling 2026-12-04): a local wallet that cannot be read at cold start goes to the existing onboarding. The init ack carries the
 /// real read category in `reason` (a code only), and walletStatus answers `not_ready` / `unreadable`. Entering the onboarding path writes and deletes nothing:
 /// the protected categories are compared before and after, and the store counts every write. Synthetic keys only; no chain is reached.
 final class SeventhItemColdStartTests: XCTestCase {

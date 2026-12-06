@@ -272,7 +272,7 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertTrue(BeamioChatPgpKeychain.savePending(eoa: eoa, .init(privateArmor: privateA, publicArmor: publicA, idempotencyKey: "k1", seen: "s", mode: "first")))
 		chain = [registered(publicA)]
 		XCTAssertEqual(BeamioFirstIdentityCoordinator.run(eoa: eoa), .retryLater("route_unknown"))
-		// Peter-approved behaviour change (route-only ruling r4): the held key is kept as the local record, without a route; it is not activated.
+		// project-approved behaviour change (route-only ruling r4): the held key is kept as the local record, without a route; it is not activated.
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, privateA, "the held key is kept locally")
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.hasRoutePublic, false, "no route is guessed")
 		// The held prepared key is still the same key (the fixture seeds it, so this alone does not show the fix; the record assertion above does).
