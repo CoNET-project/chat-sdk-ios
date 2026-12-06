@@ -358,6 +358,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 
 	/// W-L5 ((a)): walletCredential for an `eoa_key` account (a key and no mnemonic record) answers `unavailable`. It returns
 	/// no private key and no `{eoa}`.
+	/// Coverage gap (待 Peter): read through walletCredentialOutcome(); the ack envelope and the bridge route are not exercised (walletCredential is not on the bridge table; wallet.credential.v1 is not declared).
 	func testWL5_WalletCredentialForAnEoaKeyAccountAnswersUnavailable() {
 		let store = MemStore()
 		let legacy = account(phraseB)
@@ -371,6 +372,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 	}
 
 	/// W-L6: walletCredential for an account with a committed mnemonic returns the mnemonic (credentialKind "mnemonic"), and no private key.
+	/// Coverage gap (待 Peter): read through walletCredentialOutcome(); the ack envelope and the bridge route are not exercised (walletCredential is not on the bridge table; wallet.credential.v1 is not declared).
 	func testWL6_WalletCredentialForAMnemonicAccountReturnsTheMnemonic() {
 		let store = MemStore()
 		let (eoa, key) = account(phraseA)

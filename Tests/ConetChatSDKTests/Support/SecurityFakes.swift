@@ -56,6 +56,8 @@ typealias SecKeyCreateRandomKeyFunction = @convention(c) (CFDictionary, UnsafeMu
 enum SecurityFakeFunctions {
 	/// Batch 3c: the enumeration query (kSecMatchLimitAll) of one generic-password service, as the product lists its items. Rows carry the
 	/// account (kSecReturnAttributes) or the bytes (kSecReturnData). An empty listing is errSecItemNotFound, as in the Keychain.
+	/// Fidelity (batch 3c, see stage2/fidelity-notes-3c.txt): only kSecMatchLimitAll enumeration of a service (optional kSecAttrAccount filter);
+	/// kSecUseAuthenticationUI and sync attributes are ignored. Every SecurityFakeTestCase case sees this listing.
 	static func listMatching(_ d: NSDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
 		let service = "\(d[kSecAttrService as String] ?? "")"
 		let account = d[kSecAttrAccount as String] as? String
