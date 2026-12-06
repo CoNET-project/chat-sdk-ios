@@ -408,4 +408,21 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try assertRow("C-09", events: events)
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "C-09: nothing is stored")
 	}
+
+	/// C-17: not run against the vector (,). The write path is not approved, so the whole command answers `waiting_registration`, with
+	/// no chain read and no `already_exists`. Not counted as passed.
+	func testGroupCRowC17RestoredWaitsForRegistration() throws {
+		try loadVectors()
+		try installAccountKey()
+		try setChain(identity: "P1", blob: "B_P1_OK")
+		let saved = BeamioPGPRegistrar.apiBase
+		BeamioPGPRegistrar.apiBase = nil
+		defer { BeamioPGPRegistrar.apiBase = saved }
+		let events = dispatch("pgpIdentityCreate", reqId: "c3-c-17", extra: ["idempotencyKey": "idem-c-17"], expectingEvents: 1)
+		let ack = events.first { $0["type"] as? String == "ack" }
+		XCTAssertEqual(ack?["ok"] as? Bool, false, "C-17: refused in the ack while the write path is not approved")
+		XCTAssertEqual(ack?["error"] as? String, "waiting_registration", "C-17: waiting_registration, not already_exists")
+		XCTAssertNil(BeamioChatPgpKeychain.loadPending(eoa: account), "C-17: nothing is pending")
+		print("GROUP-C-NOT-RUN C-17: 未执行")
+	}
 }
