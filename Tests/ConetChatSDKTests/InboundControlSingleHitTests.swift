@@ -269,14 +269,24 @@ final class InboundControlSingleHitTests: XCTestCase {
 		XCTAssertTrue(stored(hash))
 	}
 
-	/// A byte-order mark before a standard base64 end (after whitespace, so that the JSON parse keeps it: the parse drops one leading BOM of a
-	/// string). Strict decoding does not accept it, so admission does not decode it and the call layer must not either.
+	/// A byte-order mark before a standard base64 end, after a space. Strict decoding does not accept it, so admission does not decode it and the
+	/// call layer must not either. The real shape (the mark at the very start of the text) is pinned by the next test.
 	func testAByteOrderMarkBeforeABase64EndIsNotDelivered() throws {
 		try retainSharedCall()
 		let encoded = Data(compact(try inner("positive_end_preconnect")).utf8).base64EncodedString()
 		let hash = route(envelope(text: " \u{FEFF}" + encoded))
 		XCTAssertTrue(observed.isEmpty, "a byte-order mark before the base64 text: not a call signal")
 		XCTAssertTrue(stored(hash))
+	}
+
+	/// The real shape: a byte-order mark at the very start of the signed text, in front of a standard base64 end. The parse keeps it, as on
+	/// Android, so the end is not a call signal and the frame is kept as an ordinary line.
+	func testAByteOrderMarkAtTheStartOfABase64EndIsNotDelivered() throws {
+		try retainSharedCall()
+		let encoded = Data(compact(try inner("positive_end_preconnect")).utf8).base64EncodedString()
+		let hash = route(envelope(text: "\u{FEFF}" + encoded))
+		XCTAssertTrue(observed.isEmpty, "a byte-order mark at the start of the text: not a call signal")
+		XCTAssertTrue(stored(hash), "it is kept as an ordinary line")
 	}
 
 	/// Shape C: an unsigned sibling of the text carries a retained control of this call, so admission passes for it. The end in the signed text is

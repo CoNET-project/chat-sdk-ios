@@ -5380,20 +5380,12 @@ public enum BeamioConetChatModule {
 		) == nil
 	}
 
-	/// The call signal of the text a verified envelope signs: the same text the outer signature covers (`text`, or `message` when there is no string
-	/// `text`, as verifyEnvelope reads it). One parse with the strict base64 rule; nil when the text holds no call signal. Internal.
+	/// The call signal of the `text` string a verified envelope signs. Only `text` is read (the Android gate reads only `text`); a `message` is not,
+	/// and nil when there is no string `text` or the text holds no call signal. The envelope is parsed as the call signal is (a leading BOM kept). Internal.
 	static func signedCallSignalHit(plaintext: String) -> BeamioConetChatCallSignal.Hit? {
-		guard let data = plaintext.data(using: .utf8),
-		      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+		guard let obj = BeamioConetChatCallSignal.parseStrict(plaintext) as? [String: Any],
+		      let text = obj["text"] as? String
 		else { return nil }
-		let text: String
-		if let t = obj["text"] as? String {
-			text = t
-		} else if let inner = obj["message"] as? String {
-			text = inner
-		} else {
-			return nil
-		}
 		return BeamioConetChatCallSignal.hit(in: text)
 	}
 

@@ -34,10 +34,9 @@ public enum BeamioConetChatCallControl {
 		kind == "end" || kind == "timeout"
 	}
 
-	/// The envelope object of a decrypted line, when it carries a signature field.
+	/// The envelope object of a decrypted line, when it carries a signature field. Parsed as the call signal is (a leading BOM of a string is kept).
 	private static func outerObject(_ plaintext: String) -> [String: Any]? {
-		guard let data = plaintext.data(using: .utf8), let outer = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-		      outer["signMessage"] != nil
+		guard let outer = BeamioConetChatCallSignal.parseStrict(plaintext) as? [String: Any], outer["signMessage"] != nil
 		else { return nil }
 		return outer
 	}
@@ -51,7 +50,7 @@ public enum BeamioConetChatCallControl {
 	/// The gate with the call signal already found in the signed text. The module passes the hit that admission judged, so the object that is
 	/// handed over is the object that was admitted. Internal.
 	static func judge(plaintext: String, signer: String?, hit: BeamioConetChatCallSignal.Hit?) -> Verdict {
-		guard let outer = outerObject(plaintext) else { return .drop("not_envelope") }
+		guard let outer = outerObject(plaintext), outer["text"] is String else { return .drop("not_envelope") }
 		let outerFrom = ((outer["from"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 		guard isAddress(outerFrom) else { return .drop("no_envelope_from") }
 		let who = (signer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
