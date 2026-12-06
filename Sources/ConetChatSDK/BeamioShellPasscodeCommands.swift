@@ -53,6 +53,7 @@ public enum BeamioShellPasscodeCommands {
 	private static var finished: [Int: [String: Any]] = [:]
 	static var now: () -> Date = { Date() }
 
+#if BEAMIO_TEST_HOOKS
 	/// Test hook: forgets the pending request, the finished repairs and the counter.
 	static func resetForTests() {
 		stateLock.lock()
@@ -61,6 +62,7 @@ public enum BeamioShellPasscodeCommands {
 		repairCounter = 0
 		stateLock.unlock()
 	}
+#endif
 
 	// MARK: - Entry
 

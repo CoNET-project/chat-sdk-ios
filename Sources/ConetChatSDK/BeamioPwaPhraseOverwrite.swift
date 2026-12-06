@@ -260,12 +260,14 @@ enum BeamioPwaPhraseOverwrite {
 		_ = BeamioNarrowDiscardStore.recoverAtStart(store: items)
 	}
 
+#if BEAMIO_TEST_HOOKS
 	/// Test seam: forgets that the start-up settling ran in this process.
 	static func resetStartupForTests() {
 		startLock.lock()
 		settledAtStart = false
 		startLock.unlock()
 	}
+#endif
 
 	// MARK: - Steps
 

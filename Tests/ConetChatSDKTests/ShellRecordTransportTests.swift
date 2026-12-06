@@ -65,9 +65,18 @@ final class ShellRecordTransportTests: XCTestCase {
 	}
 
 	/// Every payload the chat-module channel emits for the command. The main queue is drained first, so a late emit is seen.
+	/// Only events that echo this request's `reqId` are kept: earlier suites can leave main-queue work that later
+	/// fires through the module's static `emit` sink and would otherwise inflate the count (D74 isolation).
 	private func chatPayloads(_ body: [String: Any]) -> [[String: Any]] {
 		var payloads: [[String: Any]] = []
-		let emit: BeamioConetChatModule.WebEmit = { payloads.append($0) }
+		let wantReqId = body["reqId"] as? String
+		let emit: BeamioConetChatModule.WebEmit = { received in
+			let event = received["event"] as? [String: Any]
+			let got = event?["reqId"] as? String
+			if wantReqId == nil || got == wantReqId {
+				payloads.append(received)
+			}
+		}
 		BeamioConetChatModule.handleCommand(body, emit: emit)
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }

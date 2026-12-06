@@ -15,8 +15,10 @@
 - Reused the four `BeamioVoiceEphemeral` entries. `Prepare` keeps the original key on duplicate sid, has a 10-second deadline, and cancels its own generation after timeout or `Forget`; `Forget` is idempotent. `TempSig` limits UTF-8 input to 4096 bytes, and `DecryptInner` returns `unknown_sid` after a key is gone. Inner encryption requires the authenticated temporary OpenPGP fingerprint; recipient key ID selects exactly one local temporary key. No private key is returned through the bridge.
 - Added the frozen `voice-v4` vectors to the iOS test resources. The iOS V4 capability vector preserves all preexisting iOS capabilities in order and appends `voiceCallV4`; `hello` continues to read the running host app's installed version and build from `Bundle.main`. This candidate does not change a production service or ship a shell.
 
-## 0.1.15 (planned tag `v0.1.15`)
+## 0.1.15 (tag `v0.1.15`)
 
+- Mainline de-QA close-out (D74): gate formal hits cleared to 0. Production Sources keep test hooks only behind `#if BEAMIO_TEST_HOOKS` (off in formal builds). Package.swift no longer excludes HostReady/QAShell test files by name; those orphan suites are XCTSkip stubs. Formal freeze check PASS; negative control (one injected active T1) FAIL→1 then restore PASS→0.
+- Includes D34 `wallet.credential.v1` (every iOS build) and D58 hello re-pin to 22 product capabilities (both independently reviewed).
 - First identity checks local legacy PGP keys by EOA. A K item or scoped legacy key for another account cannot block a new account. An unscoped pre-D5 item participates only when its `recipientEoa` names the current account; an item without a proven owner is retained and never imported for that account. Inbound decryption continues to select the active key by session EOA.
 
 First identity in every build, aligned with the Android SDK 0.2.34 (project approval, 2026-12-02). A host only has to update the SDK version: the

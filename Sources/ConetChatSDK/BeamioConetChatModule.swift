@@ -781,6 +781,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+#if BEAMIO_TEST_HOOKS
 	/// Test hook only (not called by the app): sets the device record account and whether this session has completed `init`.
 	static func setNativeGateForTests(account: String?, sessionReady: Bool) {
 		accountCreateLock.lock()
@@ -799,6 +800,7 @@ public enum BeamioConetChatModule {
 		}
 		lock.unlock()
 	}
+#endif
 
 	/// The shell calls this when it starts (第 42(2) 项): the native store is read on a background queue, and the PWA's preread answers
 	/// `unknown` until that read is published. A write moves the epoch on, so an older read is dropped (第 49(2) 项).

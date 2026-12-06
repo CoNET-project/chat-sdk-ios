@@ -372,10 +372,12 @@ public enum BeamioShellRecord {
 	private static var streakReason: String?
 	private static var streakCount = 0
 
+#if BEAMIO_TEST_HOOKS
 	/// Test only: forgets the streak.
 	static func resetNotReadyStreakForTests() {
 		streakLock.lock(); streakReason = nil; streakCount = 0; streakLock.unlock()
 	}
+#endif
 
 	/// Counts the consecutive not_ready answers of one reason for `shellRecordRead`, and answers `not_ready_persistent` once the limit is passed. Any other
 	/// answer ends the streak.

@@ -11,7 +11,7 @@ import Foundation
 /// The command is enabled in every build (`registerEnabled`); the first-identity registration keeps its own gate (`enabled`).
 enum BeamioNewAccountFeature {
 	/// The `accountCreateRegister` command. Enabled in every build since 0.1.12; it needs a native account that the shell's create step already made, and
-	/// it only reads the registry and builds the payload (the native layer never posts). A test build follows `enabledForTests`, so the refusal can be tested.
+	/// it only reads the registry and builds the payload (the native layer never posts).
 	static var registerEnabled: Bool {
 		return true
 	}
