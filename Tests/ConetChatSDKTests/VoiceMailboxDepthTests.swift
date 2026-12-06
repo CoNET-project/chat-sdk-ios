@@ -109,4 +109,69 @@ final class VoiceMailboxDepthTests: XCTestCase {
 		let unpadded = String(standard.prefix { $0 != "=" })
 		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(unpadded), "an unpadded base64 string is not decoded, as Android")
 	}
+
+	// MARK: - strict base64 as Android (D74c10): MIME line wraps, the ASCII whitespace set, a BOM before base64, non-decodable strings
+
+	/// The standard base64 of a busy payload long enough to wrap at 76 characters.
+	private func longBase64Fixture() -> String {
+		Data(json(["type": "voice_call_busy_v1", "p": String(repeating: "x", count: 200)]).utf8).base64EncodedString()
+	}
+
+	/// `text` with `separator` after every `width` characters (not after the last).
+	private func wrapped(_ text: String, every width: Int, separator: String) -> String {
+		var out = ""
+		var index = text.startIndex
+		while index < text.endIndex {
+			let end = text.index(index, offsetBy: width, limitedBy: text.endIndex) ?? text.endIndex
+			out += text[index..<end]
+			if end < text.endIndex { out += separator }
+			index = end
+		}
+		return out
+	}
+
+	/// `text` with `piece` inserted in the middle.
+	private func inserted(_ text: String, _ piece: String) -> String {
+		let mid = text.index(text.startIndex, offsetBy: text.count / 2)
+		return String(text[..<mid]) + piece + String(text[mid...])
+	}
+
+	func testBase64WrappedEvery76WithLFIsDecodedAndRefused() {
+		let lines = wrapped(longBase64Fixture(), every: 76, separator: "\n")
+		XCTAssertTrue(lines.contains("\n"), "the fixture is wrapped")
+		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(lines))
+	}
+
+	func testBase64WrappedEvery76WithCRLFIsDecodedAndRefused() {
+		let lines = wrapped(longBase64Fixture(), every: 76, separator: "\r\n")
+		XCTAssertTrue(lines.contains("\r\n"), "the fixture is wrapped")
+		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(lines))
+	}
+
+	func testBase64WithASpaceOrATabInTheMiddleIsDecodedAndRefused() {
+		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(inserted(longBase64Fixture(), " ")))
+		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(inserted(longBase64Fixture(), "\t")))
+	}
+
+	/// The whitespace removed before the decode includes the ASCII set U+0009–U+000D and U+0020 (space, tab, LF, VT, FF, CR). U+001C is not whitespace,
+	/// so a string with it in the middle is not base64 and is kept as plain text.
+	func testTheASCIIWhitespaceSetIsRemovedBeforeDecode() {
+		for scalar in [UInt32(0x09), 0x0A, 0x0B, 0x0C, 0x0D, 0x20] {
+			let piece = String(UnicodeScalar(scalar)!)
+			XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(inserted(longBase64Fixture(), piece)), "U+\(String(scalar, radix: 16)) is removed before decode")
+		}
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(inserted(longBase64Fixture(), "\u{1C}")), "U+001C is not whitespace: not base64, kept")
+	}
+
+	/// A leading BOM before the base64 text is removed before the base64 test (SDK, D102). Android keeps it and does not decode; this divergence is
+	/// reported to the PM and not aligned here (aligning would stop refusing these lines).
+	func testBOMBeforeBase64OfAnUnknownVoiceTypeIsRefused() {
+		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText("\u{FEFF}" + longBase64Fixture()))
+	}
+
+	/// A string that is neither JSON nor strict base64 is plain text: nothing is drilled into and the whole line is kept.
+	func testANonDecodableStringIsPlainTextAndKeepsTheLine() {
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(json(["text": "voice-note: not base64, not json!"])))
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText("voice_call_busy_v1 hello world"))
+	}
 }
