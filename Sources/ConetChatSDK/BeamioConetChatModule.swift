@@ -1332,6 +1332,7 @@ public enum BeamioConetChatModule {
 			session?.localStore?.lock()
 			s = Session()
 			BeamioVoiceEphemeral.clearAll()
+			BeamioVoiceV4CallStage.clear()
 			session = s
 			lock.unlock()
 			// replaced first, then the old session's waits end: a request in between is served by the new session, not the old one
@@ -1623,6 +1624,7 @@ public enum BeamioConetChatModule {
 		old.history = nil
 		old.localStore?.lock()
 		BeamioVoiceEphemeral.clearAll()
+		BeamioVoiceV4CallStage.clear()
 		session = nil
 		lock.unlock()
 		endHistoryWaits(forReplaced: old)
@@ -4001,12 +4003,23 @@ public enum BeamioConetChatModule {
 			ack(reqId, ok: false, error: "bad_request")
 			return
 		}
+		let payload = String(body["payload"] as? String ?? "")
+		let targetEoa = String(to["eoaAddress"] as? String ?? "")
+		if let voiceErr = BeamioVoiceV4OutgoingGuard.check(
+			payload: payload,
+			localEoa: s.eoa,
+			targetEoa: targetEoa,
+			nowMs: Int64(Date().timeIntervalSince1970 * 1000)
+		) {
+			(body["_receiptDone"] as? () -> Void)?()
+			ack(reqId, ok: false, error: voiceErr)
+			return
+		}
 		let receiptDone = body["_receiptDone"] as? () -> Void
 		let reply = BeamioInFlightReply(timeout: inFlightTimeout, isCurrent: { BeamioInboxIO.generation == initiated }) { ok, result, error in
 			ack(reqId, ok: ok, result: result, error: error)
 			receiptDone?()
 		}
-		let payload = String(body["payload"] as? String ?? "")
 		let sendId = String(body["sendId"] as? String ?? UUID().uuidString)
 		let noPush = (body["beamioNoPush"] as? Bool) ?? false
 		let userPgp = String(to["userPublicKeyArmored"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -5342,6 +5355,7 @@ public enum BeamioConetChatModule {
 		session = nil
 		voiceSessions.removeAll()
 		BeamioVoiceEphemeral.clearAll()
+		BeamioVoiceV4CallStage.clear()
 		lock.unlock()
 		// A destroyed session signs nothing and counts as no account: the signer goes with it.
 		BeamioConetChatSignBroker.clearSigner()
@@ -5425,35 +5439,16 @@ public enum BeamioConetChatModule {
 	}
 
 	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
-	/// `BeamioConetChatModule` 4582–4593). Failure → whole frame dropped (no store / no reply).
-	/// Internal for the tests (negctl: strip the verifyOffer call → forged-inner-sig cases must fail).
+	/// `VoiceV4InboundAdmission.admit`). Failure → whole frame dropped (no store / no reply).
+	/// Same pure gate as unit tests (`BeamioVoiceV4InboundAdmission.admit`).
 	static func admitsVerifiedVoiceInbound(
 		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
 	) -> Bool {
-		guard let signal = BeamioConetChatCallSignal.classify(plaintext) else { return true }
+		guard BeamioConetChatCallSignal.classify(plaintext) != nil else { return true }
 		guard let body = BeamioConetChatCallSignal.signalObject(plaintext) else { return false }
-		switch signal.kind {
-		case "offer":
-			guard let claimed = body["from"] as? String,
-			      claimed.caseInsensitiveCompare(recoveredFrom) == .orderedSame,
-			      BeamioVoiceV4.verifyOffer(body, recipient: recipientEoa, nowMs: nowMs)
-			else { return false }
-			return true
-		case "accept":
-			guard (body["from"] as? String) == recoveredFrom,
-			      BeamioVoiceV4.acceptShape(body, localEoa: recipientEoa, nowMs: nowMs)
-			else { return false }
-			return true
-		case "reject", "ringing", "timeout", "end":
-			guard BeamioVoiceV4CallStage.isPreconnect(callId: signal.callId, sessionId: signal.sessionId),
-			      BeamioVoiceV4.preconnectControlValid(
-			      	body, authenticatedFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
-			      )
-			else { return false }
-			return true
-		default:
-			return false
-		}
+		return BeamioVoiceV4InboundAdmission.admit(
+			body, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
+		) == nil
 	}
 
 	/// Host marks the call active so post-connect chat controls are refused.

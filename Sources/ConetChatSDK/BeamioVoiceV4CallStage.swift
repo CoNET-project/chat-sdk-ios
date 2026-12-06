@@ -1,12 +1,21 @@
 import Foundation
 
-/// Host-owned lifecycle marker. Chat voice_end / reject / ringing / timeout are
-/// valid only before channel activation (Android `VoiceV4CallStage`).
+/// Host-owned lifecycle marker plus SDK-internal retained-call registry (protocol 5A).
+///
+/// Retained entries come from an outbound offer that passed `BeamioVoiceV4OutgoingGuard`,
+/// or an inbound offer that passed `BeamioVoiceV4.verifyOffer`. Control-frame admission
+/// requires a live retained preconnect row for the same callId/sessionId
+/// (Android `VoiceV4CallStage`).
 public enum BeamioVoiceV4CallStage {
 	private static let lock = NSLock()
 	private static var active = Set<String>()
 	private static var ended = [String]()
+	/// callId:sessionId → offer expiresAt (ms). Insertion order for cap eviction.
+	private static var retained: [String: Int64] = [:]
+	private static var retainedOrder = [String]()
 	private static let sid = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
+	private static let maxRetained = 1000
+	private static let maxEnded = 1000
 
 	private static func key(callId: String, sessionId: String) -> String? {
 		guard matches(sid, callId), matches(sid, sessionId) else { return nil }
@@ -16,6 +25,54 @@ public enum BeamioVoiceV4CallStage {
 	private static func matches(_ regex: NSRegularExpression, _ text: String) -> Bool {
 		let range = NSRange(text.startIndex..<text.endIndex, in: text)
 		return regex.firstMatch(in: text, range: range)?.range.length == text.utf16.count
+	}
+
+	/// Record a verified offer (outbound or inbound). Expiry follows offer `expiresAt`.
+	public static func retain(callId: String, sessionId: String, expiresAt: Int64) {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId), !ended.contains(k) else { return }
+		if let idx = retainedOrder.firstIndex(of: k) {
+			retainedOrder.remove(at: idx)
+		}
+		retained[k] = expiresAt
+		retainedOrder.append(k)
+		while retainedOrder.count > maxRetained {
+			let first = retainedOrder.removeFirst()
+			retained.removeValue(forKey: first)
+		}
+	}
+
+	/// True when this call/session is retained and its offer expiresAt has not passed.
+	public static func hasRetained(callId: String, sessionId: String, nowMs: Int64) -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		return hasRetainedLocked(callId: callId, sessionId: sessionId, nowMs: nowMs)
+	}
+
+	/// Retained and still preconnect (not active, not ended). Used by inbound control
+	/// admission and outbound preconnect control sends (protocol 5A).
+	public static func isRetainedPreconnect(callId: String, sessionId: String, nowMs: Int64) -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		guard hasRetainedLocked(callId: callId, sessionId: sessionId, nowMs: nowMs),
+		      let k = key(callId: callId, sessionId: sessionId)
+		else { return false }
+		return !active.contains(k) && !ended.contains(k)
+	}
+
+	private static func hasRetainedLocked(callId: String, sessionId: String, nowMs: Int64) -> Bool {
+		guard let k = key(callId: callId, sessionId: sessionId),
+		      let expiresAt = retained[k]
+		else { return false }
+		if nowMs > expiresAt {
+			retained.removeValue(forKey: k)
+			if let idx = retainedOrder.firstIndex(of: k) {
+				retainedOrder.remove(at: idx)
+			}
+			return false
+		}
+		return true
 	}
 
 	public static func markActive(callId: String, sessionId: String) {
@@ -30,11 +87,17 @@ public enum BeamioVoiceV4CallStage {
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId) else { return }
 		active.remove(k)
+		retained.removeValue(forKey: k)
+		if let idx = retainedOrder.firstIndex(of: k) {
+			retainedOrder.remove(at: idx)
+		}
 		ended.removeAll { $0 == k }
 		ended.append(k)
-		while ended.count > 1000 { ended.removeFirst() }
+		while ended.count > maxEnded { ended.removeFirst() }
 	}
 
+	/// Lifecycle only: not active and not ended. Unknown ids are true for valid hex
+	/// (legacy callers). Prefer `isRetainedPreconnect` for 5A gates.
 	public static func isPreconnect(callId: String, sessionId: String) -> Bool {
 		lock.lock()
 		defer { lock.unlock() }
@@ -42,10 +105,13 @@ public enum BeamioVoiceV4CallStage {
 		return !active.contains(k) && !ended.contains(k)
 	}
 
+	/// Session reset / account switch / clearIdentity: wipe active, ended, and retained.
 	public static func clear() {
 		lock.lock()
 		defer { lock.unlock() }
 		active.removeAll()
 		ended.removeAll()
+		retained.removeAll()
+		retainedOrder.removeAll()
 	}
 }
