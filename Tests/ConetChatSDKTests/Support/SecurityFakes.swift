@@ -9,11 +9,33 @@ enum SecurityFakeStore {
 	private static let lock = NSLock()
 	private static var items: [String: Data] = [:]
 	private static var log: [String] = []
+	/// D74c10: "service|account" name -> the read number (1-based, per name) from which the single-item read fails (errSecInteractionNotAllowed),
+	/// as a locked or damaged Keychain item does. Test-only.
+	static var failingReadsFrom: [String: Int] = [:]
+	private static var readCounts: [String: Int] = [:]
+
+	/// Arms the failure of `key` from its `from`-th read counted after this call (the count restarts here).
+	static func armFailingRead(_ key: String, from: Int) {
+		lock.lock(); defer { lock.unlock() }
+		failingReadsFrom[key] = from
+		readCounts[key] = 0
+	}
+
+	/// Counts one single-item read of `key`; true when that read is set to fail.
+	fileprivate static func readFails(_ key: String) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		let n = (readCounts[key] ?? 0) + 1
+		readCounts[key] = n
+		guard let from = failingReadsFrom[key] else { return false }
+		return n >= from
+	}
 
 	static func reset() {
 		lock.lock(); defer { lock.unlock() }
 		items.removeAll()
 		log.removeAll()
+		failingReadsFrom.removeAll()
+		readCounts.removeAll()
 	}
 
 	static func calls() -> [String] {
@@ -112,6 +134,10 @@ enum SecurityFakeFunctions {
 			return SecurityFakeFunctions.listMatching(d, result)
 		}
 		let k = SecurityFakeStore.key(d)
+		if SecurityFakeStore.readFails(k) {
+			SecurityFakeStore.record("copy.failed")
+			return errSecInteractionNotAllowed
+		}
 		let found: Data? = SecurityFakeStore.withItems { $0[k] }
 		guard let value = found else {
 			SecurityFakeStore.record("copy.miss")

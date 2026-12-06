@@ -330,10 +330,16 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		switch BeamioMnemonicSets.readSet(store: raw, eoa: eoa) {
 		case .absent:
 			// method Y: the account of a v3 envelope has a key only while its session is unlocked; locked, the key cannot be read yet (never "absent")
-			if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa {
+			switch BeamioMnemonicSets.current(store: raw) {
+			case .cipher(let held, _) where held == eoa:
 				return BeamioCipherUnlock.isUnlocked(eoa: eoa) ? .present : .unreadable
+			case .readError:
+				// D74c10: the pointer cannot be read, so the envelope it may name is unknown. A read failure is unreadable, never absent (fail closed).
+				return .unreadable
+			default:
+				// no pointer, or a damaged or unopenable envelope (verifyFailed, unknown): absent; the stored bytes are kept, nothing is deleted
+				return .absent
 			}
-			return .absent
 		case .unreadable, .damaged: return .unreadable
 		case .phrase: return BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) == nil ? .unreadable : .present
 		}

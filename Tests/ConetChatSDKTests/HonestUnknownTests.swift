@@ -108,6 +108,61 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")
 	}
 
+	/// 5 (D74c10, J294②): a pointer that cannot be read names no envelope we can see, so the key is unreadable, never absent (fail closed).
+	/// Control: once the pointer reads, with no set and no envelope, the account is absent again.
+	func testAPointerThatCannotBeReadIsUnreadableNotAbsent() {
+		SecurityFakeStore.armFailingRead("\(legacyService)|\(BeamioMnemonicSets.currentName)", from: 1)
+		defer { SecurityFakeStore.failingReadsFrom.removeAll() }
+		XCTAssertEqual(store.keyRecordState(eoa: eoa), .unreadable)
+		XCTAssertEqual(key(), .failure(.storageUnreadable))
+		SecurityFakeStore.failingReadsFrom.removeAll()
+		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent, "control: the pointer reads and names nothing")
+		XCTAssertTrue(spy.calls.isEmpty)
+	}
+
+	/// 5b (D74c10): the pointer reads once and fails on its second read (a change between the two reads). The envelope it names is then unknown: unreadable,
+	/// never absent. Without the second-read branch of `keyRecordState` this case reads as absent.
+	func testAPointerThatFailsOnItsSecondReadIsUnreadableNotAbsent() throws {
+		let entropy = Array(UUID().uuidString.utf8.prefix(16))
+		let phrase = try XCTUnwrap(BeamioNativeAccountCreate.phrase(entropy: entropy))
+		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
+		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
+		let answer = BeamioPwaWalletSync.answer(
+			["type": "pwaWalletSync", "reqId": 7603, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			snapshotKnown: true, storageLocked: false)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		SecurityFakeStore.armFailingRead("\(legacyService)|\(BeamioMnemonicSets.currentName)", from: 2)
+		defer { SecurityFakeStore.failingReadsFrom.removeAll() }
+		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "the second read of the pointer fails: unknown, never absent")
+		SecurityFakeStore.failingReadsFrom.removeAll()
+		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "control: the locked envelope is unreadable as well")
+		XCTAssertTrue(spy.calls.isEmpty)
+	}
+
+	/// 6 (D74c10, J294②): a damaged envelope (its item bytes no longer open) is absent, and its bytes are kept: nothing is deleted or rewritten.
+	/// Control: the intact envelope is unreadable while it is locked (case 2).
+	func testADamagedV3EnvelopeIsAbsentAndItsBytesAreKept() throws {
+		let entropy = Array(UUID().uuidString.utf8.prefix(16))
+		let phrase = try XCTUnwrap(BeamioNativeAccountCreate.phrase(entropy: entropy))
+		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
+		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
+		let answer = BeamioPwaWalletSync.answer(
+			["type": "pwaWalletSync", "reqId": 7602, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			snapshotKnown: true, storageLocked: false)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "control: the intact envelope is locked, so unreadable")
+		guard case .present(let pointer) = legacy.rawRead(account: BeamioMnemonicSets.currentName),
+		      let object = try JSONSerialization.jsonObject(with: pointer) as? [String: Any],
+		      let item = object["item"] as? String
+		else { return XCTFail("the pointer names the envelope item") }
+		let damaged = Data("damaged envelope".utf8)
+		XCTAssertTrue(legacy.rawWrite(account: item, bytes: damaged))
+		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .absent, "a damaged envelope is absent")
+		XCTAssertEqual(legacy.rawRead(account: item), .present(damaged), "the damaged bytes are kept, nothing deleted or rewritten")
+		XCTAssertEqual(legacy.rawRead(account: BeamioMnemonicSets.currentName), .present(pointer), "the pointer is kept")
+		XCTAssertTrue(spy.calls.isEmpty)
+	}
+
 	/// The v3 envelope used by case 2 (a test-only seal; the product does not seal).
 	private func seal(phrase: String, eoa: String) throws -> [String: Any] {
 		let saltBytes = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
