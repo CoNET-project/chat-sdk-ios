@@ -86,17 +86,10 @@ public enum BeamioNativeEthSigner {
 
 	/// Overwrites the bytes with zeros (memset_s, not optimised away).
 	public static func wipe(_ bytes: inout [UInt8]) {
-		#if BEAMIO_TEST_HOOKS
-		let before = bytes.contains { $0 != 0 }
-		#endif
 		bytes.withUnsafeMutableBytes { buf in
 			guard let base = buf.baseAddress, buf.count > 0 else { return }
 			_ = memset_s(base, buf.count, 0, buf.count)
 		}
-		#if BEAMIO_TEST_HOOKS
-		BeamioWipeProbe.record(count: bytes.count, hadNonZero: before, allZero: !bytes.contains { $0 != 0 },
-		                       address: bytes.withUnsafeBufferPointer { $0.baseAddress.map { UInt(bitPattern: $0) } })
-		#endif
 	}
 
 	/// True for a 32-byte secp256k1 private key in range.
@@ -162,9 +155,4 @@ extension BeamioNativeEthSigner {
 		guard secp256k1_ec_pubkey_serialize(ctx, &out, &len, &pubkey, UInt32(2)) == 1, len == 65 else { return nil }
 		return "0x" + hex(Array(keccak256(Array(out[1...]))[12...]))
 	}
-    #if BEAMIO_TEST_HOOKS
-    static func recoverEip191AddressForTests(message: String, signature: String) -> String? {
-        recoverEip191Address(message: message, signature: signature)
-    }
-    #endif
 }

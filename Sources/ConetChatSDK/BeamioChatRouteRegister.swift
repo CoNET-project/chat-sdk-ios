@@ -41,13 +41,6 @@ enum BeamioChatRouteRegister {
 		stage(body: body, gate: gate, locked: locked, storageUnreadable: storageUnreadable, capabilities: BeamioConetChatProtocol.capabilities)
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook only: the stage with a given hello list. Not compiled into a release or store build.
-	static func testStage(body: [String: Any], gate: BeamioConetChatModule.NativeGate, locked: Bool, storageUnreadable: Bool = false,
-	                      capabilities: [String]) -> Stage {
-		stage(body: body, gate: gate, locked: locked, storageUnreadable: storageUnreadable, capabilities: capabilities)
-	}
-#endif
 
 	/// The order of: the gate state (the payload is not read), then the native lock, then the capability, then the
 	/// payload shape. `locked` is the native lock of the record account. `capabilities` is the shell's `hello` list.
@@ -68,9 +61,6 @@ enum BeamioChatRouteRegister {
 		}
 		// Test seam only: no production call passes `locked: true` (the SDK keeps no application-level lock). The branch is not compiled
 		// into a release or store build; it stays only so that the pinned route-register vectors can still be run.
-		#if BEAMIO_TEST_HOOKS
-		if locked { return .answer("locked") }
-		#endif
 		// the key record exists and cannot be read: not_ready, before the parameters.
 		if storageUnreadable { return .answer("not_ready") }
 		guard capabilities.contains(capability) else { return .answer("native_unavailable") }

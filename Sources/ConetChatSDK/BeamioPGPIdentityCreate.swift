@@ -29,18 +29,10 @@ public enum BeamioPGPIdentityCreate {
 		func routeArmor(registered eoa: String) -> String
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: the injection point for the registration call. Not declared in the product build, and not
-	/// public. The test invocation sets BEAMIO_TEST_HOOKS; a product build never does. Nil: a generated key waits for it.
-	static var registration: Registering?
-#endif
 
 	/// The registration in force: the test injection, else the product registration (a signed registration posted to the Beamio API and read back from the chain). Without the
 	/// API origin and the two chain endpoints from the shell's build configuration it is nil, so a generated key waits and the command answers `waiting_registration`.
 	static var activeRegistration: Registering? {
-#if BEAMIO_TEST_HOOKS
-		if let registration { return registration }
-#endif
 		return BeamioPGPRegistrar.isConfigured ? BeamioPGPRegistrar.production : nil
 	}
 
@@ -168,7 +160,6 @@ public enum BeamioPGPIdentityCreate {
 	/// the marker stays and the temporary key stays blocked (`retry_write` at the next prepare or confirm). Nothing is read for any other purpose.
 	@discardableResult
 	public static func retryCleanupAtStart() -> Bool {
-		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return true }
 		guard case .value(let eoa) = BeamioNativeAccountPointer.read(), !eoa.isEmpty else { return true }
 		guard beginWrite(eoa: eoa) else { return false }
 		defer { endWrite(eoa: eoa) }
@@ -179,7 +170,6 @@ public enum BeamioPGPIdentityCreate {
 	/// The command (`pgpIdentityCreate`). The caller has checked the gate, the account and the lock.
 	public static func prepare(eoa rawEoa: String, idempotencyKey: String) -> PrepareOutcome {
 		let eoa = rawEoa.lowercased()
-		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .failed("qa_registration_suppressed") }
 		guard !idempotencyKey.isEmpty else { return .failed("bad_request") }
 		guard beginWrite(eoa: eoa) else { return .failed("retry_write") }
 		defer { endWrite(eoa: eoa) }
@@ -229,7 +219,6 @@ public enum BeamioPGPIdentityCreate {
 	/// The native confirmation. Synchronous; the shell calls it off the main queue.
 	public static func confirm(eoa rawEoa: String, idempotencyKey: String) -> ConfirmOutcome {
 		let eoa = rawEoa.lowercased()
-		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return .failed("qa_registration_suppressed") }
 		guard beginWrite(eoa: eoa) else { return .idempotent }
 		defer { endWrite(eoa: eoa) }
 		guard recoverActivation(eoa: eoa) else { return .retryWrite }
@@ -402,7 +391,6 @@ public enum BeamioPGPIdentityCreate {
 	@discardableResult
 	public static func cancel(eoa rawEoa: String) -> Bool {
 		let eoa = rawEoa.lowercased()
-		if BeamioFirstIdentityCoordinator.readOnlyQAPreflight() { return false }
 		guard beginWrite(eoa: eoa) else { return false }
 		defer { endWrite(eoa: eoa) }
 		setInFlightIdentity(eoa: eoa, nil)

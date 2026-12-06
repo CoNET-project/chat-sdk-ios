@@ -17,20 +17,8 @@ enum BeamioPasscodeWriteMarker {
 	/// The time this process started (taken at first use, which is in the first moments of the process): a staging record older than this is not this process's write.
 	static let processStart = Date()
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: told of every `begin` (the account), so that a test can prove a write path sets the marker. The hook is written by tests and read by `begin`, so it is guarded.
-	private static let testHookLock = NSLock()
-	private static var storedTestOnBegin: ((String) -> Void)?
-	static var testOnBegin: ((String) -> Void)? {
-		get { testHookLock.lock(); defer { testHookLock.unlock() }; return storedTestOnBegin }
-		set { testHookLock.lock(); defer { testHookLock.unlock() }; storedTestOnBegin = newValue }
-	}
-	#endif
 
 	static func begin(_ eoa: String) {
-		#if BEAMIO_TEST_HOOKS
-		testOnBegin?(eoa.lowercased())
-		#endif
 		lock.lock(); defer { lock.unlock() }
 		counts[eoa.lowercased(), default: 0] += 1
 	}

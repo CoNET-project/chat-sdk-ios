@@ -240,15 +240,8 @@ enum BeamioMnemonicSets {
 	/// r1 (decision 7, 2026-12-01, owner): the deletion of the old copies is paused. A save or an unlock deletes nothing: the plaintext set, the older device copies and
 	/// their cleanup records stay where they are, and no cleanup record is written for them. Only a new decision of the project owner may set this to true.
 	static var oldCopyDeletionAllowed: Bool {
-		#if BEAMIO_TEST_HOOKS
-		if let override = oldCopyDeletionOverrideForTests { return override }
-		#endif
 		return false
 	}
-	#if BEAMIO_TEST_HOOKS
-	/// Test only (r1): the suites that cover the deletion mechanism switch it on for themselves; a product build has no way to.
-	static var oldCopyDeletionOverrideForTests: Bool?
-	#endif
 
 	private static func retireState(_ bytes: Data) -> String? {
 		(try? JSONSerialization.jsonObject(with: bytes) as? [String: Any])?["state"] as? String
@@ -272,25 +265,9 @@ enum BeamioMnemonicSets {
 		return false
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test only: a failure injected at one step of the cleanup. The step does not run and the cleanup reports failure; nothing else changes. `reselectMarkFails` fails the deletion of the
-	/// old record and the mark that replaces it.
-	enum RetireFault: Equatable {
-		case beforeIntent, beforeDelete, deleteFails, beforeDoneMark, reselectDeleteFails, reselectMarkFails
-	}
-	static var retireFaultForTests: RetireFault?
-	#endif
 
 	private static func retireFault(_ stage: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		switch (retireFaultForTests, stage) {
-		case (.beforeIntent?, "intent"), (.beforeDelete?, "delete"), (.deleteFails?, "deleteCall"), (.beforeDoneMark?, "done"),
-		     (.reselectDeleteFails?, "reselectDelete"), (.reselectMarkFails?, "reselectDelete"), (.reselectMarkFails?, "reselectMark"): return true
-		default: return false
-		}
-		#else
 		return false
-		#endif
 	}
 
 	/// Deletes the plaintext set of `eoa` after the passcode state holds the account: the cleanup record first (no secret), then the plaintext item, then the `done` mark. True when the

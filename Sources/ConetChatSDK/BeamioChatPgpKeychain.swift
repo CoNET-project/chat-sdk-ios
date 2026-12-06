@@ -274,9 +274,6 @@ public enum BeamioChatPgpKeychain {
 
 	private static func readScopedItem(_ field: String, eoa: String) -> Result<String?, ExactReadError> {
 		let account = scoped(field, eoa)
-		#if BEAMIO_TEST_HOOKS
-		if memory != nil, testUnreadableFields.contains(field) { return .failure(.unavailable) }
-		#endif
 		return readExact(account: account)
 	}
 
@@ -387,16 +384,7 @@ public enum BeamioChatPgpKeychain {
 		let account = scoped(fieldVerifiedRoute, eoa)
 		let encoded = String(decoding: data, as: UTF8.self)
 		let added: Bool
-		#if BEAMIO_TEST_HOOKS
-		if let memory {
-			guard memory.values[account] == nil else { return .conflict }
-			added = write(account: account, value: encoded)
-		} else {
-			added = addPublicRoute(account: account, value: encoded)
-		}
-		#else
 		added = addPublicRoute(account: account, value: encoded)
-		#endif
 		guard let actual = verifiedRouteArmor(eoa: eoa) else { return .storageUnavailable }
 		guard BeamioMailboxRouteReadiness.sameArmor(actual, proof.routeArmor) else {
 			return added ? .storageUnavailable : .conflict
@@ -442,9 +430,6 @@ public enum BeamioChatPgpKeychain {
 
 	/// A test build with the in-memory Keychain uses its own file name (per process), never the product's file: a parallel suite or a developer's real roster is untouched.
 	private static var rosterFileName: String {
-		#if BEAMIO_TEST_HOOKS
-		if memory != nil { return "si_roster_v1.test-\(ProcessInfo.processInfo.processIdentifier).json" }
-		#endif
 		return "si_roster_v1.json"
 	}
 
@@ -497,9 +482,6 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	private static func writeRosterFile(json: String, nodes: [SiNode]) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if testFailRosterWrite { return false }
-		#endif
 		guard let url = rosterFileURL, let data = json.data(using: .utf8),
 		      BeamioInboxFile.replace(url, with: data),
 		      case .data(let back) = BeamioInboxFile.read(url), back == data,
@@ -893,9 +875,6 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	private static func itemReadable(field: String, account: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if memory != nil { return !testUnreadableFields.contains(field) }
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -950,11 +929,6 @@ public enum BeamioChatPgpKeychain {
 	public static func deviceHasPrivateRecord() -> Bool {
 		guard let kAccounts = enumerateKAccounts() else { return true }
 		if !kAccounts.isEmpty { return true }
-		#if BEAMIO_TEST_HOOKS
-		if let memory {
-			return memory.values.keys.contains { $0 == fieldPrivate || $0.hasSuffix("|" + fieldPrivate) }
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -977,11 +951,6 @@ public enum BeamioChatPgpKeychain {
 	static func devicePresenceState() -> Bool? {
 		guard let kAccounts = enumerateKAccounts() else { return nil }
 		if !kAccounts.isEmpty { return true }
-		#if BEAMIO_TEST_HOOKS
-		if let memory {
-			return memory.values.keys.contains { $0 == fieldPrivate || $0.hasSuffix("|" + fieldPrivate) }
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -1048,36 +1017,6 @@ public enum BeamioChatPgpKeychain {
 		NSLog("[BeamioChatPgp] legacy record copied to its account %@", String(eoa.prefix(10)))
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test seam: when set, the PGP record is kept in memory. The iOS simulator test host has no Keychain entitlement
-	/// (errSecMissingEntitlement, -34018), so Keychain writes fail there. The app always uses the Keychain. Compiled only with the test hooks
-	/// a Release or QA build has no such symbol.
-	final class MemoryRecords {
-		var values: [String: String] = [:]
-	}
-
-	static var memory: MemoryRecords? {
-		willSet { if memory != nil, let url = BeamioInboxFile.folder?.appendingPathComponent(rosterFileName) { BeamioInboxFile.remove(url) } }
-		didSet { if memory != nil, let url = BeamioInboxFile.folder?.appendingPathComponent(rosterFileName) { BeamioInboxFile.remove(url) } }
-	}
-	/// Test seam: the roster file cannot be written.
-	static var testFailRosterWrite = false
-		/// Test seam: scoped fields that the Keychain cannot return, by field name (a storage-derived lock).
-		static var testUnreadableFields: Set<String> = []
-		/// Test seam: the number of writes that succeed before every later write fails. nil: no injection.
-		static var testWriteBudget: Int?
-		/// Test seam: fields that the write budget does not count, so a marker can be written after a failed rollback.
-		static var testWriteBudgetExemptFields: Set<String> = []
-		static var testFailWriteContains: [String] = []
-		static var testFailWriteOnceContains: [String] = []
-		static var testFailWriteOnNth: (contains: String, nth: Int)?
-		static var testReadCorruptContains: [String] = []
-		static var testReadUnavailableAccounts: Set<String> = []
-		static var testLastUpdateStatus: OSStatus?
-		static var testForcedUpdateStatus: OSStatus?
-		static var testForcedAddStatus: OSStatus?
-		static var testSecurityOperationCalls: [String] = []
-	#endif
 
 	// MARK: - K record (25.52Y.77 第 2 条, 25.52Z.3 第 7 项)
 
@@ -1099,13 +1038,6 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	private static func readKAccount(_ account: String) -> KRead {
-		#if BEAMIO_TEST_HOOKS
-		if let memory {
-			if testReadUnavailableAccounts.contains(account) { return .unreadable }
-			guard let raw = memory.values[account] else { return .absent }
-			return decodeK(raw)
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: kService,
@@ -1201,9 +1133,6 @@ public enum BeamioChatPgpKeychain {
 
 	/// The account names of every K item on this device, of any account. nil when they cannot be enumerated: an error other than "not found".
 	static func enumerateKAccounts() -> [String]? {
-		#if BEAMIO_TEST_HOOKS
-		if let memory { return memory.values.keys.filter { $0.hasPrefix(kPrefix) }.sorted() }
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: kService,
@@ -1263,13 +1192,6 @@ public enum BeamioChatPgpKeychain {
 	private enum ExactReadError: Error { case unavailable }
 
 	private static func readExact(account: String, service: String = BeamioChatPgpKeychain.service) -> Result<String?, ExactReadError> {
-		#if BEAMIO_TEST_HOOKS
-		if let memory {
-			if testReadUnavailableAccounts.contains(account) { return .failure(.unavailable) }
-			if testReadCorruptContains.contains(where: { account.contains($0) }), memory.values[account] != nil { return .success("corrupt-readback") }
-			return .success(memory.values[account])
-		}
-		#endif
 		var query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -1277,9 +1199,6 @@ public enum BeamioChatPgpKeychain {
 			kSecReturnData as String: true,
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
-		#if BEAMIO_TEST_HOOKS && os(macOS)
-		if service.hasSuffix(".integration-test") { query[kSecUseDataProtectionKeychain as String] = true }
-		#endif
 		var item: CFTypeRef?
 		let status = SecItemCopyMatching(query as CFDictionary, &item)
 		if status == errSecItemNotFound { return .success(nil) }
@@ -1295,108 +1214,32 @@ public enum BeamioChatPgpKeychain {
 
 	@discardableResult
 	private static func write(account: String, value: String, service: String = BeamioChatPgpKeychain.service) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if testFailWriteContains.contains(where: { account.contains($0) }) { return false }
-		if let index = testFailWriteOnceContains.firstIndex(where: { account.contains($0) }) {
-			testFailWriteOnceContains.remove(at: index)
-			return false
-		}
-		if var delayed = testFailWriteOnNth, account.contains(delayed.contains) {
-			delayed.nth -= 1
-			testFailWriteOnNth = delayed.nth == 0 ? nil : delayed
-			if delayed.nth == 0 { return false }
-		}
-		if let memory {
-			if let budget = testWriteBudget, !testWriteBudgetExemptFields.contains(where: { account.hasSuffix("|" + $0) }) {
-				guard budget > 0 else { return false }
-				testWriteBudget = budget - 1
-			}
-			memory.values[account] = value
-			return true
-		}
-		#endif
 		guard let data = value.data(using: .utf8) else { return false }
 		var base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		#if BEAMIO_TEST_HOOKS && os(macOS)
-		if service.hasSuffix(".integration-test") { base[kSecUseDataProtectionKeychain as String] = true }
-		#endif
-		#if BEAMIO_TEST_HOOKS
-		testSecurityOperationCalls.append("update")
-		let update = testForcedUpdateStatus ?? SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-		#else
 		let update = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-		#endif
-		#if BEAMIO_TEST_HOOKS
-		testLastUpdateStatus = update
-		#endif
 		if update == errSecSuccess { return true }
 		guard update == errSecItemNotFound else { return false }
 		var add = base
 		add[kSecValueData as String] = data
 		add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-		#if BEAMIO_TEST_HOOKS
-		testSecurityOperationCalls.append("add")
-		let status = testForcedAddStatus ?? SecItemAdd(add as CFDictionary, nil)
-		#else
 		let status = SecItemAdd(add as CFDictionary, nil)
-		#endif
 		return status == errSecSuccess
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test seam: account names (full scoped names) whose erase fails.
-	static var testFailDeleteContains: [String] = []
-	/// Executes the real Security Add and Update branches with a disposable account when the test host has Keychain access.
-	static func testSecurityAddUpdateRoundTrip() -> String? {
-		guard memory == nil else { return "memory_enabled" }
-		let account = "beamio-pgp-write-test-" + UUID().uuidString
-		let testService = service + ".integration-test"
-		defer { _ = delete(account: account, service: testService) }
-		guard write(account: account, value: "first", service: testService) else { return nil }
-		guard read(account: account, service: testService) == "first" else { return "add_readback" }
-		guard write(account: account, value: "second", service: testService) else { return "update_write" }
-		return read(account: account, service: testService) == "second" ? "ok" : "update_readback"
-	}
-	static func testWriteStatusBranch() -> Bool {
-		write(account: "test-branch", value: "opaque", service: service + ".integration-test")
-	}
-	#endif
 
 	/// True when the item is gone (erased, or it was not there). A Keychain error other than "not found" is a failed erase.
 	@discardableResult
 	private static func delete(account: String, service: String = BeamioChatPgpKeychain.service) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if testFailDeleteContains.contains(where: { account.contains($0) }) { return false }
-		if let memory {
-			memory.values[account] = nil
-			return true
-		}
-		#endif
 		var base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		#if BEAMIO_TEST_HOOKS && os(macOS)
-		if service.hasSuffix(".integration-test") { base[kSecUseDataProtectionKeychain as String] = true }
-		#endif
 		let status = SecItemDelete(base as CFDictionary)
 		return status == errSecSuccess || status == errSecItemNotFound
 	}
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-#endif

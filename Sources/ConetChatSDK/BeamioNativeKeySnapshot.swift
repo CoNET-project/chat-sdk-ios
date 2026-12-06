@@ -14,12 +14,6 @@ extension BeamioNativeMarkReading {
 
 extension BeamioChatWalletKeychainStore: BeamioNativeMarkReading {}
 
-#if BEAMIO_TEST_HOOKS
-/// Test only: no mark item anywhere, until a test installs its own mark store.
-struct BeamioNativeMarkReadingNone: BeamioNativeMarkReading {
-	func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState { .absent }
-}
-#endif
 
 /// The session snapshot of the native keys (takeover item 1; interface 25.52Y.70 第 4 项, 25.52Y.75).
 ///
@@ -81,17 +75,9 @@ enum BeamioNativeKeySnapshot {
 	}
 
 	private static var defaultMarkStore: BeamioNativeMarkReading {
-		#if BEAMIO_TEST_HOOKS
-		return BeamioNativeMarkReadingNone()
-		#else
 		return BeamioChatWalletKeychainStore.standard
-		#endif
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test only: keeps the snapshot unknown, so that no session start establishes it.
-	private static var pinnedUnknown = false
-	#endif
 
 	/// The snapshot, or nil while it is unknown.
 	static func current() -> Entry? {
@@ -108,9 +94,6 @@ enum BeamioNativeKeySnapshot {
 		updateLock.lock()
 		defer { updateLock.unlock() }
 		guard !isKnown else { return }
-		#if BEAMIO_TEST_HOOKS
-		if pinnedUnknown { return }
-		#endif
 		publish(judgeLocked())
 		// the session start of a process finishes a plaintext cleanup that an earlier run left (it writes through `mutate`, which refreshes the snapshot)
 		if let raw = BeamioNativeWallet.keyStore as? BeamioChatRawItemStoring { mutate { BeamioMnemonicSets.resumeRetire(store: raw) } }
@@ -141,12 +124,6 @@ enum BeamioNativeKeySnapshot {
 		// A write of the key records, the marks, the account pointer or the passcode state changes what a preread would read: the reading published for the epoch before it is no longer current. This is
 		// the one point every write path goes through (recovery, creation, import, the passcode commands, the page sync), so none of them can leave a stale preread behind.
 		BeamioPwaPreread.beforeWrite()
-		#if BEAMIO_TEST_HOOKS
-		if pinnedUnknown {
-			invalidate()
-			return
-		}
-		#endif
 		publish(judgeLocked())
 	}
 
@@ -158,31 +135,6 @@ enum BeamioNativeKeySnapshot {
 		stateLock.unlock()
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test only: publishes (or clears) a snapshot that judged the key store unreadable.
-	static func pinUnreadableForTests(_ unreadable: Bool, gate: BeamioConetChatModule.NativeGate = .g1) {
-		stateLock.lock()
-		state = unreadable
-			? Entry(account: nil, keyState: .normal, gateRule: .fixed(gate), recordAccount: nil, accountLocked: false, unreadable: true, storageLock: nil,
-			        unreadableCause: BeamioKeychainFailureNote.current)
-			: nil
-		stateLock.unlock()
-	}
-	/// Test only: pins a known, readable snapshot at `gate` with no account (reset with pinUnreadableForTests(false)).
-	static func pinKnownForTests(gate: BeamioConetChatModule.NativeGate) {
-		stateLock.lock()
-		state = Entry(account: nil, keyState: .normal, gateRule: .fixed(gate), recordAccount: nil, accountLocked: false, unreadable: false, storageLock: nil,
-		              unreadableCause: BeamioKeychainFailureNote.current)
-		stateLock.unlock()
-	}
-	/// Test only: while pinned, the snapshot is unknown and no session start or write establishes it (the answers of an unknown snapshot).
-	static func pinUnknownForTests(_ pinned: Bool) {
-		updateLock.lock()
-		defer { updateLock.unlock() }
-		pinnedUnknown = pinned
-		invalidate()
-	}
-	#endif
 
 	/// The gate of an entry, as the live session decides it now: the gate of the record account and the session's readiness.
 	static func gate(of entry: Entry) -> BeamioConetChatModule.NativeGate {
@@ -211,9 +163,6 @@ enum BeamioNativeKeySnapshot {
 	}
 
 	private static func judgeCore() -> Entry {
-		let previous = BeamioKeyJudgementDiagnostics.enter(.gate)
-		defer { BeamioKeyJudgementDiagnostics.leave(previous) }
-		BeamioKeyJudgementDiagnostics.note(.gateJudgements)
 
 		let pointer = BeamioNativeAccountPointer.get()
 		// Y.163 第 31、32、34 項: the accounts are the valid mnemonics. The record account is the pointer's account when it has a mnemonic
@@ -233,7 +182,6 @@ enum BeamioNativeKeySnapshot {
 		let usable = inventory.usablePointer(pointer)
 
 		guard let entries = inventory.credentialEntries else {
-			BeamioKeyJudgementDiagnostics.note(.judgementFailures)
 			// Y.163 20c, 20h(a): an enumeration that cannot be completed is unreadable, never a G1 "no account" (g1_uninitialized).
 			return Entry(account: nil, keyState: .normal, gateRule: .fixed(.g1), recordAccount: recordAccount,
 			             accountLocked: false, unreadable: true,
@@ -247,7 +195,6 @@ enum BeamioNativeKeySnapshot {
 			}
 		}
 		if damaged {
-			BeamioKeyJudgementDiagnostics.note(.judgementFailures)
 		}
 
 		let judged = BeamioNativeWalletStateResolver.resolve(pointer: usable, entries: entries)

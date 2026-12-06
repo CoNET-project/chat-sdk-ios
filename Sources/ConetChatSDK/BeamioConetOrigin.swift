@@ -59,9 +59,6 @@ public enum BeamioConetOrigin {
 	public static func dataTask(with request: URLRequest,
 	                            completionHandler: @escaping @Sendable (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask? {
 		guard let url = request.url, httpsHost(of: url) != nil else { return nil }
-		#if BEAMIO_TEST_HOOKS
-		if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" { return nil }
-		#endif
 		return session.dataTask(with: request, completionHandler: completionHandler)
 	}
 }

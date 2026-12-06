@@ -205,35 +205,6 @@ public final class BeamioConetChatListenSession {
 		onStatus("idle", "locked")
 	}
 
-#if BEAMIO_TEST_HOOKS
-	func generationForTests() -> Int {
-		lock.lock()
-		defer { lock.unlock() }
-		return generation
-	}
-
-	/// Test build only: the session the running listen belongs to (nil when it is not running), for the account-switch tests (T8).
-	func ownerForTests() -> BeamioConetChatModule.Session? {
-		lock.lock()
-		defer { lock.unlock() }
-		return running && loopActive ? loopSession : nil
-	}
-
-	/// Test build only: marks a run as started without the gate, so the stop path can be exercised. Returns its generation.
-	@discardableResult
-	func markRunningForTests(session: BeamioConetChatModule.Session? = nil) -> Int {
-		lock.lock(); defer { lock.unlock() }
-		generation += 1
-		running = true
-		paused = false
-		if let session {
-			loopGen = generation
-			loopActive = true
-			loopSession = session
-		}
-		return generation
-	}
-#endif
 
 	private let retrySignal = NSCondition()
 	private var retryKicked = false
@@ -524,7 +495,7 @@ public final class BeamioConetChatListenSession {
 		onFailure: (() -> Void)? = nil,
 		onLine: @escaping (_ line: String, _ armorHash: String) -> Void
 	) {
-		// (QA build): the account's PGP private key stays in the native store. `BeamioNativeWallet.pgpDecrypt` reads it and returns only
+		// The account's PGP private key stays in the native store. `BeamioNativeWallet.pgpDecrypt` reads it and returns only
 		// the plaintext; the armor and the plaintext never go to the WebView, and nothing here logs either.
 		switch BeamioNativeWallet.pgpDecrypt(eoa: session.eoa, message: Data(armored.utf8)) {
 		case .failure(let failure):

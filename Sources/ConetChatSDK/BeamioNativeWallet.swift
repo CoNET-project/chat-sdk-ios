@@ -164,16 +164,10 @@ public enum BeamioNativeWallet {
 
 	/// Overwrites a Data buffer with zeros. Copy-on-write makes this safe for shared storage.
 	public static func wipe(_ data: inout Data) {
-		#if BEAMIO_TEST_HOOKS
-		let before = data.contains { $0 != 0 }
-		#endif
 		data.withUnsafeMutableBytes { buf in
 			guard let base = buf.baseAddress, buf.count > 0 else { return }
 			_ = memset_s(base, buf.count, 0, buf.count)
 		}
-		#if BEAMIO_TEST_HOOKS
-		BeamioWipeProbe.record(count: data.count, hadNonZero: before, allZero: !data.contains { $0 != 0 }, address: nil)
-		#endif
 	}
 
 	// MARK: - Private
@@ -286,7 +280,6 @@ public enum BeamioNativeWallet {
 
 	/// Records a key_account_mismatch refusal: a counter and the code. Never the account, the key or the record.
 	static func refuseKeyAccountMismatch(where place: String) {
-		BeamioKeyJudgementDiagnostics.note(.keyAccountMismatches)
 		NSLog("[BeamioNativeWallet] key_account_mismatch at %@", place)
 	}
 

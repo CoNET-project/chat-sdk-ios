@@ -48,9 +48,6 @@ enum BeamioPGPInbound {
 		else { return .error("bad_request") }
 		// G2 and locked: answered before the payload is read.
 		// Test seam only: production passes `locked: false`. The branch is not compiled into a release or store build.
-		#if BEAMIO_TEST_HOOKS
-		if context.locked { return .error("locked") }
-		#endif
 		// Step 1: length, before any armor parse.
 		if armored.utf8.count > maxArmorBytes { return .error("payload_too_large") }
 		// Step 2: the account (T-54).

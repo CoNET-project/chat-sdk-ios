@@ -47,7 +47,7 @@ public enum BeamioPGPBackup {
 		let subkey = X19FirstSubkeyKeyID(armor, &subFailure) as String
 		guard subFailure == nil else { return nil }
 		return (fingerprint, subkey)
-		#else
+#else
 		_ = armor
 		return nil
 		#endif

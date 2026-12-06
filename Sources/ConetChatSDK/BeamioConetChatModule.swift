@@ -409,9 +409,6 @@ public enum BeamioConetChatModule {
 		deliver(envelope)
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	static var testRestoreEvaluation: BeamioPGPRestoreCommands.Evaluation?
-	#endif
 
 	private struct PGPRestoreReplyOwner {
 		let account: String?
@@ -565,9 +562,6 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func evaluatePGPRestore(eoa: String) -> (BeamioPGPRestoreCommands.Evaluation, AddressPGPChain.ChainStatus) {
-		#if BEAMIO_TEST_HOOKS
-		if let testRestoreEvaluation { return (testRestoreEvaluation, .unknown) }
-		#endif
 		guard case .success(let snapshot) = AddressPGPChain.read(eoa: eoa)
 		else { return (BeamioPGPRestoreCommands.retry(), .unknown) }
 		return (BeamioPGPRestoreCommands.evaluate(eoa: eoa, snapshot: snapshot), AddressPGPChain.chainStatus(from: snapshot))
@@ -648,7 +642,7 @@ public enum BeamioConetChatModule {
 		}
 		#if DEBUG
 		let environment = pgpMigrationEnvironmentOverride ?? BeamioPgpMigrationImport.production
-		#else
+#else
 		let environment = BeamioPgpMigrationImport.production
 		#endif
 		DispatchQueue.global(qos: .userInitiated).async {
@@ -736,18 +730,8 @@ public enum BeamioConetChatModule {
 				else { self.pendingFirstIdentityTerminal[account] = event }
 			}
 		} else { emitEvent(event) }
-		#if BEAMIO_TEST_HOOKS
-		firstIdentityStatusForTests.append(event)
-		#endif
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	static var firstIdentityStatusForTests: [[String: Any]] = []
-	static func detachFirstIdentitySinkForTests() {
-		emit = nil
-		pendingFirstIdentityTerminal = [:]
-	}
-	#endif
 
 	/// The one `pgpIdentityCreateResult` for the prepared command. Nil code: no event.
 	static func emitIdentityCreateResult(code: String?) {
@@ -864,13 +848,6 @@ public enum BeamioConetChatModule {
 				? BeamioPwaWalletSync.snapshotReadSeq(body: body, snapshotKnown: known, storageLocked: locked, store: BeamioNativeWallet.keyStore)
 				: nil
 			let syncAnswer = BeamioPwaWalletSync.answer(body, snapshotKnown: known, storageLocked: locked, nativeReadSeq: readSeq)
-#if BEAMIO_QA_BUILD
-			if type == BeamioPwaWalletSync.prereadCommand {
-				let line = qaPrereadLine(reqId: BeamioShellRecord.echoedReqId(body), snapshotKnown: known, storageLocked: locked, envelope: syncAnswer)
-				NSLog("[BeamioQAPreread] %@", line)
-				qaStateSink?("\(ISO8601DateFormatter().string(from: Date())) [BeamioQAPreread] \(line)")
-			}
-#endif
 			emitEvent(syncAnswer)
 			return
 		}
@@ -1198,12 +1175,6 @@ public enum BeamioConetChatModule {
 
 	// MARK: - Init / routes / nodes
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook only: `init` with a given hello list. Not compiled into a release or store build.
-	static func testHandleInit(_ body: [String: Any], capabilities: [String]) {
-		handleInit(body, capabilities: capabilities)
-	}
-#endif
 
 	/// The nodes already stored in the Keychain for this account: the account's record, else the device roster.
 	private static func keychainSiNodes(owner: String) -> [Node] {
@@ -1489,105 +1460,13 @@ public enum BeamioConetChatModule {
 		initStageLog(reqId, "ack", initAckDetail(ok: ok, code: code, elapsedMs: Int(Date().timeIntervalSince(since) * 1000)))
 	}
 
-	/// The QA state line (25.52Y.159 diagnostic). Only counts, booleans, enum names and exit codes. Built from the values given: no address,
-	/// no part of an account name, no key name and no key value.
-	static func qaStateLine(keychainWalletEntries: Int?, pointerSet: Bool, keyState: String, snapshotKnown: Bool, gate: String,
-	                        walletExit: String, shellExit: String) -> String {
-		"keychainWalletEntries=\(keychainWalletEntries.map(String.init) ?? "unknown") pointerSet=\(pointerSet) keyState=\(keyState) "
-			+ "snapshotKnown=\(snapshotKnown) gate=\(gate) walletStatusExit=\(walletExit) shellReadExit=\(shellExit)"
-	}
-
-#if BEAMIO_QA_BUILD || BEAMIO_TEST_HOOKS
-	/// The closed vocabularies of the QA lines below. A word outside its set is written as `?`: nothing else can enter a line.
-	private static let qaCodes: Set<String> = ["ok", "absent", "migrating", "not_ready", "error", "conflict", "write_failed", "too_large", "bad_request",
-	                                           "origin_refused", "pgp_private_in_payload", "key_shaped_content", "wallet_copy_not_approved", "wallet_fields_missing"]
-	private static let qaSubs: Set<String> = ["account_mismatch", "account_record_missing", "import_not_done", "legacy_store_unreadable",
-	                                          "needs_native_recovery", "not_ready_persistent", "record_unreadable", "storage_locked"]
-	private static let qaReasons: Set<String> = ["storage_locked", "g1_uninitialized", "ambiguous_accounts", "unreadable", "passcode_not_provided"]
-	private static let qaCauses: Set<String> = ["entitlement", "device_locked", "other"]
-	private static let qaPrereadStates: Set<String> = ["ok", "confirmed_missing", "read_error"]
-	private static let qaPrereadErrors: Set<String> = ["untrusted_source", "key_over_bridge_refused", "bad_request", "stale_seq"]
-
-	private static func qaWord(_ value: Any?, in set: Set<String>) -> String {
-		guard let text = value as? String, !text.isEmpty else { return "-" }
-		return set.contains(text) ? text : "?"
-	}
-
-	/// The QA line of one shellRecordRead answer (25.52Y.159 diagnostic): the reqId (an integer), the code, the sub, the not_ready reason, whether a
-	/// retry can help, and the class of an unreadable cause. Each name must be in its closed set; anything else is written as `?`. No address, no
-	/// account name, no key name, no record and no value can enter the line.
-	static func qaShellReadLine(reqId: Int?, answer: [String: Any]) -> String {
-		let body = (answer["result"] as? [String: Any]) ?? answer
-		let retryable = (body["retryable"] as? Bool).map { $0 ? "true" : "false" } ?? "-"
-		return "reqId=\(reqId.map(String.init) ?? "-") code=\(qaWord(body["code"], in: qaCodes)) sub=\(qaWord(body["sub"], in: qaSubs)) "
-			+ "reason=\(qaWord(body["notReadyReason"], in: qaReasons)) retryable=\(retryable) cause=\(qaWord(body["unreadableCause"], in: qaCauses))"
-	}
-
-	/// The QA line of one nativeMnemonicPreread answer: the reqId (an integer), the snapshot and storage-lock flags, and the state word (valid, absent,
-	/// unknown) or the envelope error word, each from its closed set. Never the account, the phrase or the seq.
-	static func qaPrereadLine(reqId: Int?, snapshotKnown: Bool, storageLocked: Bool, envelope: [String: Any]) -> String {
-		let result = envelope["result"] as? [String: Any]
-		return "reqId=\(reqId.map(String.init) ?? "-") snapshotKnown=\(snapshotKnown) storageLocked=\(storageLocked) "
-			+ "state=\(qaWord(result?["code"], in: qaPrereadStates)) error=\(qaWord(envelope["error"], in: qaPrereadErrors))"
-	}
-#endif
-
-	/// The exit label of a walletStatus answer (Y.163 第 14 項): not_ready/<reason>, no_key, or ok for an unlocked account.
-	static func qaStatusLabel(_ answer: [String: Any]) -> String {
-		let status = answer["status"] as? String ?? "?"
-		if status == "unlocked" { return "ok" }
-		guard let reason = answer["notReadyReason"] as? String else { return status }
-		return "\(status)/\(reason)"
-	}
-
-#if BEAMIO_QA_BUILD
-	/// QA builds only: the shell may set this to keep the QA state lines in its own QA log. Release builds have no sink and write nothing.
-	public static var qaStateSink: ((String) -> Void)?
-	private static var qaLastShellExit = "none"
-	private static var qaLastStateLine = ""
-	private static let qaStateLock = NSLock()
-
-	/// Emits one QA state line when the state changes (not every poll). Reads the keychain entry count, the pointer flag and the snapshot.
-	/// `walletExit` is the walletStatus answer of this call (nil: no answer this time, written as none). It is never carried over.
-	static func qaStateDiagnose(walletExit: String?, shellExit: String?) {
-		qaStateLock.lock()
-		if let shellExit { qaLastShellExit = shellExit }
-		let judgement = BeamioShellRecord.nativeJudgement()
-		let line = qaStateLine(
-			keychainWalletEntries: BeamioNativeMnemonicInventory.read(store: BeamioNativeWallet.keyStore).validCount,
-			pointerSet: !BeamioNativeAccountPointer.get().isEmpty,
-			keyState: "\(judgement.keyState)",
-			snapshotKnown: BeamioNativeKeySnapshot.isKnown,
-			gate: "\(nativeGate())",
-			walletExit: walletExit ?? "none",
-			shellExit: qaLastShellExit
-		)
-		let changed = line != qaLastStateLine
-		qaLastStateLine = line
-		qaStateLock.unlock()
-		guard changed else { return }
-		NSLog("[BeamioQAState] %@", line)
-		qaStateSink?("\(ISO8601DateFormatter().string(from: Date())) [BeamioQAState] \(line)")
-	}
-#endif
-
 	/// init diagnostics (真机取证). One line per stage: the reqId, the stage name and a code. The NSLog line goes to the system log.
 	/// Never an address, a key, a phrase or a record: the detail is a reason code or a count.
-#if BEAMIO_QA_BUILD || BEAMIO_TEST_HOOKS
-	/// QA builds only (BEAMIO_QA_BUILD; the test-hook build for the tests). The shell may set a sink to keep these lines in its own QA log.
-	/// The sink receives `initStageLine`. A release build has no sink: its only output is the NSLog line.
-	public static var initQASink: ((String) -> Void)?
-#endif
 	static func initStageLog(_ reqId: Int, _ stage: String, _ detail: String) {
 		NSLog("[BeamioConetChatInit] reqId=%ld stage=%@ %@ launch=%@", reqId, stage, detail, initLaunchId)
-#if BEAMIO_QA_BUILD || BEAMIO_TEST_HOOKS
-		if let sink = initQASink {
-			sink(initStageLine(reqId, stage, detail, at: Date()))
-		}
-#endif
 	}
 
-	/// The QA line: an ISO 8601 time with fractional seconds, then the NSLog text. Built from a reqId, a stage name and a code or a count only.
+	/// A timestamped line: an ISO 8601 time with fractional seconds, then the NSLog text. Built from a reqId, a stage name and a code or a count only.
 	static func initStageLine(_ reqId: Int, _ stage: String, _ detail: String, at date: Date) -> String {
 		let formatter = ISO8601DateFormatter()
 		formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -2083,141 +1962,10 @@ public enum BeamioConetChatModule {
 		announceInboundGeneration()
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: adds a pending ack to the current session, as a stored frame does before the page confirms it.
-	static func testAddPendingAck(_ armorHash: String) {
-		guard let s = currentSession() else { return }
-		s.pendingLock.lock()
-		s.pendingAcks[armorHash] = (plaintext: "", from: "0x0000000000000000000000000000000000000009", at: Date())
-		s.pendingLock.unlock()
-	}
-
-	/// Test build only: stages a displayed message awaiting the page's ackInbound, with its real plaintext (delivery-receipt cases).
-	static func testStagePending(armorHash: String, plaintext: String, from: String) {
-		guard let s = currentSession() else { return }
-		s.pendingLock.lock()
-		s.pendingAcks[armorHash] = (plaintext: plaintext, from: from, at: Date())
-		s.pendingLock.unlock()
-	}
-
-	/// Test build only: the queued receipts and the flush with a given clock.
-	static func testReceiptQueueCount() -> Int {
-		guard let s = currentSession() else { return 0 }
-		s.receiptLock.lock(); defer { s.receiptLock.unlock() }
-		return s.receiptQueue.count
-	}
-	static func testFlushReceipts(now: Date) {
-		guard let s = currentSession() else { return }
-		flushQueuedReceipts(session: s, now: now)
-	}
-	static func testAgeReceiptQueue(by seconds: TimeInterval) {
-		guard let s = currentSession() else { return }
-		s.receiptLock.lock(); defer { s.receiptLock.unlock() }
-		s.receiptQueue = s.receiptQueue.map { ($0.from, $0.sendId, $0.armorHash, $0.at.addingTimeInterval(-seconds), $0.generation) }
-	}
-	static func testDestroySession() { destroy() }
-
-	/// Test build only: the pending acks of the current session.
-	static func testPendingAckCount() -> Int {
-		guard let s = currentSession() else { return 0 }
-		s.pendingLock.lock(); defer { s.pendingLock.unlock() }
-		return s.pendingAcks.count
-	}
-#endif
 
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: the session the product currently holds, for the tests that hold it across a clear.
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: how many POSTs were attempted, and an action run at each attempt, before its answer.
-	static var testPostAttempts = 0
-	static var testOnPostAttempt: (() -> Void)? = nil
-#endif
 
-	static func testCurrentSession() -> Session? { currentSession() }
-
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: drops the process session and stops its listen, so a no-page session that an earlier test started (S1 allows one without a PGP
-	/// record) does not leak its events into the next test.
-	static func dropSessionForTests() {
-		lock.lock()
-		listen.stop()
-		session = nil
-		lock.unlock()
-	}
-
-	/// Test build only (T8): marks the listen as running for `s`, without the network, so an account switch can be checked for stopping it.
-	static func markListenRunningForTests(for s: Session) {
-		listen.markRunningForTests(session: s)
-	}
-
-	/// Test build only (T8): the session the running listen belongs to, nil when no listen runs.
-	static func listenOwnerForTests() -> Session? {
-		listen.ownerForTests()
-	}
-#endif
-
-	/// Test build only: the order of a clear: `destroy` first, then the wipe; `done` gets the wipe's result. The key and migration
-	/// steps of `clearIdentity` are not run here.
-	static func testClearOrder(then done: @escaping (Bool) -> Void) {
-		destroy()
-		clearInboundState(then: done)
-	}
-
-	/// Test build only: the page's `ackInbound` for these hashes (E-29, E-30).
-	static func testAckInbound(_ hashes: [String]) {
-		handleAckInbound(["armorHashes": hashes])
-	}
-
-	/// Test build only: lets the next immediate retry run again (the 5 s throttle, D2).
-	static func testClearImmediateRetryThrottle() {
-		lastImmediateRetry = nil
-	}
-
-	/// Test build only: the page's gossipSign command, as the page sends it ((4)).
-	static func testGossipSign(_ body: [String: Any]) {
-		gossipSign(body)
-	}
-
-	/// Test build only: the page's mailbox command, as the page sends it.
-	static func testMailboxCommand(_ body: [String: Any]) {
-		handleMailboxCommand(body)
-	}
-
-	/// Test build only: the page's single and group sends, as the page sends them.
-	static func testSend(_ body: [String: Any]) {
-		handleSend(body)
-	}
-
-	static func testSendGroup(_ body: [String: Any]) {
-		handleSendGroup(body)
-	}
-
-	/// Test build only: the page's event callback of an earlier command is dropped, so a test does not reach another test's callback.
-	static func testDetachPageEmit() {
-		lock.lock()
-		emit = nil
-		lock.unlock()
-	}
-
-	/// Test build only: how long an in-flight send, ack or signature may wait.
-	static func testSetInFlightTimeout(_ seconds: TimeInterval) {
-		inFlightTimeout = seconds
-	}
-
-	/// Test build only: a failed ack from a flow of generation `gen` tries to register its retry (F3).
-	static func testRecordGossipFailure(session: Session, armorHash: String, generation gen: Int) {
-		scheduleGossipRetry(session: session, armorHash: armorHash, advance: true, generation: gen)
-	}
-#endif
-
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: the steps of a clear, in the order they run, while a test records them. nil: nothing is recorded.
-	static var testClearTrace: [String]? = nil
-	private static func traceClear(_ step: String) { testClearTrace?.append(step) }
-#else
 	private static func traceClear(_ step: String) {}
-#endif
 
 	/// The removal steps of a clear after every check has passed (§25.52PY.8 第 3–7 項): the marker, the copies, the signer, the wallet items, the
 	/// inbox wipe, the pointer. `finish` is called once with the outcome: (true, nil) for ok, or (false, code). Used by clearIdentity and by the
@@ -2433,15 +2181,6 @@ public enum BeamioConetChatModule {
 		return type.hasPrefix("wallet") || ["init", "provisionIdentity", "identity.provision"].contains(type)
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: forgets that the startup redo ran, so a test can run it again.
-	static func resetStartupRedoForTests() {
-		startupRedoLock.lock()
-		startupRedoRan = false
-		clearRedoFailed = false
-		startupRedoLock.unlock()
-	}
-#endif
 
 	private static var clearRedoFailed = false
 
@@ -2466,21 +2205,9 @@ public enum BeamioConetChatModule {
 		return owners
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: the check that clearIdentity makes for an owner. nil: the production check.
-	static var testUnregisterCheck: ((String) -> BeamioPgpMigrationImport.Outcome)? = nil
-
-	/// Test build only: runs clearIdentity without the command gate, so a test can hold an account pointer that differs from the signer.
-	static func testClearIdentity(reqId: Int) {
-		clearIdentity(reqId: reqId)
-	}
-#endif
 
 	/// The check of one unregistration, as clearIdentity makes it before any removal. Returns the answer code.
 	private static func clearCheck(_ owner: String) -> String {
-#if BEAMIO_TEST_HOOKS
-		if let override = testUnregisterCheck { return override(owner).code }
-#endif
 		return BeamioPgpMigrationImport.unregisterCheck(eoa: owner).code
 	}
 
@@ -2589,13 +2316,6 @@ public enum BeamioConetChatModule {
 		identityProvisionOutcome(payload: p, route: route, readyFor: readyFor, capabilities: BeamioConetChatProtocol.capabilities)
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook only: the answer with a given hello list. Not compiled into a release or store build.
-	static func testIdentityProvisionOutcome(payload p: [String: Any], route: IdentityRoute = .provision, readyFor: (String) -> Bool,
-	                                         capabilities: [String]) -> [String: Any] {
-		identityProvisionOutcome(payload: p, route: route, readyFor: readyFor, capabilities: capabilities)
-	}
-#endif
 
 	/// The `identity.provision` / `init` answer as a pure function: refusal and error codes are the vector codes. Only
 	/// `readyFor` reads the store, and it is not called for a refused or malformed request.
@@ -2888,12 +2608,6 @@ public enum BeamioConetChatModule {
 		case legacyMissing
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook only: the answer for a given hello list. Not compiled into a release or store build.
-	static func testIdentityProvisionAnswer(eoa: String, ready: Bool, capabilities: [String]) -> IdentityProvisionAnswer {
-		identityProvisionAnswer(eoa: eoa, ready: ready, capabilities: capabilities)
-	}
-#endif
 
 	private static func identityProvisionAnswer(eoa: String, ready: Bool, capabilities: [String]) -> IdentityProvisionAnswer {
 		if capabilities.contains(identityNativeKeysCapability) { return .ready(ready, eoa: eoa) }
@@ -3169,43 +2883,9 @@ public enum BeamioConetChatModule {
 		// Project owner's alternative A (2026-11-21): no message may carry the temporary private key, not even sealed to the peer's long-term OpenPGP
 		// key; only the temporary address is exchanged, and the peer signs an authorization. The command fails closed: nothing is read out of T, nothing
 		// is sealed, nothing leaves. (The legacy body below exists only in a test build, for the conformance cases of the retired path.)
-		#if BEAMIO_TEST_HOOKS
-		if legacySealForTests { legacyVoiceEphemeralSeal(echo: echo, body: body); return }
-		#endif
 		ephemeralAnswer(reqId: echo, result: nil, error: "unknown_command")
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: runs the retired seal path (T sealed to the recipient's OpenPGP key) for the conformance tests that still cover it.
-	static var legacySealForTests = false
-
-	private static func legacyVoiceEphemeralSeal(echo: Any, body: [String: Any]) {
-		let args = body
-		guard let sid = args["sid"] as? String, BeamioVoiceEphemeral.isSid(sid),
-		      let raw = args["recipientPgpPublicArmored"] as? String
-		else {
-			ephemeralAnswer(reqId: echo, result: nil, error: "bad_request")
-			return
-		}
-		let recipient = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-		guard recipient.hasPrefix("-----BEGIN PGP PUBLIC KEY BLOCK-----") else {
-			ephemeralAnswer(reqId: echo, result: nil, error: "bad_request")
-			return
-		}
-		switch BeamioVoiceEphemeral.acceptText(sid: sid) {
-		case .failure:
-			ephemeralAnswer(reqId: echo, result: nil, error: "unknown_channel")
-		case .success(let plaintext):
-			BeamioOpenPgpHost.shared.encrypt(plaintext: plaintext, publicKeyArmor: recipient) { outcome in
-				if case .success(let armor) = outcome, armor.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("-----BEGIN PGP MESSAGE-----") {
-					ephemeralAnswer(reqId: echo, result: ["sid": sid, "sealed": armor.trimmingCharacters(in: .whitespacesAndNewlines)], error: nil)
-				} else {
-					ephemeralAnswer(reqId: echo, result: nil, error: "seal_failed")
-				}
-			}
-		}
-	}
-	#endif
 
 	/// `identityPublic` at G0 (25.52Y.90): `no_key`. The boolean `kPresent` is added only when the capability pair `identity.kpresent.v1` is
 	/// declared (25.52Y.90 第 4 項), and only when the device's PGP and K records can be read. A read that fails omits the field, which the page
@@ -3409,12 +3089,8 @@ public enum BeamioConetChatModule {
 	/// `locked` without one (a passcode lock, 25.52Y.118).
 	private static func walletStatus(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? -1
-		// Y.163 第 14 項: the QA state line carries the answer of this call, and of no other.
 		func reply(_ answer: [String: Any]) {
 			ack(reqId, ok: true, result: answer)
-			#if BEAMIO_QA_BUILD
-			qaStateDiagnose(walletExit: qaStatusLabel(answer), shellExit: nil)
-			#endif
 		}
 		// method Y: the native record is the account's v3 envelope. The account exists and needs its passcode (never `no_key`); after the page's
 		// pwaWalletSync with the correct passcode the session holds its key and the account is unlocked.
@@ -5389,20 +5065,11 @@ public enum BeamioConetChatModule {
 		return outcome
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	static var testMailboxRouteReconcileScheduler: ((@escaping () -> Void) -> Void)?
-	#endif
 
 	/// Route reconciliation is a warm-up side effect. The restore terminal result is independent of its RPC
 	/// latency; the captured owner still gates every later read, write, and retry.
 	private static func scheduleMailboxRouteReconcile(owner: MailboxRouteOwner) {
 		let work = { reconcileMailboxRoute(owner: owner) }
-		#if BEAMIO_TEST_HOOKS
-		if let scheduler = testMailboxRouteReconcileScheduler {
-			scheduler(work)
-			return
-		}
-		#endif
 		DispatchQueue.global(qos: .utility).async(execute: work)
 	}
 
@@ -5459,12 +5126,6 @@ public enum BeamioConetChatModule {
 			guard claimed == .unchanged else { return }
 			reconcileMailboxRoute(owner: owner)
 		}
-		#if BEAMIO_TEST_HOOKS
-		if let testMailboxRouteRetryScheduler {
-			testMailboxRouteRetryScheduler(delay, retry)
-			return
-		}
-		#endif
 		DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: retry)
 	}
 
@@ -5526,21 +5187,12 @@ public enum BeamioConetChatModule {
 		guard changed == .saved else { return }
 		let wake = {
 			guard withMailboxRouteOwner(owner, { .unchanged }) == .unchanged else { return }
-			#if BEAMIO_TEST_HOOKS
-			if let hook = testMailboxRouteListenerWake { hook(); return }
-			#endif
 			if listen.isListening() {
 				reopenListen(session: owner.session)
 			} else if !listen.isRunning() {
 				startListen(session: owner.session)
 			}
 		}
-		#if BEAMIO_TEST_HOOKS
-		if let scheduler = testMailboxRouteListenerWakeScheduler {
-			scheduler(wake)
-			return
-		}
-		#endif
 		DispatchQueue.main.async(execute: wake)
 	}
 
@@ -5565,22 +5217,6 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	static var testMailboxRouteRetryScheduler: ((TimeInterval, @escaping @Sendable () -> Void) -> Void)?
-	static var testMailboxRouteListenerWakeScheduler: ((@escaping () -> Void) -> Void)?
-	static var testMailboxRouteListenerWake: (() -> Void)?
-
-	static func testMailboxListenerGeneration() -> Int { listen.generationForTests() }
-
-	static func testFinishPGPRestore(eoa: String, evaluation: BeamioPGPRestoreCommands.Evaluation) -> String {
-		writeRestoredPGP(eoa: eoa, evaluation: evaluation, routeOwner: mailboxRouteOwner(eoa: eoa)).code
-	}
-
-	static func testMailboxRouteCompletion(eoa: String) -> (() -> BeamioMailboxRouteReadiness.Outcome)? {
-		guard let owner = mailboxRouteOwner(eoa: eoa) else { return nil }
-		return { completeMailboxRoute(owner: owner) }
-	}
-	#endif
 
 	private static func withMailboxRouteOwner(
 		_ owner: MailboxRouteOwner,
@@ -5680,15 +5316,6 @@ public enum BeamioConetChatModule {
 		current?.history?.lockKeys()
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook: attaches the derived-key holders to the current test session.
-	static func attachStoresForTests(local: BeamioConetChatLocalStore?, history: BeamioConetChatHistoryStore?) {
-		lock.lock()
-		session?.localStore = local
-		session?.history = history
-		lock.unlock()
-	}
-	#endif
 
 	/// Sends a `passcodeState` payload that the session built (carrying `reason` when a session ended).
 	/// The output that is current when the session ends is the one that gets the event: it is captured here, not looked up when the main queue runs, so an
@@ -6356,12 +5983,7 @@ public enum BeamioConetChatModule {
 		handleSend(withDone)
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: replaces the network send; the hook must call its `release` when the pretend send ends.
-	static var receiptSendHook: (([String: Any], @escaping () -> Void) -> Void)?
-#else
 	static let receiptSendHook: (([String: Any], @escaping () -> Void) -> Void)? = nil
-#endif
 
 	/// (3): the error a page command answers with when a signature was refused. A signer that is not the session's account gives
 	/// `signer_mismatch`; any other failure keeps its own message (or `fallback`).
@@ -6471,10 +6093,6 @@ public enum BeamioConetChatModule {
 	private static func postToEntriesAnswer(
 		armor: String, mailboxRoute: String, session: Session, accept: (BeamioSiCipherPost.Result) -> Bool = { $0.ok }
 	) -> BeamioSiCipherPost.Result? {
-		#if BEAMIO_TEST_HOOKS
-		testPostAttempts += 1
-		testOnPostAttempt?()
-		#endif
 		var exclude = Set<String>()
 		if let m = BeamioSiCipherPost.normalizeIp(session.mailboxIp) {
 			exclude.insert(m)

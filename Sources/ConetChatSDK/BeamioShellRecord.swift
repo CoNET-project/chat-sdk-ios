@@ -50,10 +50,6 @@ public enum BeamioShellRecord {
 
 	/// The production device state: one small file next to the encrypted copy, complete file protection, not in backup.
 	final class FileDeviceStateStore: DeviceStateStore {
-		#if BEAMIO_TEST_HOOKS
-		/// Test only: runs between the write and the read back, so a test can change the stored file (a tampered read back).
-		static var afterWriteHook: ((URL) -> Void)?
-		#endif
 		private let url: URL?
 
 		init(url: URL?) {
@@ -105,9 +101,6 @@ public enum BeamioShellRecord {
 				return false
 			}
 			// Read back: the file must hold exactly the new state, otherwise the write is not confirmed.
-			#if BEAMIO_TEST_HOOKS
-			FileDeviceStateStore.afterWriteHook?(url)
-			#endif
 			return load() == state
 		}
 
@@ -122,16 +115,9 @@ public enum BeamioShellRecord {
 
 	/// The production device state store.
 	static var productionDevice: DeviceStateStore {
-#if BEAMIO_TEST_HOOKS
-		if let override = testDeviceOverride { return override }
-#endif
 		return FileDeviceStateStore(url: deviceStateURL())
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: a device state store in place of the file, for the tests of the device marker (item 4).
-	static var testDeviceOverride: DeviceStateStore? = nil
-#endif
 
 	/// The per-account view the answers need. Tests replace parts of it; the shell reaches `production` through `handle`.
 	struct Environment {
@@ -431,27 +417,9 @@ public enum BeamioShellRecord {
 			// v162 section 182: the read's not_ready (with or without a reason) is ok:true with the answer in `result`, never an envelope failure
 			if result["code"] as? String == "not_ready" { result["inResult"] = true }
 		}
-		#if BEAMIO_QA_BUILD
-		if body["type"] as? String == "shellRecordRead" {
-			let sub = (result["result"] as? [String: Any])?["sub"] as? String ?? (result["sub"] as? String)
-			let code = (result["result"] as? [String: Any])?["code"] as? String ?? (result["code"] as? String) ?? "?"
-			BeamioConetChatModule.qaStateDiagnose(walletExit: nil, shellExit: sub.map { "\(code)/\($0)" } ?? code)
-			let line = BeamioConetChatModule.qaShellReadLine(reqId: echoedReqId(body), answer: result)
-			NSLog("[BeamioQAShellRead] %@", line)
-			BeamioConetChatModule.qaStateSink?("\(ISO8601DateFormatter().string(from: Date())) [BeamioQAShellRead] \(line)")
-		}
-		#endif
 		return result
 	}
 
-#if BEAMIO_QA_BUILD || BEAMIO_TEST_HOOKS
-	/// The integer the page sent as reqId, or nil (a QA diagnostic only; never a string, so no page text can enter the line).
-	static func echoedReqId(_ body: [String: Any]) -> Int? {
-		if let n = body["reqId"] as? Int { return n }
-		if let n = body["reqId"] as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.intValue }
-		return nil
-	}
-#endif
 
 	private static func answerCore(
 		_ body: [String: Any],
@@ -1713,16 +1681,8 @@ public enum BeamioShellRecord {
 	/// The name of the device state file. It sits beside the page copies, so the page-copy enumeration must skip it by this name.
 	static let deviceStateFileName = "device-state.json"
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: where the device state file is (the isolated directory).
-	static var testDeviceStateURLForTests: URL? { deviceStateURL() }
-	#endif
 
 	private static func deviceStateURL() -> URL? {
-#if BEAMIO_TEST_HOOKS
-		// The test build keeps the device state in the isolated test directory, never in Application Support (no host residue).
-		return EncryptedShellRecordStore.testIsolatedDirectory.appendingPathComponent(deviceStateFileName)
-#else
 		guard let base = try? FileManager.default.url(
 			for: .applicationSupportDirectory,
 			in: .userDomainMask,
@@ -1730,7 +1690,6 @@ public enum BeamioShellRecord {
 			create: true
 		) else { return nil }
 		return base.appendingPathComponent("beamio-shell-record", isDirectory: true).appendingPathComponent(deviceStateFileName)
-#endif
 	}
 
 	// MARK: First-run import 
@@ -2027,9 +1986,6 @@ public enum BeamioShellRecord {
 	}
 
 	static func pageCopyState(eoa rawEoa: String, store: ShellRecordStore) -> PageCopyState {
-		let previous = BeamioKeyJudgementDiagnostics.enter(.timeout)
-		defer { BeamioKeyJudgementDiagnostics.leave(previous) }
-		BeamioKeyJudgementDiagnostics.note(.timeoutJudgements)
 		let account = rawEoa.lowercased()
 		// PY.17: the input is judged against the keychain's current account too. An empty input fails closed (never absent, never readable).
 		if account.isEmpty { return .unreadable }
@@ -2150,54 +2106,9 @@ public enum BeamioShellRecord {
 			self.keys = keys
 		}
 
-		#if BEAMIO_TEST_HOOKS
-		/// Test only: a page-copy store in a test directory with test key storage, in place of the Application Support copy and the Keychain
-		/// keys. The gate tests use it, so no test writes a real copy on the host.
-		static var testProductionOverride: EncryptedShellRecordStore?
-
-		/// Test build only: the directory every test without an override uses. A fresh temporary directory of this process, never
-		/// Application Support. No test writes the host copy of the shell record (the residue of 2026-11-15 is kept, not removed).
-		static let testIsolatedDirectory: URL = {
-			let url = FileManager.default.temporaryDirectory.appendingPathComponent(
-				"beamio-shell-record-test-\(ProcessInfo.processInfo.processIdentifier)-\(UUID().uuidString)",
-				isDirectory: true
-			)
-			try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-			return url
-		}()
-
-		/// Test build only: the keys of the isolated store, in memory. Never the Keychain. Like the Keychain item, a key is added, never replaced.
-		static let testIsolatedKeys = TestOnlyMemoryKeyStorage()
-
-		/// The in-memory key store of the test build (see `testIsolatedKeys`).
-		final class TestOnlyMemoryKeyStorage: KeyStorage {
-			private var keys: [String: Data] = [:]
-
-			func readKey(account: String) -> KeyRead {
-				guard let key = keys[account] else { return .notFound }
-				return .found(key)
-			}
-
-			@discardableResult
-			func writeKey(account: String, _ key: Data) -> Bool {
-				if keys[account] != nil { return false }
-				keys[account] = key
-				return true
-			}
-
-			func deleteKey(account: String) -> Bool {
-				keys[account] = nil
-				return true
-			}
-		}
-		#endif
 
 		/// The production store. When the Application Support directory is not available there is no fallback to a temporary directory.
 		static var production: EncryptedShellRecordStore {
-			#if BEAMIO_TEST_HOOKS
-			if let testProductionOverride { return testProductionOverride }
-			return EncryptedShellRecordStore(directory: testIsolatedDirectory, keys: testIsolatedKeys)
-			#endif
 			let base = try? FileManager.default.url(
 				for: .applicationSupportDirectory,
 				in: .userDomainMask,
@@ -2362,19 +2273,6 @@ extension BeamioShellRecord.ShellRecordStore {
 	func hasAnyRecord() -> Bool { false }
 	func pageCopyEnumeration() -> BeamioShellRecord.PageCopyEnumeration { hasAnyRecord() ? .present : .absent }
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	// the key deletion of the cleanup (KeychainKeyStorage.deleteKey) must not reach the real Keychain in a test build either
-	BeamioTestKeychainStore.delete(query)
-}
-#endif
 
 extension BeamioShellRecord.KeyStorage {
 	/// A key storage that does not implement deletion never says that it deleted a key.

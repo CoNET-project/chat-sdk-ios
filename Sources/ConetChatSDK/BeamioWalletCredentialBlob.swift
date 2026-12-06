@@ -6,7 +6,7 @@ import Security
 /// per-account key K. K is random, created once per account, and stored like the wallet keystore stores its items (D21):
 /// - with a Secure Enclave key, K is wrapped by `SecureEnclaveWrap` (ECIES) and only the ciphertext is stored (mode "se");
 /// - without one, K is stored in the Keychain item itself (mode "keychain").
-/// The Keychain item is `AfterFirstUnlockThisDeviceOnly`, not synchronised, not exportable. QA and non-QA builds behave the same.
+/// The Keychain item is `AfterFirstUnlockThisDeviceOnly`, not synchronised, not exportable.
 /// The blob is `hex(nonce[12] || ciphertext || tag[16])`, lowercase. The AAD is `beamio-native-wallet-v1|b|<lowercase eoa>`. The plaintext is the
 /// UTF-8 mnemonic. The diagnostics record only the mode, never K, the wrapped K, the phrase, or the blob.
 enum BeamioWalletCredentialBlob {
@@ -21,12 +21,6 @@ enum BeamioWalletCredentialBlob {
 
 	/// The stored record of K: `{v: 2, eoa, mode, wrappedKey}`. `wrappedKey` is base64; it is separate from the keystore record, whose field is `blob`.
 	private static func readRecord(eoa: String) -> [String: Any]? {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			guard let data = BeamioChatWalletTestMemory.get(service, account(eoa)) else { return nil }
-			return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -41,12 +35,6 @@ enum BeamioWalletCredentialBlob {
 
 	private static func writeRecord(_ record: [String: Any], eoa: String) -> Bool {
 		guard let payload = try? JSONSerialization.data(withJSONObject: record) else { return false }
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.put(service, account(eoa), payload)
-			return true
-		}
-		#endif
 		let base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -80,16 +68,9 @@ enum BeamioWalletCredentialBlob {
 	/// Keychain has no transaction; the write-read-back-rollback sequence is what makes it atomic for the caller.
 	static func hasRecord(eoa rawEoa: String) -> Bool { readRecord(eoa: rawEoa.lowercased()) != nil }
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: makes the creation of K fail, so that the mnemonic write around it can be shown to roll back.
-	static var failCreationForTests = false
-	#endif
 
 	static func createIfMissing(eoa rawEoa: String) -> Bool {
 		let eoa = rawEoa.lowercased()
-		#if BEAMIO_TEST_HOOKS
-		if failCreationForTests { return false }
-		#endif
 		if readRecord(eoa: eoa) != nil { return key(eoa: eoa) != nil }
 		var fresh = Data((0 ..< 32).map { _ in UInt8.random(in: 0 ... 255) })
 		defer { BeamioNativeWallet.wipe(&fresh) }
@@ -109,12 +90,6 @@ enum BeamioWalletCredentialBlob {
 
 	/// Removes the account's K (the account's mnemonic record is removed, or the account is cleared). Returns true when no K remains.
 	static func delete(eoa rawEoa: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.remove(service, account(rawEoa))
-			return true
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -168,15 +143,3 @@ enum BeamioWalletCredentialBlob {
 		}
 	}
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-#endif

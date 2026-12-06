@@ -32,16 +32,9 @@ public enum BeamioWindowWallet {
 
 	/// Whether this SDK build declares the capability (the SDK's own list, `BeamioConetChatProtocol.capabilities`).
 	static func walletCredentialDeclared() -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if let declaredOverride { return declaredOverride }
-		#endif
 		return BeamioConetChatProtocol.capabilities.contains(walletCredentialCapability)
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: declares or withholds the capability without a QA build (the QA list is compiled only under BEAMIO_QA_BUILD).
-	static var declaredOverride: Bool? = nil
-	#endif
 
 	/// `walletCredential`. `body` is the request: `{type, reqId}` for the phrase with its blob, or
 	/// `{type, reqId, mode: "unseal", blob}` to open a blob. Checks in the order of; nothing is read before the check that refuses it.

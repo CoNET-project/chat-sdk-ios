@@ -12,9 +12,6 @@ enum BeamioRecoveryBackupFlag {
 
 	/// True only when the stored item holds exactly the confirmed value. A missing, unreadable or other item counts as not set.
 	static func isRecoveryBackupConfirmed(eoa eoa: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return BeamioChatWalletTestMemory.get(service, account(eoa)) == Data("confirmed".utf8) }
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -31,12 +28,6 @@ enum BeamioRecoveryBackupFlag {
 	/// Returns false when the item cannot be stored; the flag then stays not set.
 	@discardableResult
 	public static func confirmRecoveryBackup(eoa: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.put(service, account(eoa), Data("confirmed".utf8))
-			return true
-		}
-		#endif
 		let base: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -53,12 +44,6 @@ enum BeamioRecoveryBackupFlag {
 	/// Cleared once the W items of the account are removed. True when no item remains.
 	@discardableResult
 	static func clear(eoa: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.remove(service, account(eoa))
-			return true
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -79,15 +64,3 @@ enum BeamioRecoveryBackupFlag {
 		return store.read(eoa: eoa) != nil || BeamioWalletCredentialBlob.hasRecord(eoa: eoa)
 	}
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-#endif

@@ -25,10 +25,6 @@ enum BeamioConetChatCallLedger {
 	}
 
 	private static let lock = NSLock()
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: every write of the call ledger fails.
-	static var failWrites = false
-#endif
 
 	/// Keys whose hand-over is held right now (memory only).
 	private static var inFlight: Set<String> = []
@@ -50,9 +46,6 @@ enum BeamioConetChatCallLedger {
 	}
 
 	private static func save(_ rows: [[String: Any]]) -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if failWrites { return false }
-#endif
 		guard let url = fileURL, let out = try? JSONSerialization.data(withJSONObject: rows) else { return false }
 		return BeamioInboxFile.replace(url, with: out)
 	}

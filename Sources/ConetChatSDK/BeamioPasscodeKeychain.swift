@@ -29,12 +29,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 	}
 
 	public func readRecordState(eoa: String) -> BeamioPasscodeRecordRead {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			if let data = BeamioChatWalletTestMemory.get(service, eoa.lowercased()) { return .present(data) }
-			return .absent
-		}
-		#endif
 		var query = baseQuery(eoa: eoa)
 		query[kSecReturnData as String] = true
 		query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -51,12 +45,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		// marker is set for the account while the write runs, on every path, and released by `defer`.
 		BeamioPasscodeWriteMarker.begin(eoa)
 		defer { BeamioPasscodeWriteMarker.end(eoa) }
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.put(service, eoa.lowercased(), data)
-			return true
-		}
-		#endif
 		// An existing record is updated in place (Y.163 第 5 項: its creation time orders the silent selection). Add only when absent.
 		let query = baseQuery(eoa: eoa)
 		let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -75,12 +63,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		// as writeRecord: the one choke point of every delete of a record or staging copy
 		BeamioPasscodeWriteMarker.begin(eoa)
 		defer { BeamioPasscodeWriteMarker.end(eoa) }
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.remove(service, eoa.lowercased())
-			return
-		}
-		#endif
 		SecItemDelete(baseQuery(eoa: eoa) as CFDictionary)
 	}
 
@@ -93,16 +75,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		BeamioPasscodeWriteMarker.begin(owner)
 		defer { BeamioPasscodeWriteMarker.end(owner) }
 		let name = prefix + Self.retainedStamp()
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			for account in BeamioChatWalletTestMemory.accounts(copyService) where account.hasPrefix(prefix) {
-				if BeamioChatWalletTestMemory.get(copyService, account) == data { return true }
-			}
-			guard BeamioChatWalletTestMemory.get(copyService, name) == nil else { return false }
-			BeamioChatWalletTestMemory.put(copyService, name, data)
-			return true
-		}
-		#endif
 		// F10: list the names first (no data), then read only the bytes of this owner's copies.
 		let list: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
@@ -151,9 +123,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 
 	/// Any record of this service, for any account. Only the account names are read. Any failure other than "no item" answers true.
 	public func hasAnyRecord() -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return !BeamioChatWalletTestMemory.accounts(service).isEmpty }
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -169,9 +138,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 
 	/// The account names of every record of this service. nil when the listing fails: fail closed, not "no record".
 	public func enumerateRecordOwners() -> [String]? {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return BeamioChatWalletTestMemory.accounts(service) }
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -192,13 +158,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 
 	/// The creation time of every record of this service, from the attributes only (Y.163 第 5 項). nil when the listing fails (fail closed).
 	public func enumerateRecordCreations() -> [BeamioChatKeyCreation]? {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			return BeamioChatWalletTestMemory.accounts(service).map {
-				BeamioChatKeyCreation(owner: $0, created: BeamioChatWalletTestMemory.created(service, $0))
-			}
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -489,24 +448,3 @@ public final class BeamioPasscodeKeychainHardware: BeamioPasscodeHardwareKeyStor
 	}
 
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-fileprivate func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.update(query, attributesToUpdate)
-}
-fileprivate func SecKeyCreateRandomKey(_ parameters: CFDictionary, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> SecKey? {
-	// A test build never creates a Secure Enclave key, whatever `BeamioChatWalletTestMemory.items` holds (nil or not): this answers nil, so the creation of an SE key FAILS.
-	// `BeamioPasscodeKeychainHardware.createKey` then takes its Keychain fallback (SecItemAdd, also answered from the in-memory items, which a first write creates), so `createKey`
-	// still SUCCEEDS in a test build, by the fallback, with nothing written to the real Keychain.
-	BeamioTestKeychainStore.createRandomKey(parameters, error)
-}
-#endif

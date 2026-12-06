@@ -23,51 +23,10 @@ public enum BeamioKeyJudgementDiagnostics {
 		case keyAccountMismatches
 	}
 
-#if DEBUG || BEAMIO_QA_BUILD || BEAMIO_TEST_HOOKS
-	private static let lock = NSLock()
-	private static var counts: [Counter: Int] = [:]
-	private static let pathKey = "beamio.keyJudgement.path"
-
-	/// Sets the judgement path of this thread and returns the previous one, which `leave` restores.
-	static func enter(_ path: Path) -> Path {
-		let dictionary = Thread.current.threadDictionary
-		let previous = Path(rawValue: dictionary[pathKey] as? String ?? "") ?? .none
-		dictionary[pathKey] = path.rawValue
-		return previous
-	}
-
-	static func leave(_ previous: Path) {
-		Thread.current.threadDictionary[pathKey] = previous.rawValue
-	}
-
-	static func note(_ counter: Counter) {
-		lock.lock()
-		counts[counter, default: 0] += 1
-		lock.unlock()
-	}
-
-	/// An unlock is attributed to the judgement that runs on this thread (none: a signature or another read).
-	static func noteUnlock() {
-		let raw = Thread.current.threadDictionary[pathKey] as? String ?? Path.none.rawValue
-		switch Path(rawValue: raw) ?? .none {
-		case .timeout: note(.timeoutUnlocks)
-		case .gate: note(.gateUnlocks)
-		case .none: note(.otherUnlocks)
-		}
-	}
-
-	static func reset() {
-		lock.lock()
-		counts = [:]
-		lock.unlock()
-	}
-
-#else
 	@inline(__always) static func enter(_ path: Path) -> Path { .none }
 	@inline(__always) static func leave(_ previous: Path) {}
 	@inline(__always) static func note(_ counter: Counter) {}
 	@inline(__always) static func noteUnlock() {}
 	static func reset() {}
 
-#endif
 }

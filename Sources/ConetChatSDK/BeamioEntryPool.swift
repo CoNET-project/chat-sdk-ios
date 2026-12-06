@@ -220,7 +220,7 @@ public final class BeamioEntryPool {
 		warmNow()
 	}
 
-	/// For QA logs: warm entries and open connections.
+	/// For logs: warm entries and open connections.
 	public var stats: (ready: Int, hot: Int) {
 		lock.lock()
 		defer { lock.unlock() }

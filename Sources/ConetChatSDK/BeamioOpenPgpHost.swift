@@ -34,7 +34,7 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 
 	/// Optional sink for the host's recovery events (boot, ready, timeouts,
 	/// rebuilds, probes): times and states only, never content or keys. A shell
-	/// can route it to its own QA log; NSLog always gets them too.
+	/// can route it to its own log; NSLog always gets them too.
 	public static var diagnostics: ((String) -> Void)?
 
 	private static func diag(_ line: String) {
@@ -70,38 +70,6 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 		#endif
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: the host reports not ready at once, as a host whose page cannot boot does (openpgp_not_ready).
-	static var testForceNotReady = false
-
-	/// Test build only: multiplies the boot timeouts. A suite that runs in many parallel simulator clones, each booting its own WKWebView, can take far longer
-	/// than the 8 s of the first boot; the product limits stay as they are.
-	static var testBootTimeoutScale: Double = 1
-
-	/// Test build only: the answer of `awaitHostReadyForTests`.
-	struct HostReadiness: Equatable {
-		let ready: Bool
-		/// Why it is not ready (empty when it is): the host did not boot within the limit, or it was forced not ready.
-		let reason: String
-	}
-
-	/// Test build only: waits until the page is ready (booting it if need be), for at most `timeoutSeconds`. A suite that depends on the host calls this first,
-	/// so that a host that cannot boot is reported as "host not ready", with the reason, and not as a failed verification (a nil from `verifyMessage`). Boot
-	/// retries and the longer boot limit are in effect while it waits.
-	func awaitHostReadyForTests(timeoutSeconds: TimeInterval = 90) async -> HostReadiness {
-		Self.testBootTimeoutScale = max(Self.testBootTimeoutScale, 4)
-		if Self.testForceNotReady { return HostReadiness(ready: false, reason: "forced not ready (testForceNotReady)") }
-		let deadline = Date().addingTimeInterval(timeoutSeconds)
-		var attempts = 0
-		while Date() < deadline {
-			attempts += 1
-			let ok: Bool = await withCheckedContinuation { continuation in self.ensureReady { continuation.resume(returning: $0) } }
-			if ok { return HostReadiness(ready: true, reason: "") }
-			try? await Task.sleep(nanoseconds: 200_000_000)
-		}
-		return HostReadiness(ready: false, reason: "the page did not signal ready within \(Int(timeoutSeconds)) s (\(attempts) boot attempts)")
-	}
-	#endif
 
 	// MARK: - Failure class and prewarm (inbound offer verification; project owner's requirement)
 
@@ -124,16 +92,9 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 	/// start and of a VoIP wake. It changes no rule of any check. It does nothing in a test build unless `testPrewarmEnabled` is set (the unit tests of other
 	/// areas must not boot a WebView as a side effect of a command).
 	public func prewarm() {
-		#if BEAMIO_TEST_HOOKS
-		guard Self.testPrewarmEnabled else { return }
-		#endif
 		ensureReady { _ in }
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: lets `prewarm` boot the page.
-	static var testPrewarmEnabled = false
-	#endif
 
 	public func ensureReady(completion: @escaping (Bool) -> Void) {
 		ensureReadyResult { completion((try? $0.get()) != nil) }
@@ -156,12 +117,6 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 				DispatchQueue.main.async { completion(result) }
 			}
 		}
-		#if BEAMIO_TEST_HOOKS
-		if Self.testForceNotReady {
-			finish(notReady)
-			return
-		}
-		#endif
 		if ready {
 			finish(.success(()))
 			return
@@ -186,16 +141,7 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 	private func armBootTimer() {
 		let generation = self.generation
 		var limit = hasBeenReady ? Self.bootTimeout(foreground: Self.appIsActive()) : Self.firstBootTimeout
-		#if BEAMIO_TEST_HOOKS
-		limit *= Self.testBootTimeoutScale
-		#endif
-		#if BEAMIO_TEST_HOOKS
-		let forcedFailure = self.isTestHost && Self.testBootFailuresRemaining > 0
-		if forcedFailure { Self.testBootFailuresRemaining -= 1 }
-		let fireAfter: TimeInterval = forcedFailure ? 0.01 : limit
-		#else
 		let fireAfter: TimeInterval = limit
-		#endif
 		// The host is a process-wide singleton: a strong capture leaks nothing.
 		DispatchQueue.main.asyncAfter(deadline: .now() + fireAfter) {
 			guard !self.ready, generation == self.generation else { return }
@@ -274,7 +220,7 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 	static func appIsActive() -> Bool {
 		#if canImport(UIKit)
 		return Thread.isMainThread ? UIApplication.shared.applicationState == .active : true
-		#else
+#else
 		return true
 		#endif
 	}
@@ -288,7 +234,7 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 		case .background: return "background"
 		@unknown default: return "?"
 		}
-		#else
+#else
 		return "-"
 		#endif
 	}
@@ -601,17 +547,9 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 	/// sign / encrypt / decrypt failed until the app was relaunched (inbound
 	/// messages were dropped meanwhile). Rebuild it instead.
 	public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-		#if BEAMIO_TEST_HOOKS
-		terminationCount += 1
-		#endif
 		resetHost(reason: "web content process terminated")
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: times the WebView's content process was reported terminated, the one event that says a kill took effect, unlike `resetCount`, which also
-	/// moves for a boot timeout, a foreground probe, a teardown or a failed call. Written on the main queue and read by the test: a diagnostic, not a gate.
-	private(set) var terminationCount = 0
-	#endif
 
 	/// Times the host was rebuilt (diagnostics only).
 	public private(set) var resetCount = 0
@@ -660,18 +598,6 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 		DispatchQueue.main.async { shared.bootstrapIfNeeded() }
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: a host of its own, so a test starts from a cold boot.
-	static func makeForTests() -> BeamioOpenPgpHost {
-		let host = BeamioOpenPgpHost()
-		host.isTestHost = true
-		return host
-	}
-	/// Only a test host takes the forced failures, so the shared host (a warm-up in another test) cannot consume them.
-	private var isTestHost = false
-	/// Test build only: the next boots fail at once (their timer fires), to test the single automatic retry and the error after it.
-	static var testBootFailuresRemaining = 0
-#endif
 	/// Sign / verify / address. Measured on a Mac (real WKWebView, warm): 5 ms;
 	/// the iPhone SE's whole dialer cancel (sign + two encrypts) logs 60–120 ms.
 	static let quickTimeout: TimeInterval = 4

@@ -39,10 +39,6 @@ enum BeamioPwaWalletSync {
 	}
 
 	private static let lock = NSLock()
-	#if BEAMIO_TEST_HOOKS
-	/// Test only (r1): receives the account of each sync that now holds the mnemonic (a plaintext, or an envelope the passcode opened), in place of the warm-up.
-	static var warmUpRecorderForTests: ((String) -> Void)?
-	#endif
 	/// The most recent accepted seq of `pwaWalletSync` and `pwaEmptySignal` (第 56(1) 项). Process memory only: it restarts at zero (第 56(2) 项).
 	private static var lastAcceptedSeq: Int64?
 
@@ -268,12 +264,6 @@ enum BeamioPwaWalletSync {
 	/// r1 (decision 5): the warm-up of an account whose mnemonic the SDK holds now (a plaintext, or an envelope the passcode opened). The SDK does it on its own; the shell
 	/// does not watch it. The chat init with the identity data is still the page's (unchanged).
 	static func warmAfterAccept(_ eoa: String) {
-		#if BEAMIO_TEST_HOOKS
-		if let recorder = warmUpRecorderForTests {
-			recorder(eoa.lowercased())
-			return
-		}
-		#endif
 		_ = BeamioConetChatModule.startFromStore(reason: "pwaWalletSync")
 	}
 
@@ -669,17 +659,9 @@ enum BeamioPwaWalletSync {
 		return pointer
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test seam only: the tests of the withdrawn overwrite and sealing format (never published) switch it on. The default is off,
-	/// which is the production behaviour: a phrase goes into the no-passcode set storage.
-	static var legacyPhraseWriteForTests = false
-#endif
 
 	/// The write of a validated phrase from the trusted bridge (the no-passcode state, finalized section 1): into the set storage, never as a device record.
 	private static func phraseWrite(phrase: String, derived: (eoa: String, key: Data), store: BeamioChatWalletKeyStoring) -> SyncWrite {
-		#if BEAMIO_TEST_HOOKS
-		if legacyPhraseWriteForTests { return syncWrite(phrase: phrase, derived: derived, store: store) }
-		#endif
 		guard let raw = store as? BeamioChatRawItemStoring else { return .failed("internal_state") }
 		switch BeamioMnemonicSets.save(phrase: phrase, store: raw, utc: BeamioNativeKeyImport.utcSeconds(Date())) {
 		case .updated: return .updated

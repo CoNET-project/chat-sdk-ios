@@ -31,20 +31,11 @@ enum BeamioConetChatInboxStore {
 	private static let lock = NSLock()
 	static let maxRecords = 50000
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: every write fails.
-	static var failWrites = false
-	/// Test build only: every read is unreadable.
-	static var failReads = false
-#endif
 
 	private static var fileURL: URL? { BeamioInboxFile.folder?.appendingPathComponent("inbox_v1.json") }
 
 	private static func load() -> Load {
 		guard let url = fileURL else { return .unreadable }
-#if BEAMIO_TEST_HOOKS
-		if failReads { return .unreadable }
-#endif
 		let data: Data
 		switch BeamioInboxFile.read(url) {
 		case .missing: return .rows([], quarantined: [])
@@ -96,9 +87,6 @@ enum BeamioConetChatInboxStore {
 
 	private static func save(_ entries: [Entry], quarantined: [Any]) -> Bool {
 		guard let url = fileURL else { return false }
-#if BEAMIO_TEST_HOOKS
-		if failWrites { return false }
-#endif
 		var rows: [Any] = entries.map { e -> [String: Any] in
 			["h": e.armorHash, "a": e.confirmed ? "" : e.armor, "v": e.viaDomain, "t": e.at, "c": e.confirmed, "s": e.serverAcked]
 		}

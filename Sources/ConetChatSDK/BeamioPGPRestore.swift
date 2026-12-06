@@ -211,27 +211,15 @@ enum BeamioPGPRestoreCommands {
 
 	/// The migration of the account is pending (spec): a write must not overwrite its copy. Test builds may set it (`testMigrationPending`).
 	static func migrationPending(eoa: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if let forced = testMigrationPending { return forced }
-		#endif
 		return BeamioPgpMigrationImport.isPending(eoa: eoa)
 	}
 
 	/// The record as the read-back sees it. A test build may change the result, or the store, during the read-back.
 	private static func readBackRecord(eoa: String) -> BeamioChatPgpKeychain.Secrets? {
 		let back = BeamioChatPgpKeychain.load(eoa: eoa)
-		#if BEAMIO_TEST_HOOKS
-		if let override = testReadBackOverride { return override(back) }
-		#endif
 		return back
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test seam: the read-back result, as the test sets it. The closure may also change the store, to simulate a failure during the read-back.
-	static var testReadBackOverride: ((BeamioChatPgpKeychain.Secrets?) -> BeamioChatPgpKeychain.Secrets?)?
-	/// Test seam: the migration pending state that the write judges, when set.
-	static var testMigrationPending: Bool?
-	#endif
 
 	/// The read-back of the record just written. A mismatch puts back the scoped record the account had
 	/// before the write (`previous`, from `scopedSnapshot`; empty when it had none), so the record of the account is exactly what it was. The

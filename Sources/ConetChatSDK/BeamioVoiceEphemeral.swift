@@ -43,14 +43,6 @@ public enum BeamioVoiceEphemeral {
 	/// The longest life of a registration: expiresAt is at most now plus 24 hours.
 	static let maxTTLSeconds: Int64 = 86400
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: makes the key generation of a registration fail.
-	static var testFailKeyGeneration = false
-
-	/// Test hook only: the clock of the registration and of the expiry checks. nil reads the system clock.
-	static var testClock: Int64?
-	static var testBeforePrepareCommit: (() -> Void)?
-	#endif
 
 	/// Must run under `lock`: overwrites every secret of the entry with zeros and removes it.
 	private static func dropLocked(_ sid: String) {
@@ -69,9 +61,6 @@ public enum BeamioVoiceEphemeral {
 
 	/// The current unix time in seconds, for the expiry rules.
 	static func now() -> Int64 {
-		#if BEAMIO_TEST_HOOKS
-		if let testClock { return testClock }
-		#endif
 		return Int64(Date().timeIntervalSince1970)
 	}
 
@@ -130,18 +119,6 @@ public enum BeamioVoiceEphemeral {
 		return .registered(temp: temp)
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Sets the key of `sid` with no expiry (the test seams). The key must be a valid secp256k1 key.
-	@discardableResult
-	static func register(sid: String, privateKey: [UInt8]) -> Bool {
-		guard isSid(sid), BeamioNativeEthSigner.isValidKey(privateKey) else { return false }
-		lock.lock()
-		dropLocked(sid)
-		keys[sid] = Entry(key: Data(privateKey), expiresAt: Int64.max)
-		lock.unlock()
-		return true
-	}
-	#endif
 
 	/// The channel ended: its key bytes are overwritten with zeros and the key is dropped. A `sid` with no key is a no-op.
 	///
@@ -169,10 +146,6 @@ public enum BeamioVoiceEphemeral {
 		lock.unlock()
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: how many channel keys are held in memory.
-	static var heldCountForTests: Int { lock.lock(); defer { lock.unlock() }; return keys.count }
-	#endif
 
 	/// The voiceListen signature for `sid`: `{temp, tempSig}` with `temp` the lowercase address of T. An expired key is not used.
 	static func sign(sid: String, wk: String, relayKeyId: String, timestamp: Int) -> Result<(temp: String, tempSig: String), Failure> {
@@ -186,15 +159,6 @@ public enum BeamioVoiceEphemeral {
 		return .success((temp, signature))
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only (project owner's alternative A, 2026-11-21): no release code can read T out; the accept text of T stays for the legacy seal tests.
-	/// The accept-text form of T (`0x` + hex) for `voiceEphemeralSeal`, for a live registration. The caller seals it at once.
-	static func acceptText(sid: String) -> Result<String, Failure> {
-		guard var key = liveKey(sid: sid) else { return .failure(.unknownChannel) }
-		defer { BeamioNativeEthSigner.wipe(&key) }
-		return .success("0x" + key.map { String(format: "%02x", $0) }.joined())
-	}
-	#endif
 
 	// MARK: - Per-call channel keys (v109 section 119)
 
@@ -251,9 +215,6 @@ public enum BeamioVoiceEphemeral {
 		var publicArmor: String?
 		var pgpKeyID: String?
 		if needPgp {
-			#if BEAMIO_TEST_HOOKS
-			if testFailKeyGeneration { return .failure(.keygenFailed) }
-			#endif
 			guard BeamioPGPNative.available, case .success(let pair) = BeamioPGPNative.generateKeyPair(name: "beamio-call-" + sid.prefix(8)),
 			      let identity = BeamioPGPBackup.keyIdentity(armor: pair.publicArmor)
 			else { return .failure(.keygenFailed) }
@@ -266,9 +227,6 @@ public enum BeamioVoiceEphemeral {
 			guard fingerprint.count == 40 else { return .failure(.keygenFailed) }
 		}
 		let expires = now() + maxTTLSeconds
-		#if BEAMIO_TEST_HOOKS
-		testBeforePrepareCommit?()
-		#endif
 		lock.lock()
 		if keys[sid] != nil || cancelledPreparing.contains(generation) {
 			lock.unlock()
@@ -401,9 +359,6 @@ public enum BeamioVoiceEphemeral {
 
 	/// A new random valid key. The caller wipes it.
 	private static func newKey() -> [UInt8]? {
-		#if BEAMIO_TEST_HOOKS
-		if testFailKeyGeneration { return nil }
-		#endif
 		var key = [UInt8](repeating: 0, count: 32)
 		repeat {
 			guard SecRandomCopyBytes(kSecRandomDefault, key.count, &key) == errSecSuccess else { return nil }

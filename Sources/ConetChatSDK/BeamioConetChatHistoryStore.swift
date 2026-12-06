@@ -171,15 +171,6 @@ public final class BeamioConetChatHistoryStore {
 		}
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook: puts a master into a ready store, as a successful `prepare` would.
-	func setMasterForTests(_ value: Data) {
-		stateLock.lock()
-		master = value
-		readyFlag = true
-		stateLock.unlock()
-	}
-	#endif
 
 	/// Whether the master is held in memory (tests).
 	var holdsMasterForTests: Bool {
@@ -749,12 +740,6 @@ public final class BeamioConetChatHistoryStore {
 
 	// MARK: - Signing
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: the self-signature the store makes at prepare.
-	func testSelfSign() throws -> String {
-		try awaitEip191(eoa)
-	}
-#endif
 
 	private func awaitEip191(_ message: String) throws -> String {
 		// the record is signed for the store's account, and only while that account is the signer.

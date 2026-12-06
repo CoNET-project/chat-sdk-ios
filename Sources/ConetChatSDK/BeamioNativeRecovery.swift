@@ -122,7 +122,7 @@ public enum BeamioNativeRecovery {
 			if failure != nil { return .failure(.parameters) }
 			guard let out, out.count == 32 else { return .failure(.parameters) }
 			return .success(Array(out))
-			#else
+#else
 			_ = (password, salt, m, t, p)
 			return .failure(.unavailable)
 			#endif

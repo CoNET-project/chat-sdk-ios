@@ -22,22 +22,12 @@ enum BeamioMailboxRouteReadiness {
 		}
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	static var testKeyIdentity: ((String) -> (fingerprint: String, subkeyKeyID: String)?)?
-	static var testEncryptionRecipient: ((String) -> String?)?
-	#endif
 
 	static func keyIdentity(_ armor: String) -> (fingerprint: String, subkeyKeyID: String)? {
-		#if BEAMIO_TEST_HOOKS
-		if let testKeyIdentity { return testKeyIdentity(armor) }
-		#endif
 		return BeamioPGPBackup.keyIdentity(armor: armor)
 	}
 
 	private static func encryptionRecipient(_ armor: String) -> String? {
-		#if BEAMIO_TEST_HOOKS
-		if let testEncryptionRecipient { return testEncryptionRecipient(armor) }
-		#endif
 		// The native backend selects the usable encryption key. Inspect its sole recipient,
 		// since taking the first packet ID would also accept signing-only or unusable subkeys.
 		guard let ciphertext = BeamioPGPNative.encryptArmored(publicArmor: armor, plaintext: Data([0])),
@@ -47,20 +37,13 @@ enum BeamioMailboxRouteReadiness {
 	}
 
 	static func read(eoa: String) -> Result<VerifiedRoute?, Error> {
-#if BEAMIO_QA
-		return BeamioMailboxRouteQAScope.bindRead { readUnlogged(eoa: eoa) }
-#else
 		return readUnlogged(eoa: eoa)
-#endif
 	}
 
-	/// The body of `read`, unchanged. Under BEAMIO_QA the stages record their codes through `BeamioMailboxRouteQAScope`.
+	/// The body of `read`.
 	static func readUnlogged(eoa: String) -> Result<VerifiedRoute?, Error> {
 		guard eoa == eoa.lowercased(), let call = BeamioOwnRouteCheck.searchKeyCallData(eoa: eoa)
 		else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.callBuild)
-#endif
 			return .failure(AddressPGPChain.ReadError.malformed)
 		}
 		// Do not reuse AddressPGPChain.configuration: its contract comes from page init.
@@ -69,18 +52,12 @@ enum BeamioMailboxRouteReadiness {
 			rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		)
 		guard config.isUsable else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.configUnusable)
-#endif
 			return .failure(AddressPGPChain.ReadError.unconfigured)
 		}
 		return AddressPGPChain.validatedBlock(using: config).flatMap { block in
 			AddressPGPChain.rpc("eth_call", [["to": config.contract, "data": call], block], using: config).flatMap { value in
 				guard let text = value as? String, let bytes = AddressPGPChain.rpcBytes(fromHex: text)
 				else {
-#if BEAMIO_QA
-					BeamioMailboxRouteQAScope.record(.callResultMalformed)
-#endif
 					return .failure(AddressPGPChain.ReadError.malformed)
 				}
 				return decode(bytes, eoa: eoa)
@@ -92,9 +69,6 @@ enum BeamioMailboxRouteReadiness {
 		let malformed = AddressPGPChain.ReadError.malformed
 		guard bytes.count >= 160, let online = AddressPGPChain.word(bytes, at: 128), online == 0 || online == 1
 		else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.decodeHeader)
-#endif
 			return .failure(malformed)
 		}
 		var offset = 160
@@ -103,18 +77,12 @@ enum BeamioMailboxRouteReadiness {
 			guard AddressPGPChain.word(bytes, at: headOffset) == offset,
 			      let (field, end) = AddressPGPChain.decodedString(bytes, headOffset: headOffset, minimumOffset: 160)
 			else {
-#if BEAMIO_QA
-				BeamioMailboxRouteQAScope.record(.decodeField)
-#endif
 				return .failure(malformed)
 			}
 			fields.append(field)
 			offset = end
 		}
 		guard offset == bytes.count else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.decodeTail)
-#endif
 			return .failure(malformed)
 		}
 		let noRoute = fields[2].isEmpty && fields[3].isEmpty && online == 0
@@ -122,9 +90,6 @@ enum BeamioMailboxRouteReadiness {
 		guard let userID = keyID(fields[0]), let userArmor = publicArmor(fields[1]),
 		      let user = keyIdentity(userArmor), keyID(user.subkeyKeyID) == userID,
 		      let userFingerprint = fingerprint(user.fingerprint) else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.decodeUser)
-#endif
 			return .failure(malformed)
 		}
 		if noRoute { return .success(nil) }
@@ -133,9 +98,6 @@ enum BeamioMailboxRouteReadiness {
 		      routeID != String(primary.suffix(16)), routeID != String(primary.prefix(16)),
 		      keyID(route.subkeyKeyID) == routeID,
 		      encryptionRecipient(routeArmor) == routeID else {
-#if BEAMIO_QA
-			BeamioMailboxRouteQAScope.record(.decodeRoute)
-#endif
 			return .failure(malformed)
 		}
 		return .success(VerifiedRoute(eoa: eoa, userFingerprint: userFingerprint, userSubkeyID: userID, routeKeyID: routeID, routeArmor: routeArmor))

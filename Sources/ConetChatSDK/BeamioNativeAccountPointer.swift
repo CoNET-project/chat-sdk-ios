@@ -5,14 +5,8 @@ import Foundation
 /// cleared when the identity is cleared. It is kept in UserDefaults, so a cold start with a record is G1, not G0.
 public enum BeamioNativeAccountPointer {
 	/// Test seam: tests use their own defaults. The app uses the standard defaults.
-	/// A test-hook build (BEAMIO_TEST_HOOKS) defaults to an in-memory defaults object of its own, fresh for each test process, so no test writes the test host's standard defaults and no
-	/// preferences file is left behind (an earlier version used a named suite per process, which left one plist in ~/Library/Preferences for every test process).
 	public static var defaults: BeamioDefaultsStoring = {
-		#if BEAMIO_TEST_HOOKS
-		return BeamioMemoryDefaults()
-		#else
 		return UserDefaults.standard
-		#endif
 	}()
 	private static let key = "beamio.native.account.v1"
 

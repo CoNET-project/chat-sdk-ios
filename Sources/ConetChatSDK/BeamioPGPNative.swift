@@ -4,11 +4,10 @@ import X19
 #endif
 
 /// Gate for the native OpenPGP layer. The library is approved (X-19, gopenpgp v3.5.2).
-/// `available` is open only in the QA build: there the mailbox listen decrypts inbound
-/// frames natively. Release and Store builds keep it closed. `linked` says whether the X-19 xcframework is part of this build.
+/// `available` is open in every build in which the X-19 xcframework is linked. `linked` says whether it is part of this build.
 public enum BeamioPGPNative {
 	/// Native inbound decrypt gate. Open in every build in which the X-19 framework is linked (`linked`), Release and store builds included
-	/// It does not depend on the QA flag. A build without X-19 is closed, and the listen reports
+	/// A build without X-19 is closed, and the listen reports
 	/// `pendingCode` (`pgp_native_pending`) as its reason.
 	public static var available: Bool {
 		linked
@@ -18,25 +17,17 @@ public enum BeamioPGPNative {
 
 	/// True when the X-19 xcframework is linked into this build. macOS test builds do not link it.
 	public static var linked: Bool {
-		#if BEAMIO_TEST_HOOKS
-		if let forced = linkedOverrideForTests { return forced }
-		#endif
 		return actuallyLinked
 	}
 
 	private static var actuallyLinked: Bool {
 		#if canImport(X19)
 		return true
-		#else
+#else
 		return false
 		#endif
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only (BEAMIO_TEST_HOOKS): forces `linked` (and so `available`) to a value, so the shell can test "X-19 not linked: no WebView
-	/// fallback". nil restores the real value. The hook does not exist in release or store builds, so production behaviour is unchanged.
-	public static var linkedOverrideForTests: Bool?
-	#endif
 
 	/// The native decrypt's outcome (steps 5 and 6). `notUTF8`: a binary literal that is not valid UTF-8.
 	enum DecryptOutcome: Equatable {
@@ -56,7 +47,7 @@ public enum BeamioPGPNative {
 		let pub = X19PublicArmor(priv, &pubFailure) as String
 		if let pubFailure { return .failure(pubFailure) }
 		return .success((priv, pub))
-		#else
+#else
 		_ = name
 		return .failure(NSError(domain: "BeamioPGPNative", code: -1, userInfo: [NSLocalizedDescriptionKey: pendingCode]))
 		#endif
@@ -71,7 +62,7 @@ public enum BeamioPGPNative {
 		let plain = X19DecryptArmoredText(privateArmor, armoredMessage, &failure) as String
 		guard let failure else { return .plain(Data(plain.utf8)) }
 		return failure.localizedDescription.contains("not_utf8") ? .notUTF8 : .failed
-		#else
+#else
 		_ = (privateArmor, armoredMessage)
 		return .failed
 		#endif
@@ -83,14 +74,9 @@ public enum BeamioPGPNative {
 		var failure: NSError?
 		let armored = X19EncryptArmored(publicArmor, plaintext, &failure) as String
 		return failure == nil ? armored : nil
-		#else
+#else
 		_ = (publicArmor, plaintext)
 		return nil
 		#endif
 	}
-	#if BEAMIO_TEST_HOOKS
-	static func encryptArmoredForTests(publicArmor: String, plaintext: Data) -> String? {
-		encryptArmored(publicArmor: publicArmor, plaintext: plaintext)
-	}
-	#endif
 }

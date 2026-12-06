@@ -837,7 +837,7 @@ public enum BeamioPgpMigrationImport {
 		} catch {
 			return .failed
 		}
-		#else
+#else
 		_ = (point, env)
 		return .proceed
 		#endif
@@ -893,7 +893,7 @@ public enum BeamioPgpMigrationImport {
 			let subkey = X19FirstSubkeyKeyID(armor, &subkeyFailure) as String
 			guard subkeyFailure == nil, !subkey.isEmpty else { return nil }
 			return (fingerprint, subkey)
-			#else
+#else
 			_ = armor
 			return nil
 			#endif
@@ -914,7 +914,7 @@ public enum BeamioPgpMigrationImport {
 			let signature = X19SignDetached(privateArmor, data, &failure) as String
 			guard failure == nil, !signature.isEmpty else { return nil }
 			return signature
-			#else
+#else
 			_ = (privateArmor, data)
 			return nil
 			#endif
@@ -926,7 +926,7 @@ public enum BeamioPgpMigrationImport {
 			var failure: NSError?
 			let succeeded = X19VerifyDetached(publicArmor, data, signature, &valid, &failure)
 			return succeeded && failure == nil && valid.boolValue
-			#else
+#else
 			_ = (publicArmor, data, signature)
 			return false
 			#endif
@@ -1003,22 +1003,9 @@ public enum BeamioPgpMigrationImport {
 		/// The EOAs that have a copy item (N, M, or lastCode) on this device, from the item names only (§25.52PY.8 第 7 項). No value is read.
 		static func accountsWithCopies() -> [String] { accountsWithCopiesChecked() ?? [] }
 
-		#if BEAMIO_TEST_HOOKS
-		/// Test seam: the enumeration of the copies fails (a Keychain query error), so `accountsWithCopiesChecked` answers nil.
-		static var enumerationFailsForTests = false
-		#endif
 
 		/// Same as `accountsWithCopies`, but a query that fails (any status other than success or item not found) answers nil: a failed read, never "no copies" (/// the startup redo reads it fail closed).
 		static func accountsWithCopiesChecked() -> [String]? {
-			#if BEAMIO_TEST_HOOKS
-			if enumerationFailsForTests { return nil }
-			if let memory = BeamioChatPgpKeychain.memory {
-				return Array(Set(memory.values.keys.compactMap { key -> String? in
-					guard key.hasSuffix("|" + stagedField) || key.hasSuffix("|" + markerField) || key.hasSuffix("|" + lastCodeField) else { return nil }
-					return String(key.split(separator: "|", maxSplits: 1).first ?? "").split(separator: ":").first.map { String($0) }
-				})).sorted()
-			}
-			#endif
 			let query: [String: Any] = [
 				kSecClass as String: kSecClassGenericPassword,
 				kSecAttrService as String: service,
@@ -1042,11 +1029,6 @@ public enum BeamioPgpMigrationImport {
 		/// Whether any PGP copy (N, the staged record, or the marker M) is present for any account (the no-account residual check).
 		/// Enumeration only: no value is read. An item that cannot be enumerated counts as present (fail closed).
 		static func residualCopiesPresent() -> Bool {
-			#if BEAMIO_TEST_HOOKS
-			if let memory = BeamioChatPgpKeychain.memory {
-				return memory.values.keys.contains { $0.hasSuffix("|" + stagedField) || $0.hasSuffix("|" + markerField) }
-			}
-			#endif
 			let query: [String: Any] = [
 				kSecClass as String: kSecClassGenericPassword,
 				kSecAttrService as String: service,
@@ -1064,9 +1046,6 @@ public enum BeamioPgpMigrationImport {
 		}
 
 		private func readRaw(_ account: String) -> String? {
-			#if BEAMIO_TEST_HOOKS
-			if let memory = BeamioChatPgpKeychain.memory { return memory.values[account] }
-			#endif
 			let query: [String: Any] = [
 				kSecClass as String: kSecClassGenericPassword,
 				kSecAttrService as String: Self.service,
@@ -1081,12 +1060,6 @@ public enum BeamioPgpMigrationImport {
 
 		/// A single item update. The old value stays when the update fails; an item is added only when none exists.
 		private func writeRaw(_ value: String, account: String) -> Bool {
-			#if BEAMIO_TEST_HOOKS
-			if let memory = BeamioChatPgpKeychain.memory {
-				memory.values[account] = value
-				return true
-			}
-			#endif
 			guard let data = value.data(using: .utf8) else { return false }
 			let query: [String: Any] = [
 				kSecClass as String: kSecClassGenericPassword,
@@ -1103,12 +1076,6 @@ public enum BeamioPgpMigrationImport {
 		}
 
 		private func deleteRaw(_ account: String) {
-			#if BEAMIO_TEST_HOOKS
-			if let memory = BeamioChatPgpKeychain.memory {
-				memory.values[account] = nil
-				return
-			}
-			#endif
 			let query: [String: Any] = [
 				kSecClass as String: kSecClassGenericPassword,
 				kSecAttrService as String: Self.service,
@@ -1118,18 +1085,3 @@ public enum BeamioPgpMigrationImport {
 		}
 	}
 }
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.update(query, attributesToUpdate)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-#endif

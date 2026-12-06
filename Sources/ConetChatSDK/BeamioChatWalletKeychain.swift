@@ -168,12 +168,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 		}
 		let record: [String: Any] = ["v": 2, "eoa": owner, "mode": mode, "blob": blob.base64EncodedString()]
 		guard let data = try? JSONSerialization.data(withJSONObject: record) else { return false }
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.put(service, Self.walletKeyAccount(owner), data)
-			return true
-		}
-		#endif
 		// An existing item is updated in place: a delete and add would reset its creation time, which orders the silent selection (Y.163 第 5 項).
 		let query = baseQuery(account: Self.walletKeyAccount(owner))
 		let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -197,14 +191,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 		case .retired: return .absent
 		case .retiredUnverified, .unknown: return .unreadable
 		}
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			guard BeamioChatWalletTestMemory.get(service, Self.walletKeyAccount(owner)) != nil else { return .absent }
-			guard var key = readWithoutUI(eoa: eoa) else { return .unreadable }
-			BeamioNativeWallet.wipe(&key)
-			return .present
-		}
-		#endif
 		// Y.163 (iOS review 2026-11-17, condition b): the production probe and the value read both suppress the authentication UI. A protected item
 		// answers unreadable and never prompts. The probe's mapping is `probeAnswer`, the query is `stateProbeQuery`; both are tested without the Keychain.
 		var item: CFTypeRef?
@@ -238,11 +224,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// Any wallet key item of this service, for any account. Only the account names are read, never a value. An enumeration that
 	/// fails for any reason other than "no item" answers true: the store cannot say that it holds no key.
 	public func hasAnyKeyRecord() -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			return BeamioChatWalletTestMemory.accounts(service).contains { $0.hasPrefix("walletKey:") && !isRetiredLegacy(String($0.dropFirst("walletKey:".count))) }
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -270,18 +251,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// Attributes only: the account name of each record. The per-account item names its owner; the legacy single item does not, so it
 	/// is nil (fail closed) rather than decrypted to find its owner.
 	public func enumerateKeyOwners() -> [String]? {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			var owners: [String] = []
-			for account in BeamioChatWalletTestMemory.accounts(service) {
-				if account == Self.legacyAccount { return nil }
-				guard account.hasPrefix(Self.perAccountPrefix) else { continue }
-				let owner = String(account.dropFirst(Self.perAccountPrefix.count))
-				if !isRetiredLegacy(owner) { owners.append(owner) }
-			}
-			return owners
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -309,19 +278,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// The creation time of each per-account item (attributes only). The legacy single item has no owner in its attributes, so a store that
 	/// holds it cannot name its creation times: nil (fail closed).
 	public func enumerateKeyCreations() -> [BeamioChatKeyCreation]? {
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			var out: [BeamioChatKeyCreation] = []
-			for account in BeamioChatWalletTestMemory.accounts(service) {
-				if account == Self.legacyAccount { return nil }
-				guard account.hasPrefix(Self.perAccountPrefix) else { continue }
-				let owner = String(account.dropFirst(Self.perAccountPrefix.count))
-				if isRetiredLegacy(owner) { continue }
-				out.append(BeamioChatKeyCreation(owner: owner, created: BeamioChatWalletTestMemory.created(service, account)))
-			}
-			return out
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -346,23 +302,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	}
 
 	public func enumerateKeyEntries() -> [BeamioChatKeyEntryCheck]? {
-		#if BEAMIO_TEST_HOOKS
-		BeamioKeychainCounters.bumpEntryEnumerations()
-		#endif
-		#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			var out: [BeamioChatKeyEntryCheck] = []
-			for account in BeamioChatWalletTestMemory.accounts(service) {
-				if account == Self.legacyAccount {
-					out.append(.unavailable)
-				} else if account.hasPrefix(Self.perAccountPrefix) {
-					let owner = String(account.dropFirst(Self.perAccountPrefix.count))
-					if !isRetiredLegacy(owner) { out.append(checkPerAccountItem(owner: owner)) }
-				}
-			}
-			return out
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -389,9 +328,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 
 	/// One item per account. The record must name its owner, and the key it holds must derive the address.
 	private func checkPerAccountItem(owner: String) -> BeamioChatKeyEntryCheck {
-		#if BEAMIO_TEST_HOOKS
-		BeamioKeychainCounters.bumpEntryChecks()
-		#endif
 		guard let raw = copyItemData(account: Self.walletKeyAccount(owner)) else { return .unavailable }
 		guard let obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
 			  obj["eoa"] as? String == owner,
@@ -438,10 +374,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	}
 
 	private func copyItemData(account: String) -> Data? {
-		BeamioKeyJudgementDiagnostics.note(.keyRecordReads)
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return BeamioChatWalletTestMemory.get(service, account) }
-		#endif
 		var query = baseQuery(account: account)
 		query[kSecReturnData as String] = true
 		query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -463,13 +395,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 
 	private func readKey(eoa: String, suppressUI: Bool) -> Data? {
 		if case .live = BeamioMnemonicSets.legacyView(store: self, eoa: Self.owner(eoa)) {} else { return nil }
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			let owner = Self.owner(eoa)
-			guard !owner.isEmpty, let stored = BeamioChatWalletTestMemory.get(service, Self.walletKeyAccount(owner)) else { return nil }
-			return BeamioChatWalletTestMemory.keyOf(record: stored, owner: owner)
-		}
-		#endif
 		let owner = Self.owner(eoa)
 		guard !owner.isEmpty else { return nil }
 		var query = baseQuery(account: Self.walletKeyAccount(owner))
@@ -498,11 +423,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// Whether any wallet item of this store exists (an EOA key copy, a mnemonic record, or K), by item name only. An enumeration that fails is true
 	/// (fail closed). No value is read.
 	public func hasAnyWalletItemOrUnreadable() -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			return BeamioChatWalletTestMemory.accounts(service).contains { $0.hasPrefix("walletKey:") || $0.hasPrefix("mnemonic:") || $0.hasPrefix("blobKey:") }
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -527,29 +447,15 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	func deleteUnsnapped(eoa: String) {
 		let owner = Self.owner(eoa)
 		guard !owner.isEmpty else { return }
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.remove(service, Self.walletKeyAccount(owner))
-			return
-		}
-		#endif
 		SecItemDelete(baseQuery(account: Self.walletKeyAccount(owner)) as CFDictionary)
 	}
 
 	/// Clearing identity or unregistering: removes the wallet items W (the mnemonic record, then K, then
 	/// the EOA key item). L, the scoped PGP record, is not touched. Each step is reported: false when any step fails, with no value logged.
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: makes one named step ("mnemonic", "blobKey" or "key") of clearWalletItems fail, so the failure is shown to be reported.
-	static var clearFailStepForTests: String? = nil
-	#endif
 
 	@discardableResult
 	private func clearFailName(_ name: String) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		return Self.clearFailStepForTests == name
-		#else
 		return false
-		#endif
 	}
 
 	@discardableResult
@@ -576,13 +482,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 
 	/// Storage mode of the record ("se" or "keychain"), for diagnostics. Never returns key material.
 	public func storageMode(eoa: String) -> String? {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			guard let stored = BeamioChatWalletTestMemory.get(service, Self.walletKeyAccount(Self.owner(eoa))),
-			      let obj = try? JSONSerialization.jsonObject(with: stored) as? [String: Any] else { return nil }
-			return obj["mode"] as? String
-		}
-		#endif
 		let owner = Self.owner(eoa)
 		var query = baseQuery(account: Self.walletKeyAccount(owner))
 		query[kSecReturnData as String] = true
@@ -607,15 +506,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	/// Persisted phase in its own item. Accounts migrated before phases existed carry the old `migrated:` marker,
 	/// which reads as `complete`.
 	public func migrationPhase(eoa: String) -> BeamioChatMigrationPhase {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			if let stored = BeamioChatWalletTestMemory.get(service, "phase:" + Self.owner(eoa)), let raw = String(data: stored, encoding: .utf8),
-			   let phase = BeamioChatMigrationPhase(rawValue: raw) {
-				return phase
-			}
-			return BeamioChatWalletTestMemory.get(service, "migrated:" + Self.owner(eoa)) != nil ? .complete : .none
-		}
-		#endif
 		var query = baseQuery(account: "phase:" + Self.owner(eoa))
 		query[kSecReturnData as String] = true
 		query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -633,15 +523,6 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
 	}
 
 	public func setMigrationPhase(eoa: String, _ phase: BeamioChatMigrationPhase) -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			let key = "phase:" + Self.owner(eoa)
-			BeamioChatWalletTestMemory.remove(service, key)
-			if phase == .none { return true }
-			BeamioChatWalletTestMemory.put(service, key, Data(phase.rawValue.utf8))
-			return true
-		}
-		#endif
 		let query = baseQuery(account: "phase:" + Self.owner(eoa))
 		SecItemDelete(query as CFDictionary)
 		if phase == .none { return true }
@@ -690,10 +571,6 @@ enum SecureEnclaveWrap {
 	}
 
 	static func wrap(_ data: Data) -> Data? {
-#if BEAMIO_TEST_HOOKS
-		// Test build only: the memory items keep the keys in "keychain" mode, so a test run creates no Secure Enclave key.
-		if BeamioChatWalletTestMemory.on { return nil }
-	#endif
 		guard let priv = existingKey() ?? createKey(), let pub = SecKeyCopyPublicKey(priv) else { return nil }
 		guard SecKeyIsAlgorithmSupported(pub, .encrypt, algorithm) else { return nil }
 		var error: Unmanaged<CFError>?
@@ -701,7 +578,6 @@ enum SecureEnclaveWrap {
 	}
 
 	static func unwrap(_ blob: Data) -> Data? {
-		BeamioKeyJudgementDiagnostics.noteUnlock()
 		guard let priv = existingKey() else { return nil }
 		var error: Unmanaged<CFError>?
 		return SecKeyCreateDecryptedData(priv, algorithm, blob as CFData, &error) as Data?
@@ -811,12 +687,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	}
 
 	private func rawItem(account: String) -> (status: OSStatus, data: Data?) {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			if let stored = BeamioChatWalletTestMemory.get(service, account) { return (errSecSuccess, stored) }
-			return (errSecItemNotFound, nil)
-		}
-		#endif
 		var query = baseQuery(account: account)
 		query[kSecReturnData as String] = true
 		query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -830,9 +700,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	/// The status of the mnemonic item's read: a deterministic failure is an absent item or one that does not decode (errSecDecode); any other status
 	/// (a locked keychain, errSecInteractionNotAllowed, or an unknown error) is transient. The test memory has no keychain status: deterministic.
 	public func mnemonicReadFailureIsTransient(owner rawOwner: String) -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return false }
-#endif
 		let owner = Self.owner(rawOwner)
 		guard !owner.isEmpty else { return true }
 		let got = legacyAwareItem(.mnemonic, owner: owner)
@@ -909,12 +776,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 		// K created here is removed again when the mnemonic write fails, so no K is left without a mnemonic record.
 		let keyExisted = kind == .mnemonic && BeamioWalletCredentialBlob.hasRecord(eoa: owner)
 		if kind == .mnemonic, !BeamioWalletCredentialBlob.createIfMissing(eoa: owner) { return false }
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.put(service, Self.itemAccount(kind, owner: owner), payload)
-			return true
-		}
-		#endif
 		let query = baseQuery(account: Self.itemAccount(kind, owner: owner))
 		// Y.163 第 5a 項: an existing item is updated in place, never deleted and added again, so its creation time (which orders the
 		// silent selection) is kept. A new item is added only when there is nothing to update.
@@ -963,13 +824,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	func deleteItemUnsnapped(_ kind: BeamioChatWalletItemKind, eoa: String) -> Bool {
 		let owner = Self.owner(eoa)
 		guard !owner.isEmpty else { return false }
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			BeamioChatWalletTestMemory.remove(service, Self.itemAccount(kind, owner: owner))
-			if kind == .mnemonic, !BeamioWalletCredentialBlob.delete(eoa: owner) { return false }
-			return true
-		}
-		#endif
 		let status = SecItemDelete(baseQuery(account: Self.itemAccount(kind, owner: owner)) as CFDictionary)
 		// /: K goes with the mnemonic record; a failed K deletion keeps the item failed.
 		if kind == .mnemonic, !BeamioWalletCredentialBlob.delete(eoa: owner) { return false }
@@ -988,18 +842,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	/// The mnemonic items of this service with their creation times. Attributes only: no value is read, no secure element is used.
 	private func mnemonicItemCreations() -> [BeamioChatKeyCreation]? {
 		let prefix = "mnemonic:"
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			return BeamioChatWalletTestMemory.accounts(service).compactMap { account -> BeamioChatKeyCreation? in
-				if let setOwner = BeamioMnemonicSets.setOwner(inAccount: account) {
-					return BeamioChatKeyCreation(owner: setOwner, created: BeamioChatWalletTestMemory.created(service, account))
-				}
-				guard account.hasPrefix(prefix) else { return nil }
-				return BeamioChatKeyCreation(owner: String(account.dropFirst(prefix.count)),
-				                             created: BeamioChatWalletTestMemory.created(service, account))
-			}
-		}
-		#endif
 		let query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -1026,11 +868,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	}
 
 	public func intentOwners() -> [String]? {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on {
-			return BeamioChatWalletTestMemory.accounts(service).compactMap { $0.hasPrefix("intent:") ? String($0.dropFirst("intent:".count)) : nil }
-		}
-		#endif
 		var query: [String: Any] = [
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: service,
@@ -1049,125 +886,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	}
 }
 
-#if BEAMIO_TEST_HOOKS
-/// Test build only: counts the key-record reads of the entry checks, so a test can assert that a judgement does not reach them.
-enum BeamioKeychainCounters {
-	/// The counters are bumped from the product's read paths, which may run on any queue; every access takes `lock`.
-	private static let lock = NSLock()
-	private static var storedEnumerations = 0
-	private static var storedChecks = 0
-	static var entryEnumerations: Int {
-		get { lock.lock(); defer { lock.unlock() }; return storedEnumerations }
-		set { lock.lock(); defer { lock.unlock() }; storedEnumerations = newValue }
-	}
-	static var entryChecks: Int {
-		get { lock.lock(); defer { lock.unlock() }; return storedChecks }
-		set { lock.lock(); defer { lock.unlock() }; storedChecks = newValue }
-	}
-	static func bumpEntryEnumerations() { lock.lock(); defer { lock.unlock() }; storedEnumerations += 1 }
-	static func bumpEntryChecks() { lock.lock(); defer { lock.unlock() }; storedChecks += 1 }
-	static func reset() { lock.lock(); defer { lock.unlock() }; storedEnumerations = 0; storedChecks = 0 }
-}
-#endif
-#if BEAMIO_TEST_HOOKS
-/// Test build only: the wallet service's Keychain items, held in memory. The simulator test host has no Keychain entitlement (-34018), and a test
-/// run must not write the real Keychain. The items are the store items (key, mnemonic, intent, commit, phase), the K records and the recovery-backup
-/// flags, all in the one service. In a test-hook build `items` is held in memory from the start (`[:]`), so every test answers from memory and no
-/// test writes the real Keychain; a test may still set `[:]` in setUp and restore the saved value in tearDown. Each item is keyed by its service
-/// and account. The Security calls of the other files are answered from these items too (see BeamioTestKeychainStore). The product code paths
-/// are not changed.
-enum BeamioChatWalletTestMemory {
-	/// Guards the two stores below. A test reads and writes them on the main thread while a history store prepares on its own queue (TSan: data race on `items`).
-	private static let guardLock = NSLock()
-	private static var storedItems: [String: Data]? = [:]
-	private static var storedCreatedAt: [String: Date] = [:]
-
-	static var items: [String: Data]? {
-		get { guardLock.lock(); defer { guardLock.unlock() }; return storedItems }
-		set { guardLock.lock(); defer { guardLock.unlock() }; storedItems = newValue }
-	}
-
-	static var on: Bool { items != nil }
-
-	private static func slot(_ service: String, _ account: String) -> String { service + "\u{1}" + account }
-
-	static func get(_ service: String, _ account: String) -> Data? { items?[slot(service, account)] }
-
-	/// The creation time of each item, as the Keychain keeps it: set when the item is added, kept by a change of its value.
-	static var createdAt: [String: Date] {
-		get { guardLock.lock(); defer { guardLock.unlock() }; return storedCreatedAt }
-		set { guardLock.lock(); defer { guardLock.unlock() }; storedCreatedAt = newValue }
-	}
-
-	static func put(_ service: String, _ account: String, _ data: Data) {
-		guardLock.lock(); defer { guardLock.unlock() }
-		if storedItems == nil { storedItems = [:] }   // never "off": a write with no items creates them, it does not go to the real Keychain
-		if storedItems?[slot(service, account)] == nil { storedCreatedAt[slot(service, account)] = Date() }
-		storedItems?[slot(service, account)] = data
-	}
-
-	static func remove(_ service: String, _ account: String) {
-		guardLock.lock(); defer { guardLock.unlock() }
-		storedItems?[slot(service, account)] = nil
-		storedCreatedAt[slot(service, account)] = nil
-	}
-
-	static func created(_ service: String, _ account: String) -> Date? {
-		guardLock.lock(); defer { guardLock.unlock() }
-		return storedCreatedAt[slot(service, account)]
-	}
-
-	/// Test only: changes the stored items in place, under the lock. This is the atomic form of `items?[k] = v` and `items?.removeValue(forKey:)`;
-	/// like the optional chain it does nothing while the items are off (nil).
-	static func mutateItems(_ body: (inout [String: Data]) -> Void) {
-		guardLock.lock(); defer { guardLock.unlock() }
-		guard storedItems != nil else { return }
-		body(&storedItems!)
-	}
-
-	/// Test only: sets the creation time of an item already in memory (the ordering of the silent selection needs known times).
-	static func setCreated(_ service: String, _ account: String, _ date: Date?) {
-		guardLock.lock(); defer { guardLock.unlock() }
-		storedCreatedAt[slot(service, account)] = date
-	}
-
-	/// The account names of one service, sorted.
-	static func accounts(_ service: String) -> [String] {
-		let prefix = service + "\u{1}"
-		return (items ?? [:]).keys.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }.sorted()
-	}
-
-	/// The key of a keystore record held in "keychain" mode for its owner. nil for any other record.
-	static func keyOf(record data: Data, owner: String) -> Data? {
-		guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-		      obj["eoa"] as? String == owner, obj["mode"] as? String == "keychain",
-		      let blobText = obj["blob"] as? String, let blob = Data(base64Encoded: blobText), blob.count == 32
-		else { return nil }
-		return blob
-	}
-}
-#endif
-#if BEAMIO_TEST_HOOKS
-// Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
-fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.copyMatching(query, result)
-}
-fileprivate func SecItemAdd(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
-	BeamioTestKeychainStore.add(attributes, result)
-}
-fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.delete(query)
-}
-fileprivate func SecItemUpdate(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
-	BeamioTestKeychainStore.update(query, attributesToUpdate)
-}
-fileprivate func SecKeyCreateRandomKey(_ parameters: CFDictionary, _ error: UnsafeMutablePointer<Unmanaged<CFError>?>?) -> SecKey? {
-	// A test build never creates a Secure Enclave key, whatever `BeamioChatWalletTestMemory.items` holds (nil or not): this answers nil, so the creation of an SE key FAILS.
-	// `BeamioPasscodeKeychainHardware.createKey` then takes its Keychain fallback (SecItemAdd, also answered from the in-memory items, which a first write creates), so `createKey`
-	// still SUCCEEDS in a test build, by the fallback, with nothing written to the real Keychain.
-	BeamioTestKeychainStore.createRandomKey(parameters, error)
-}
-#endif
 
 /// The residue probe of 25.52Y.162. An attribute-only, non-interactive enumeration of the keychain services that hold the residues: the
 /// chat-wallet service by prefix (`mnemonic:`, `commit:`, `intent:`, `walletKey:`), and the chat-pgp and chat-pgp-k services as a whole. No
@@ -1178,10 +896,6 @@ public enum BeamioResidueProbe {
 		case absent, present, failed
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: an answer given by the test in place of the enumeration (the failure cases).
-	public static var overrideForTests: (() -> Result)?
-	#endif
 
 	static let walletService = "com.beamio.beamio.chat-wallet"
 	/// Y.163 r8 第 32 項 行 4: a residue is a mnemonic-channel item only. A private-key record (`walletKey:`) and the PGP services are not residue.
@@ -1227,13 +941,6 @@ public enum BeamioResidueProbe {
 	/// caller passes `ignoringIntents: true`. The intent and the residue themselves are kept.
 	public static func probe(ignoringIntents: Bool) -> Result {
 		if !ignoringIntents { return probe() }
-		#if BEAMIO_TEST_HOOKS
-		if overrideForTests != nil { return probe() }
-		if BeamioChatWalletTestMemory.on {
-			let walletAccounts = BeamioChatWalletTestMemory.accounts(walletService)
-			return hasResidue(in: walletAccounts, prefixes: ["mnemonic:", "commit:"]) ? .present : .absent
-		}
-		#endif
 		guard let walletAccounts = accounts(service: walletService) else { return .failed }
 		if hasResidue(in: walletAccounts, prefixes: ["mnemonic:", "commit:"]) { return .present }
 		for service in pgpServices {
@@ -1243,15 +950,6 @@ public enum BeamioResidueProbe {
 	}
 
 	public static func probe() -> Result {
-		#if BEAMIO_TEST_HOOKS
-		if let overrideForTests { return overrideForTests() }
-		// Test build: the chat-wallet memory answers the probe, so no test asks the real Keychain (the simulator refuses the query, which
-		// would read as a failed probe). The PGP services are not in that memory and are absent here.
-		if BeamioChatWalletTestMemory.on {
-			let walletAccounts = BeamioChatWalletTestMemory.accounts(walletService)
-			return hasResidue(in: walletAccounts, prefixes: walletPrefixes) ? .present : .absent
-		}
-		#endif
 		guard let walletAccounts = accounts(service: walletService) else { return .failed }
 		if hasResidue(in: walletAccounts, prefixes: walletPrefixes) { return .present }
 		// The PGP services are listed so that a failed listing still fails closed, but their items are not residue (Y.163 第 32 項 行 4).
@@ -1314,9 +1012,6 @@ extension BeamioChatRawItemStoring {
 
 extension BeamioChatWalletKeychainStore: BeamioChatRawItemStoring {
 	public func rawAccountNames() -> [String]? {
-#if BEAMIO_TEST_HOOKS
-		if BeamioChatWalletTestMemory.on { return BeamioChatWalletTestMemory.accounts(service) }
-		#endif
 		return BeamioResidueProbe.accounts(service: service)
 	}
 
@@ -1334,12 +1029,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatRawItemStoring {
 	public func rawWrite(account: String, bytes: Data) -> Bool {
 		BeamioNativeKeySnapshot.mutate { () -> Bool in
 			guard !bytes.isEmpty else { return false }
-#if BEAMIO_TEST_HOOKS
-			if BeamioChatWalletTestMemory.on {
-				BeamioChatWalletTestMemory.put(service, account, bytes)
-				return true
-			}
-#endif
 			let query = baseQuery(account: account)
 			let update = SecItemUpdate(query as CFDictionary, [kSecValueData as String: bytes] as CFDictionary)
 			if update == errSecSuccess { return true }
@@ -1354,12 +1043,6 @@ extension BeamioChatWalletKeychainStore: BeamioChatRawItemStoring {
 
 	public func rawDelete(account: String) -> Bool {
 		BeamioNativeKeySnapshot.mutate { () -> Bool in
-#if BEAMIO_TEST_HOOKS
-			if BeamioChatWalletTestMemory.on {
-				BeamioChatWalletTestMemory.remove(service, account)
-				return true
-			}
-#endif
 			let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
 			return status == errSecSuccess || status == errSecItemNotFound
 		}

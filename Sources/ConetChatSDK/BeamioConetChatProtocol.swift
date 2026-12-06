@@ -9,15 +9,10 @@ public enum BeamioConetChatProtocol {
 	public static let protocolVersion = 1
 	/// Oldest protocol version this module still speaks.
 	public static let minProtocolVersion = 1
-	/// The formal version of this package (incremented from 0.2.2, the qa suffix dropped; project rule for Release, 2026-11-16).
+	/// The formal version of this package (incremented from 0.2.2, the pre-release suffix dropped; project rule for Release, 2026-11-16).
 	static let formalVersion = "0.2.3"
-#if BEAMIO_QA_BUILD
-	/// Version of this package. A QA candidate keeps a qa suffix so it cannot be mistaken for a formal build.
-	public static let sdkVersion = "0.2.3-qa.1"
-#else
-	/// Version of this package. A Release build carries the formal version, with no qa suffix.
+	/// Version of this package. A Release build carries the formal version, with no pre-release suffix.
 	public static let sdkVersion = formalVersion
-#endif
 
 	/// Capabilities this module implements (names from the spec's `CHAT_DAEMON_CAPABILITIES`).
 	/// The order is the shared vector's. `history.local.v1`, `history.page.v1` and
@@ -63,15 +58,10 @@ public enum BeamioConetChatProtocol {
 	/// The capability of the native delivery receipt. The page sends `setRoutes` and skips its own receipt only when hello declares it.
 	public static let deliveryReceiptCapability = "receipt.delivery.v1"
 
-	// The native key pair (`identity.kpresent.v1`, `identity.native-keys.v1`) is in `capabilities` above, in the shipped list. It is not a QA
+	// The native key pair (`identity.kpresent.v1`, `identity.native-keys.v1`) is in `capabilities` above, in the shipped list. It is not a
 	// switch: a Release build declares it (project requirement; 25.52Y.119 to Y.121). Its prerequisites are in place: kPresent on the G0
 	// identityPublic answer (25.52Y.90), and the import page's nativeImportResult with the public eoa (25.52Y.95, Y.97).
 
-#if BEAMIO_QA_BUILD
-	/// The QA-only marker literal. Compiled only in the QA configuration, so a store build never contains it. A store export may refuse any binary that contains this text.
-	/// The text occurs only inside the QA conditional block and its tests (git grep).
-	public static let qaBuildMarker = "beamio-sdk-qa-only-marker"
-#endif
 
 	/// The native app that is installed and running (project owner, 2026-11-21; interface spec v158 section 178, which replaces v157 section 177): `hello`
 	/// reports `nativeApp: {platform: "ios", version, build}`, read at run time in the host process from the HOST app's main bundle
@@ -93,16 +83,9 @@ public enum BeamioConetChatProtocol {
 	/// The Info dictionary of the host app: `Bundle.main`, the process's main bundle, which is the app that embeds the SDK. Only a test build can replace
 	/// it (`hostInfoOverride`); a release build has no such seam.
 	private static func hostInfo() -> [String: Any]? {
-		#if BEAMIO_TEST_HOOKS
-		if let override = hostInfoOverride { return override() }
-		#endif
 		return Bundle.main.infoDictionary
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: stands in for the host Info dictionary. nil restores the real one.
-	static var hostInfoOverride: (() -> [String: Any]?)?
-	#endif
 
 	/// `hello` answer (`ack.result`).
 	public static func helloResult() -> [String: Any] {

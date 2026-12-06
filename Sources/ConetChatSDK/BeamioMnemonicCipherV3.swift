@@ -64,20 +64,4 @@ enum BeamioMnemonicCipherV3 {
 		return .ok
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test only (the iOS end of the interop): seals a phrase into a v3 envelope with a random salt and IV. The product never encrypts a mnemonic: the PWA seals it and the SDK only
-	/// opens it. The result is the envelope object of the eight fields, base64 as the finalized section 2 says.
-	static func sealForTests(phrase: String, passcode: [UInt8], eoa: String, salt: Data? = nil, iv: Data? = nil) -> [String: Any]? {
-		let saltBytes = salt ?? Data((0..<16).map { _ in UInt8.random(in: 0...255) })
-		let ivBytes = iv ?? Data((0..<12).map { _ in UInt8.random(in: 0...255) })
-		let owner = eoa.lowercased()
-		guard case .success(var key) = BeamioArgon2id.deriveV3Key(passcode: passcode, salt: Array(saltBytes)) else { return nil }
-		defer { BeamioNativeWallet.wipe(&key) }
-		guard let nonce = try? AES.GCM.Nonce(data: ivBytes),
-		      let box = try? AES.GCM.seal(BeamioPwaWalletSync.normalized(phrase), using: SymmetricKey(data: key), nonce: nonce, authenticating: Data((aadPrefix + owner).utf8))
-		else { return nil }
-		return ["v": version, "mode": "passcode", "eoa": owner, "kdf": kdfLabel, "salt": saltBytes.base64EncodedString(), "iv": ivBytes.base64EncodedString(),
-		        "alg": algorithm, "ct": (box.ciphertext + box.tag).base64EncodedString()]
-	}
-	#endif
 }

@@ -53,18 +53,8 @@ public final class BeamioConetChatLocalStore {
 
 	/// Default location: Application Support/ConetChat/local-v1 (excluded from backup).
 	public static func defaultRootDirectory() -> URL? {
-		#if BEAMIO_TEST_HOOKS
-		// A test build never uses the product's directory: its local library is in the process's temporary directory.
-		_ = BeamioProductPathGuard.baseline
-		let tmp = FileManager.default.temporaryDirectory
-			.appendingPathComponent("beamio-conetchat-test-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-			.appendingPathComponent("local-v1", isDirectory: true)
-		try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-		return tmp
-		#else
 		guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
 		return base.appendingPathComponent("ConetChat", isDirectory: true).appendingPathComponent("local-v1", isDirectory: true)
-		#endif
 	}
 
 	// MARK: - Lock / unlock

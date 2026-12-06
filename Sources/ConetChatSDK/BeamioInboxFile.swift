@@ -4,17 +4,6 @@ import Foundation
 /// excluded from backup, protected until the first unlock. A write replaces the file only after its new bytes are flushed to disk.
 enum BeamioInboxFile {
 	static var folder: URL? {
-		#if BEAMIO_TEST_HOOKS
-		// A test build never touches the product's files: its inbox, call-signal, owner and roster files live in a directory of this process under the temporary
-		// directory (the same principle as the page-copy store's isolated directory). Tests that name `BeamioInboxFile.folder` follow it.
-		_ = BeamioProductPathGuard.baseline
-		let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("beamio-conetchat-test-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
-		if !FileManager.default.fileExists(atPath: tmp.path) {
-			try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
-			excludeFromBackup(tmp)
-		}
-		return tmp
-		#else
 		guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
 		let f = dir.appendingPathComponent("ConetChat", isDirectory: true)
 		if !FileManager.default.fileExists(atPath: f.path) {
@@ -22,7 +11,6 @@ enum BeamioInboxFile {
 			excludeFromBackup(f)
 		}
 		return f
-		#endif
 	}
 
 	/// Missing is an empty store. Unreadable is not: a writer must not replace the file then.
@@ -73,18 +61,12 @@ enum BeamioInboxFile {
 	@discardableResult
 	static func protectUntilFirstUnlock(_ url: URL) -> Bool {
 		var ok = true
-		#if BEAMIO_TEST_HOOKS
-		if testFailProtection { ok = false }
-		#endif
 		if ok {
 			do { try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path) }
 			catch { ok = false }
 		}
 		protectionLock.lock()
 		if ok { protectionPending.remove(url.path) } else { protectionPending.insert(url.path) }
-		#if BEAMIO_TEST_HOOKS
-		if ok { testProtectionSetCount += 1 }
-		#endif
 		protectionLock.unlock()
 		if !ok { NSLog("[BeamioInboxFile] data-protection class not set (category=protection_set_failed), retry pending") }
 		return ok
@@ -105,14 +87,6 @@ enum BeamioInboxFile {
 		return protectionPending.contains(url.path)
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: the number of successful protection settings (guarded by the protection lock).
-	static var testProtectionSetCount = 0
-	/// Test build only: a process restart forgets the in-memory retry list.
-	static func forgetProtectionStateForTests() { protectionLock.lock(); protectionPending.removeAll(); protectionLock.unlock() }
-	/// Test build only: setting the protection class fails.
-	static var testFailProtection = false
-	#endif
 
 	static func excludeFromBackup(_ url: URL) {
 		var values = URLResourceValues()
@@ -121,17 +95,10 @@ enum BeamioInboxFile {
 		try? u.setResourceValues(values)
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test build only: every removal fails.
-	static var failRemovals = false
-#endif
 
 	/// Removes the file and its temporary copy. True when neither is left: a removal that fails is reported, never swallowed.
 	@discardableResult
 	static func remove(_ url: URL) -> Bool {
-#if BEAMIO_TEST_HOOKS
-		if failRemovals { return false }
-#endif
 		let tmp = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".tmp")
 		let a = removeIfPresent(url)
 		let b = removeIfPresent(tmp)

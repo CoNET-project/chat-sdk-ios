@@ -174,14 +174,6 @@ public final class BeamioPasscodeSession {
 		return incomingCalls[callId]
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook: the storage addresses of the held bundle and mnemonic key.
-	func storedAddressesForTests(eoa: String) -> (bundle: UInt?, mnemonicKey: UInt?) {
-		lock.lock(); defer { lock.unlock() }
-		func address(_ b: [UInt8]?) -> UInt? { b?.withUnsafeBufferPointer { $0.baseAddress.map { UInt(bitPattern: $0) } } }
-		return (address(bundles[eoa.lowercased()]), address(mnemonicKeys[eoa.lowercased()]))
-	}
-	#endif
 
 	/// A copy of the unlocked bundle, or nil while locked. The caller wipes the copy after use.
 	public func bundle(eoa rawEoa: String) -> Data? {
@@ -439,27 +431,12 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		return nil
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test seam only, compiled for the tests and never for a release or store build. The tests of the withdrawn device and passcode record formats set this so that
-	/// those formats stay covered; the default is off, which is the production behaviour of `write` and `delete` below.
-	static var deviceRecordWritesForTests = false
-#endif
 
 	/// project requirement (v281 section 301): a wallet key is no longer written as a device record, because that format was never
 	/// published and has been withdrawn. New records go only into the collection format of v269 (keychain, AfterFirstUnlockThisDeviceOnly, new name prefix);
 	/// until that storage exists this answers `false`, an honest "not writable now", and never falls back to a device record. The published `walletKey`
 	/// item is not overwritten.
 	public func write(eoa rawEoa: String, key: Data) -> Bool {
-		#if BEAMIO_TEST_HOOKS
-		if Self.deviceRecordWritesForTests {
-			// a key write and its snapshot refresh are one critical section (25.52Y.70 第 4 項 (c)).
-			return BeamioNativeKeySnapshot.mutate {
-				let eoa = rawEoa.lowercased()
-				if isPasscodeSet(eoa: eoa) { return false }
-				return writeDeviceRecord(eoa: eoa, key: key)
-			}
-		}
-		#endif
 		_ = (rawEoa, key)
 		return false
 	}
@@ -467,18 +444,6 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 	/// The delete path stays disabled: nothing in any store is removed, the published `walletKey` item included. Only the unlocked
 	/// bundles in memory are forgotten (a logout).
 	public func delete(eoa rawEoa: String) {
-		#if BEAMIO_TEST_HOOKS
-		if Self.deviceRecordWritesForTests {
-			BeamioNativeKeySnapshot.mutate {
-				let eoa = rawEoa.lowercased()
-				records.deleteRecord(eoa: eoa)
-				hardware.deleteKey(eoa: eoa)
-				legacy.delete(eoa: eoa)
-				session.lockAll(reason: .logout)
-			}
-			return
-		}
-		#endif
 		_ = rawEoa
 		BeamioNativeKeySnapshot.mutate {
 			session.lockAll(reason: .logout)
@@ -504,43 +469,6 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		}
 	}
 
-#if BEAMIO_TEST_HOOKS
-// The device-record write is the withdrawn, never-published format. It exists only for the tests of that format and is not compiled into a
-// release or store build.
-	/// Writes a device record for `key`, reads it back, unwraps it and compares it with `key`. Only a verified read-back reports success.
-	/// A failed write or read-back is rolled back: the record is put back as it was (or removed when there was none). Nothing else is deleted,
-	/// and the hardware key is kept (25.52Y.80 第 3 項 (a)).
-	private func writeDeviceRecord(eoa: String, key: Data) -> Bool {
-		guard !key.isEmpty else { return false }
-		let previous = records.readRecord(eoa: eoa)
-		if !hardware.hasKey(eoa: eoa), !hardware.createKey(eoa: eoa) { return false }
-		guard let blob = try? hardware.wrap(key, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa)),
-		      let data = try? JSONEncoder().encode(BeamioPasscodeRecord(mode: "device", salt: nil, blob: blob)),
-		      records.writeRecord(eoa: eoa, data)
-		else {
-			rollbackDeviceRecord(eoa: eoa, previous: previous)
-			return false
-		}
-		guard let raw = records.readRecord(eoa: eoa),
-		      let back = try? JSONDecoder().decode(BeamioPasscodeRecord.self, from: raw),
-		      let unwrapped = try? hardware.unwrap(back.blob, eoa: eoa, aad: BeamioPasscodeWrap.aadH(eoa: eoa)),
-		      unwrapped == key
-		else {
-			rollbackDeviceRecord(eoa: eoa, previous: previous)
-			return false
-		}
-		return true
-	}
-
-	/// The rollback of a device-record write: the record that was there before, or no record when there was none.
-	private func rollbackDeviceRecord(eoa: String, previous: Data?) {
-		if let previous {
-			_ = records.writeRecord(eoa: eoa, previous)
-		} else {
-			records.deleteRecord(eoa: eoa)
-		}
-	}
-#endif
 }
 
 extension BeamioPasscodeVault {

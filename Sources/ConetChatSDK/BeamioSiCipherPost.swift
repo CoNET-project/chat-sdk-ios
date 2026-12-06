@@ -67,14 +67,6 @@ public enum BeamioSiCipherPost {
 			      parts.percentEncodedPath == "/post", parts.query == nil else { return nil }
 			self.url = url
 			self.host = host
-			#if BEAMIO_TEST_HOOKS
-			if ProcessInfo.processInfo.environment["BEAMIO_ISOLATED_V4_TEST"] == "1" {
-				guard ProcessInfo.processInfo.environment["V4_SI_WRAPPED_LOOPBACK"] == "1" else { return nil }
-				endpoint = .hostPort(host: .ipv4(.loopback), port: 18766)
-				tls = false
-				return
-			}
-			#endif
 			endpoint = .hostPort(host: NWEndpoint.Host(host), port: 443)
 			tls = true
 		}
