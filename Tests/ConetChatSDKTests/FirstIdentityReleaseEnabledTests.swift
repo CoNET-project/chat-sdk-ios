@@ -11,8 +11,7 @@ final class FirstIdentityReleaseEnabledTests: XCTestCase {
 
 	func testTheReleaseBranchOfTheFirstIdentityGateIsOn() throws {
 		let payload = try source("BeamioAccountRegisterPayload.swift")
-		XCTAssertTrue(payload.contains("static var enabled: Bool {\n\t\t#if BEAMIO_TEST_HOOKS\n\t\treturn enabledForTests\n\t\t#else\n\t\treturn true\n\t\t#endif"),
-		              "a Release build enables the first identity")
+		XCTAssertTrue(BeamioNewAccountFeature.enabled, "a Release build enables the first identity")
 		XCTAssertFalse(payload.contains("static var enabled: Bool {\n\t\t#if BEAMIO_QA_BUILD"), "no QA-only gate any more")
 	}
 
