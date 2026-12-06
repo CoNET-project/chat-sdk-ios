@@ -73,9 +73,7 @@ final class InitStageLogTests: XCTestCase {
 /// no NSLog line in the conet chat module prints a prefix or a value of an account.
 final class InitLogNoAddressTests: XCTestCase {
 	func testNoNSLogOfTheConetChatModulePrintsAnAccountPrefix() throws {
-		let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
-			.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-			.appendingPathComponent("Sources/ConetChatSDK/BeamioConetChatModule.swift"), encoding: .utf8)
+		let source = try String(contentsOf: SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK/BeamioConetChatModule.swift"), encoding: .utf8)
 		for line in source.components(separatedBy: "\n") where line.contains("NSLog(") {
 			XCTAssertNil(line.range(of: #"prefix\("#), "no address prefix in a log line: \(line)")
 		}

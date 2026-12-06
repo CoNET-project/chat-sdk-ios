@@ -5,8 +5,8 @@ import XCTest
 /// status events are not behind the QA build flag. A test build cannot compile the Release branch, so the Release text is read from the source.
 final class FirstIdentityReleaseEnabledTests: XCTestCase {
 	private func source(_ name: String) throws -> String {
-		let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-		return try String(contentsOf: root.appendingPathComponent("Sources/ConetChatSDK/\(name)"), encoding: .utf8)
+		let root = SdkSourcesRoot.url()
+		return try String(contentsOf: root.appendingPathComponent("ConetChatSDK/\(name)"), encoding: .utf8)
 	}
 
 	func testTheReleaseBranchOfTheFirstIdentityGateIsOn() throws {

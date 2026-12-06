@@ -11,8 +11,8 @@ final class AccountCreateRegisterGateTests: XCTestCase {
 	}
 
 	private func source(_ name: String) throws -> String {
-		let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-		return try String(contentsOf: root.appendingPathComponent("Sources/ConetChatSDK/\(name)"), encoding: .utf8)
+		let root = SdkSourcesRoot.url()
+		return try String(contentsOf: root.appendingPathComponent("ConetChatSDK/\(name)"), encoding: .utf8)
 	}
 
 	func testTheCommandReadsItsOwnGateAndFirstIdentityKeepsTheOldOne() throws {

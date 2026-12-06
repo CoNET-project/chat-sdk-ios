@@ -114,8 +114,7 @@ final class VoiceMailboxGuardTestsIndependent: XCTestCase {
 
 	/// Source guard: no voice command is built or posted by an unsigned route any more, and the shared signed entry carries the guard.
 	func testTheSourceHasNoUnsignedVoicePostAndTheSharedEntryIsGuarded() throws {
-		let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-			.appendingPathComponent("Sources/ConetChatSDK/BeamioConetChatModule.swift")
+		let url = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK/BeamioConetChatModule.swift")
 		guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { throw XCTSkip("SDK sources not readable in this run") }
 		XCTAssertFalse(text.contains("postOpaqueVoiceCommand"), "the unsigned voice POST is gone")
 		XCTAssertFalse(text.contains("hasPrefix(\"voice_\")"), "no case-sensitive prefix route")

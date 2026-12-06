@@ -68,8 +68,7 @@ final class NativeAppVersionTests: XCTestCase {
 
 	/// Source guard (v158 section 178): the host's main bundle is read here, the SDK's resource bundle is not, and no configuration entry exists.
 	func testTheSourceReadsTheMainBundleAndHasNoConfigurationEntry() throws {
-		let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-			.appendingPathComponent("Sources/ConetChatSDK/BeamioConetChatProtocol.swift")
+		let url = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK/BeamioConetChatProtocol.swift")
 		guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { throw XCTSkip("SDK sources not readable in this run") }
 		XCTAssertTrue(text.contains("Bundle.main.infoDictionary"))
 		XCTAssertTrue(text.contains("CFBundleShortVersionString") && text.contains("CFBundleVersion"))

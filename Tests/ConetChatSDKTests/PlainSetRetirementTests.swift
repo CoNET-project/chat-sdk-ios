@@ -622,7 +622,7 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	/// The sources of the sync, the preread and the cleanup open no network connection and write no log line with a secret.
 	func testTheSourcesHaveNoNetworkAndNoSecretLog() throws {
-		let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/ConetChatSDK")
+		let root = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK")
 		for name in ["BeamioPwaWalletSync.swift", "BeamioMnemonicSets.swift", "BeamioMnemonicCipherV3.swift", "BeamioPwaPreread.swift", "BeamioCipherUnlock.swift", "BeamioPasscodeSession.swift", "BeamioChatWalletKeychain.swift"] {
 			var text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
 			// the one existing line that logs the kind of an item that was not removed (a name word only, never a value)

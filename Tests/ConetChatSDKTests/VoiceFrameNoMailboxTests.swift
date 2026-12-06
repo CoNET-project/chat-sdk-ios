@@ -17,9 +17,7 @@ final class VoiceFrameNoMailboxTests: XCTestCase {
 	}
 
 	private func sourceText(_ name: String) throws -> String {
-		let here = URL(fileURLWithPath: #filePath)
-		let url = here.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-			.appendingPathComponent("Sources/ConetChatSDK/\(name)")
+		let url = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK/\(name)")
 		guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
 			throw XCTSkip("the SDK sources are not readable from this test run (\(name))")
 		}

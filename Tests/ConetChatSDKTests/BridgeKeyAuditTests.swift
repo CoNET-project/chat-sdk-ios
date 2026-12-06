@@ -247,9 +247,7 @@ final class BridgeKeyAuditTests: XCTestCase {
 		if let p = ProcessInfo.processInfo.environment["T50_SOURCE_ROOT"], !p.isEmpty {
 			return URL(fileURLWithPath: p)
 		}
-		return URL(fileURLWithPath: #filePath)
-			.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-			.appendingPathComponent("Sources/ConetChatSDK")
+		return SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK")
 	}
 
 	private func hasSwiftFiles(_ root: URL) -> Bool {

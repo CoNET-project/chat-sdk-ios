@@ -210,7 +210,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 
 	/// the new code logs nothing: no NSLog or print in the cipher and set files
 	func testTheCipherAndSetSourcesNeverLog() throws {
-		let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources/ConetChatSDK")
+		let dir = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK")
 		for name in ["BeamioMnemonicCipherV3.swift", "BeamioMnemonicSets.swift", "BeamioArgon2id.swift"] {
 			let text = try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
 			XCTAssertFalse(text.contains("NSLog("), "\(name) has no NSLog")
