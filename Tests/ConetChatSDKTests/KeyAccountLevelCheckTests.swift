@@ -54,7 +54,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		BeamioNativeAccountPointer.set(eoa)
 		BeamioConetChatSignBroker.setSignerEoa(eoa)
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
-		BeamioKeyJudgementDiagnostics.reset()
 	}
 
 	override func tearDown() {

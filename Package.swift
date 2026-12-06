@@ -11,12 +11,6 @@ import Foundation
 let x19Url = "https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.1.10/X19.xcframework.zip"
 let x19Sha = "fc32fdb365287a663c0f1ee4954d637c7cdd05deedd9609d5809966e89249d62"
 
-// The test hooks (`#if BEAMIO_TEST_HOOKS`) of the SDK and of its tests. They are defined only when BEAMIO_TEST_HOOKS=1 is set
-// for the build, so a release or store build never has them. Test command: BEAMIO_TEST_HOOKS=1 xcodebuild -scheme ConetChatSDK... test
-// A build without the variable has no hook code; the tests that need a hook are not compiled then.
-let testHooksEnabled = ProcessInfo.processInfo.environment["BEAMIO_TEST_HOOKS"] == "1"
-let testHookSettings: [SwiftSetting] = testHooksEnabled ? [.define("BEAMIO_TEST_HOOKS")] : []
-
 var sdkDependencies: [Target.Dependency] = [
 	.product(name: "libsecp256k1", package: "swift-secp256k1"),
 	// Argon2id of the mnemonic cipher v3: the official Argon2 reference implementation, vendored byte for byte (see Sources/CArgon2/PROVENANCE.md).
@@ -62,7 +56,6 @@ let package = Package(
 			resources: [
 				.process("Resources"),
 			],
-			swiftSettings: testHookSettings,
 			linkerSettings: [
 				// Local chat library (BeamioConetChatLocalStore): system SQLite, no new package.
 				.linkedLibrary("sqlite3"),
@@ -123,7 +116,6 @@ let package = Package(
 				.copy("Resources/mnemonic-preread-vectors.v1.json"),
 				.copy("Resources/native-open-vectors.v1.json"),
 			],
-			swiftSettings: testHookSettings
 		),
 	] + extraTargets
 )
