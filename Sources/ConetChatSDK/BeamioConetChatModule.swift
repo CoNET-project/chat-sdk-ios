@@ -1121,7 +1121,7 @@ public enum BeamioConetChatModule {
 		case "walletAddress":
 			walletAddress(body)
 		// `walletCredential` is not in the command table. The handler is kept for
-		// the tests of W-L5 and W-L6 (`walletCredentialForTests`), and is not reachable from the bridge.
+		// the tests of W-L5 and W-L6, and is not reachable from the bridge.
 		case "gossipSign":
 			gossipSign(body)
 		case "pgpDecryptInbound":
@@ -3198,19 +3198,6 @@ public enum BeamioConetChatModule {
 			} else {
 				reply(["status": "unlocked", "accountKey": eoa + ":default"])
 			}
-		}
-	}
-
-	/// `walletCredential`. The answer is the mnemonic of an account that
-	/// has a mnemonic record, checked against the stored key and address. An account with no mnemonic record (an `eoa_key` account) answers
-	/// `unavailable`: no private key is returned, and no `{eoa}` either (W-L5). An unreadable record or mark answers `unavailable`.
-	static func walletCredentialForTests(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? -1
-		let answer = walletCredentialOutcome()
-		if answer.ok {
-			ack(reqId, ok: true, result: answer.result)
-		} else {
-			ack(reqId, ok: false, error: answer.error ?? "unavailable")
 		}
 	}
 

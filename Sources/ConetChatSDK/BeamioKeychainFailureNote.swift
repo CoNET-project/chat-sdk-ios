@@ -42,7 +42,4 @@ enum BeamioKeychainFailureNote {
 	static var current: String { last ?? other }
 
 	static func retryable(_ cause: String) -> Bool { cause == deviceLocked }
-
-	/// Test only.
-	static func setForTests(_ cause: String?) { last = cause }
 }

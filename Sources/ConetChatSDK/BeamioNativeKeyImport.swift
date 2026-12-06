@@ -422,13 +422,6 @@ public enum BeamioNativeKeyImport {
 		intentLock.unlock()
 	}
 
-	/// Test hook: clears the unavailable marks (the marks live for the process).
-	static func clearIntentMarksForTests() {
-		intentLock.lock()
-		unavailableOwners.removeAll()
-		intentLock.unlock()
-	}
-
 	/// 64 hex digits, optionally prefixed by `0x` or `0X`, with only ASCII whitespace stripped from the two ends. Works on
 	/// Unicode scalars, so a combining mark or a non-ASCII digit never passes. nil for anything else.
 	static func parseHexKey(_ text: String) -> [UInt8]? {
