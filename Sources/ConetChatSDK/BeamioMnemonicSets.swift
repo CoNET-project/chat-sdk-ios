@@ -258,8 +258,8 @@ enum BeamioMnemonicSets {
 			guard case .present(let bytes) = store.rawRead(account: name),
 			      let record = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], record["v"] as? Int == formatVersion,
 			      record["mode"] as? String == "cipher", (record["eoa"] as? String)?.lowercased() == eoa,
-			      let envelope = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(envelope), parsed.eoa == eoa,
-			      name == cipherItemName(parsed) else { continue }
+			      let envelope = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(envelope),
+			      name == cipherItemName(parsed, owner: eoa) else { continue }
 			return true
 		}
 		return false
@@ -377,7 +377,7 @@ enum BeamioMnemonicSets {
 				case .present(let bytes):
 					guard let record = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], record["v"] as? Int == formatVersion,
 					      record["mode"] as? String == "cipher", (record["eoa"] as? String)?.lowercased() == eoa,
-					      let envelope = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(envelope), parsed.eoa == eoa
+					      let envelope = record["envelope"] as? [String: Any], let parsed = BeamioMnemonicCipherV3.parse(envelope)
 					else { return .verifyFailed }
 					return .cipher(eoa: eoa, envelope: parsed.canonical)
 				}
@@ -396,14 +396,16 @@ enum BeamioMnemonicSets {
 
 	/// The write of a v3 envelope (the passcode state). The envelope goes in as the PWA sent it, without decryption. A new version is written and read back before `current`
 	/// moves; an older version, plaintext or cipher, stays. The same bytes are idempotent. A different envelope for the same address (a changed passcode) is a new version.
-	static func saveCipher(envelope: BeamioMnemonicCipherV3.Envelope, store: BeamioChatRawItemStoring, utc: String) -> Save {
-		let saved = saveCipherCore(envelope: envelope, store: store, utc: utc)
+	/// D117 (SPEC-v2 section 2): `owner` is the account the decrypted phrase derives. The record is named by it, whatever the envelope version.
+	static func saveCipher(envelope: BeamioMnemonicCipherV3.Envelope, owner rawOwner: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
+		let owner = rawOwner.lowercased()
+		let saved = saveCipherCore(envelope: envelope, owner: owner, store: store, utc: utc)
 		// a successful pwaWalletSync commit (written and read back) ends this account's `identity_cleared` ignore
 		if saved == .updated || saved == .idempotent {
-			BeamioIdentityCleared.lift(envelope.eoa, store: store)
+			BeamioIdentityCleared.lift(owner, store: store)
 			// the v3 record is written, read back and named by the pointer, so the old plaintext set of the account is out of use (`plainRetirement`). Its deletion is paused (decision 7):
 			// retirePlain deletes nothing and writes no cleanup record here or at a later sync or start, and a cleanup failure is not a failure of the save.
-			retirePlain(eoa: envelope.eoa, store: store)
+			retirePlain(eoa: owner, store: store)
 		}
 		return saved
 	}
@@ -449,12 +451,11 @@ enum BeamioMnemonicSets {
 	}
 
 	/// The item name of one v3 version: the account's set name, `.c.`, and the first 16 hex digits of the SHA-256 of the canonical envelope.
-	static func cipherItemName(_ envelope: BeamioMnemonicCipherV3.Envelope) -> String {
-		setName(envelope.eoa) + ".c." + String(SHA256.hash(data: envelope.canonical).map { String(format: "%02x", $0) }.joined().prefix(16))
+	static func cipherItemName(_ envelope: BeamioMnemonicCipherV3.Envelope, owner: String) -> String {
+		setName(owner) + ".c." + String(SHA256.hash(data: envelope.canonical).map { String(format: "%02x", $0) }.joined().prefix(16))
 	}
 
-	private static func saveCipherCore(envelope: BeamioMnemonicCipherV3.Envelope, store: BeamioChatRawItemStoring, utc: String) -> Save {
-		let eoa = envelope.eoa
+	private static func saveCipherCore(envelope: BeamioMnemonicCipherV3.Envelope, owner eoa: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
 		let digest = SHA256.hash(data: envelope.canonical).map { String(format: "%02x", $0) }.joined()
 		let item = setName(eoa) + ".c." + String(digest.prefix(16))
 		guard let envelopeObject = try? JSONSerialization.jsonObject(with: envelope.canonical),
@@ -472,7 +473,8 @@ enum BeamioMnemonicSets {
 				itemExisted = true   // the same envelope bytes: not written again (decision 11)
 			} else {
 				// a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
-				guard keepBeforeOverwrite(name: item, bytes: existing, owner: eoa, store: store) else { return .failed("storage_write") }
+				// D117 (SPEC-v2 section 2 step 5): a copy that cannot be kept does not refuse the write
+				_ = keepBeforeOverwrite(name: item, bytes: existing, owner: eoa, store: store)
 			}
 		case .absent:
 			break
@@ -482,25 +484,22 @@ enum BeamioMnemonicSets {
 			// the read-back does not equal what was written: the state cannot be confirmed (a refused write is storage_write, above)
 			guard case .present(let back) = store.rawRead(account: item), back == wanted else { return .failed("internal_state") }
 		}
-		var previous: Data?
+		// D117 (SPEC-v2 section 2 step 6): the pointer is written over whatever it named. A pointer that cannot be confirmed is storage_write; the
+		// record written above stays, and nothing is rolled back.
 		switch store.rawRead(account: currentName) {
-		case .unreadable:
-			previous = nil   // r1 (decision 4): nothing to restore when the old pointer cannot be read
+		case .unreadable, .absent:
+			break
 		case .present(let bytes):
-			previous = bytes
 			if let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any], object["kind"] as? String == "cipher", object["item"] as? String == item {
 				return itemExisted ? .idempotent : .updated
 			}
-		case .absent:
-			break
 		}
 		guard let pointer = try? JSONSerialization.data(withJSONObject: ["v": formatVersion, "eoa": eoa, "kind": "cipher", "item": item] as [String: Any], options: [.sortedKeys]) else {
 			return .failed("internal_state")
 		}
 		guard store.rawWrite(account: currentName, bytes: pointer) else { return .failed("storage_write") }
 		guard case .present(let back) = store.rawRead(account: currentName), back == pointer else {
-			if let previous { _ = store.rawWrite(account: currentName, bytes: previous) }
-			return .failed("internal_state")
+			return .failed("storage_write")
 		}
 		return .updated
 	}

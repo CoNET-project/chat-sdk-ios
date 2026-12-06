@@ -4,7 +4,9 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil.
+/// D74续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil: `appState` then reads no passcode layer, so this
+/// account is `.noPasscode` (not locked) and the preset record is never read. This test covers that no-vault path only; the locked-owner write path is
+/// PwaCipherLockedOwnerWriteTests (real vault, locked).
 /// Plaintext and v3 `pwaWalletSync` both succeed. A wrong passcode is refused as `unlock_failed` (口令协议 §2): nothing is written, the earlier cipher item stays.
 /// The preset record bytes are the same afterwards.
 final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
@@ -73,6 +75,8 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 		let before = try XCTUnwrap(Self.fingerprint(service: service, account: eoa))
 		XCTAssertEqual(before, original)
 		XCTAssertNil(BeamioPasscodeSession.shared.vault)
+			// The premise of this case, pinned: with no vault the preset passcode record does not lock the account.
+			XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .noPasscode, "the preset record does not lock the account")
 
 		let phraseAnswer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7411, "seq": 1, "eoa": eoa, "phrase": phrase, "trustedOrigin": true],
@@ -81,14 +85,14 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 
 		let envelope = try XCTUnwrap(Self.seal(phrase: phrase, passcode: "135790", eoa: eoa))
 		let opened = try XCTUnwrap(BeamioMnemonicCipherV3.parse(envelope))
-		let cipherName = BeamioMnemonicSets.cipherItemName(opened)
+		let cipherName = BeamioMnemonicSets.cipherItemName(opened, owner: eoa)
 		let cipherAnswer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7412, "seq": 2, "cipher": envelope, "passcode": "135790", "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(cipherAnswer["ok"] as? Bool, true, "v3 sync: \(cipherAnswer)")
 		let result = cipherAnswer["result"] as? [String: Any]
-		XCTAssertEqual(result?["code"] as? String, "ok")
-		XCTAssertEqual(result?["decrypted"] as? Bool, true)
+		XCTAssertEqual(result?["sync"] as? String, "updated", "D117: the cipher answer carries the sync word only")
+		XCTAssertEqual(result?.keys.sorted(), ["sync"], "D117: no code, stored, readback, decrypted or eoa in the answer")
 		guard case .present(let keptCipher) = store?.rawRead(account: cipherName) else {
 			XCTFail("the opened cipher item is missing")
 			return
@@ -101,7 +105,7 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 		XCTAssertEqual(wrongAnswer["ok"] as? Bool, false, "a wrong passcode is refused: \(wrongAnswer)")
 		XCTAssertEqual(wrongAnswer["error"] as? String, "unlock_failed")
 		XCTAssertNil(wrongAnswer["result"], "no result is returned for a refused envelope")
-		let wrongName = BeamioMnemonicSets.cipherItemName(try XCTUnwrap(BeamioMnemonicCipherV3.parse(wrong)))
+		let wrongName = BeamioMnemonicSets.cipherItemName(try XCTUnwrap(BeamioMnemonicCipherV3.parse(wrong)), owner: eoa)
 		if case .present = store?.rawRead(account: wrongName) {
 			XCTFail("a refused envelope was stored")
 		}

@@ -324,7 +324,15 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 
 	/// The state of the key of this account (D74c9). A key source is a mnemonic set (its phrase) or a v3 envelope (method Y). The published
 	/// `walletKey` item is not a key source: an owner with only that item is absent. The old passcode layer is never read.
+	/// D117c2 (SPEC-v2 section 2 step 7): an account whose key the session holds (the phrase a sync has just opened in memory) is present, whatever the stored
+	/// records say. The stored state is read only when nothing is held. Nothing is written.
 	public func keyRecordState(eoa rawEoa: String) -> BeamioChatWalletKeyRecordState {
+		let state = storedKeyRecordState(eoa: rawEoa)
+		if state != .present, BeamioCipherUnlock.isUnlocked(eoa: rawEoa) { return .present }
+		return state
+	}
+
+	private func storedKeyRecordState(eoa rawEoa: String) -> BeamioChatWalletKeyRecordState {
 		let eoa = rawEoa.lowercased()
 		guard let raw = rawLegacyStore else { return .absent }
 		switch BeamioMnemonicSets.readSet(store: raw, eoa: eoa) {
@@ -374,8 +382,8 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		let eoa = rawEoa.lowercased()
 		guard let raw = rawLegacyStore else { return nil }
 		if let derived = BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) { return derived }
-		if case .cipher(let held, _) = BeamioMnemonicSets.current(store: raw), held == eoa { return BeamioCipherUnlock.key(eoa: eoa) }
-		return nil
+		// D117c2 (SPEC-v2 section 2 step 7): the key the session holds is the last source, whatever the pointer names.
+		return BeamioCipherUnlock.key(eoa: eoa)
 	}
 
 

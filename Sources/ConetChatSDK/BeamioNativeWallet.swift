@@ -220,6 +220,11 @@ public enum BeamioNativeWallet {
 	static func verifyKeyAccountWithReason(eoa rawEoa: String) -> (verdict: KeyAccountVerdict, reason: String) {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty else { return (.unknown, "empty_account") }
+		// D117c2 (SPEC-v2 section 2 step 7): a key the session holds for this account (the sync has just opened it in memory) is checked against the account and
+		// answers for it; the device pointer and the stored records are not read here. A failed check falls through to the stored judgement.
+		if BeamioCipherUnlock.isUnlocked(eoa: eoa), case .success = withAccountKeyUnchecked(eoa: eoa, { _ in true }) {
+			return (.matched, "held_key")
+		}
 		// Y.163 第 31、32 項: the owners are the valid mnemonic accounts; a private-key record is not an owner.
 		let inventory = BeamioNativeMnemonicInventory.read(store: keyStore)
 		guard inventory.enumerated else { return (.unknown, "enumerate_nil") }

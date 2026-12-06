@@ -130,7 +130,7 @@ final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 	func testADamagedV3EnvelopeAnswersReadErrorKeepsItsBytesAndAcceptsALaterSync() throws {
 		let (phrase, eoa) = try account(seed: 0x22)
 		let envelope = try seal(phrase: phrase, eoa: eoa)
-		let stored = BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": nextReqId(), "seq": nextReqId(), "cipher": envelope, "trustedOrigin": true],
+		let stored = BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": nextReqId(), "seq": nextReqId(), "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 		                                        snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(stored["ok"] as? Bool, true, "the envelope is stored: \(stored)")
 		XCTAssertEqual(code(preread()), "ok", "control: the intact envelope answers ok with its ciphertext")

@@ -78,9 +78,11 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
-			["type": "pwaWalletSync", "reqId": 7601, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			["type": "pwaWalletSync", "reqId": 7601, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
+		BeamioCipherUnlock.clear()
 		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "locked: the key is not readable yet")
 		XCTAssertEqual(BeamioNativeWallet.withAccountKeyUnchecked(eoa: derived.eoa) { _ in true }, .failure(.storageUnreadable))
 		XCTAssertTrue(spy.calls.isEmpty)
@@ -128,9 +130,11 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
-			["type": "pwaWalletSync", "reqId": 7603, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			["type": "pwaWalletSync", "reqId": 7603, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
+		BeamioCipherUnlock.clear()
 		SecurityFakeStore.armFailingRead("\(legacyService)|\(BeamioMnemonicSets.currentName)", from: 2)
 		defer { SecurityFakeStore.failingReadsFrom.removeAll() }
 		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "the second read of the pointer fails: unknown, never absent")
@@ -147,9 +151,11 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let derived = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: phrase))
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
-			["type": "pwaWalletSync", "reqId": 7602, "seq": 1, "cipher": envelope, "trustedOrigin": true],
+			["type": "pwaWalletSync", "reqId": 7602, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
+		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
+		BeamioCipherUnlock.clear()
 		XCTAssertEqual(store.keyRecordState(eoa: derived.eoa), .unreadable, "control: the intact envelope is locked, so unreadable")
 		guard case .present(let pointer) = legacy.rawRead(account: BeamioMnemonicSets.currentName),
 		      let object = try JSONSerialization.jsonObject(with: pointer) as? [String: Any],

@@ -149,20 +149,19 @@ enum BeamioPwaWalletSync {
 		}
 		// 第 59(1)(a) 项, 第 59(3)(a) 项: the phrase must be a valid mnemonic; the optional `eoa` must be the account it derives.
 		// r2 (decision 9): the phrase is not format-checked (the word count, the list, the checksum); the account is the one its seed derives.
-		guard let phrase = body["phrase"] as? String, var derived = derivedAccountUnchecked(phrase: phrase) else {
+		// D117 (SPEC-v2 section 2 step 3, section 4 iOS SDK): the phrase is checked (word list, checksum, derivation); a phrase that fails is bad_request. The
+		// plaintext storage itself is unchanged (J389).
+		guard let phrase = body["phrase"] as? String, var derived = derivedAccount(phrase: phrase) else {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		}
 		defer { BeamioNativeWallet.wipe(&derived.key) }
 		// r2 (decision 9): an `eoa` the page names is not judged; the record is named by the account the phrase derives.
-		// 第 49(1) 项: the internal state is not ready, so nothing is read or written.
-		// 第 49(1) 项: the snapshot must be established, or nothing is read or written. r1 (decision 4): a current record that cannot be read, and a half-written storage,
-		// do not refuse the write.
-		guard snapshotKnown else { return syncFailure(reqId: echo, reason: "internal_state") }
+		// D117c2 (SPEC-v2 section 2): no snapshot pre-refusal, as on the cipher path. A current record that cannot be read, and a half-written storage, do not refuse the write.
 		// r1 (decision 1): the UI sends the plaintext once it holds no passcode, so the plaintext is saved and made current, beside any envelope version. r1 (decision 3):
 		// the sequence is information only and refuses nothing.
 		// 第 49(2) 项, 第 59(3)(f) 项: a preread still in flight from before the write is dropped, and after the write the store is read again and published.
 		// D74续6 c2: the supersede mark lifts an injected lock for this write. It does not read, copy, or delete a Keychain passcode record.
-		guard BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa) else { return syncFailure(reqId: echo, reason: "storage_write") }
+		BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa)
 		BeamioPwaPreread.beforeWrite()
 		// J74: the plaintext sync supersedes any passcode state of the account (a forgotten passcode): the mark lifts the lock guard for this write only.
 		let outcome = Self.phraseWrite(phrase: phrase, derived: derived, store: BeamioNativeWallet.keyStore)
@@ -171,14 +170,23 @@ enum BeamioPwaWalletSync {
 		case .badRequest, .failed: BeamioPasscodeSession.shared.endSupersede(eoa: derived.eoa, committed: false)
 		}
 		BeamioPwaPreread.afterWrite(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: BeamioNativeWallet.keyStore)
+		// r1 (decision 5): the device account follows the account that was saved. A pointer that cannot be confirmed is storage_write, and nothing is rolled back.
+		let written = outcome == .updated || outcome == .idempotent
+		if written, let seq { recordAccepted(seq) }
+		let pointerOK = written ? switchDevicePointer(derived.eoa) : true
+		// D117c2 (SPEC-v2 section 2 steps 6 and 7): the key of the phrase is held for the session whatever the write result, after the pointer switch. The snapshot
+		// is judged again only when the write went through.
+		var held = [UInt8](derived.key)
+		BeamioCipherUnlock.hold(eoa: derived.eoa, key: held)
+		BeamioNativeWallet.wipe(&held)
+		if written { BeamioNativeKeySnapshot.invalidate() }
+		// D117c2 (SPEC-v2 section 2 step 8): the start from the held key runs last; its result does not change the answer.
+		warmAfterAccept(derived.eoa)
 		switch outcome {
 		case .updated, .idempotent:
-			if let seq { recordAccepted(seq) }
-			// r1 (decision 5): the device account follows the account that was saved, and the SDK warms up on its own (the shell does not watch it).
-			guard switchDevicePointer(derived.eoa) else { return syncFailure(reqId: echo, reason: "storage_write") }
-			warmAfterAccept(derived.eoa)
+			guard pointerOK else { return syncFailure(reqId: echo, reason: "storage_write") }
 			let syncWord = outcome == .updated ? "updated" : "idempotent"
-			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["eoa": derived.eoa, "sync": syncWord], error: nil)
+			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["sync": syncWord], error: nil)
 		case .badRequest:
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		case .failed(let reason):
@@ -186,10 +194,13 @@ enum BeamioPwaWalletSync {
 		}
 	}
 
-	/// The passcode state of `pwaWalletSync` (finalized section 6): `{cipher: <v3 envelope>, passcode?: <six digits>}`. The shape and version are judged before anything is decrypted
-	/// (`verify_failed`). With a passcode the envelope is opened in memory only (the vendored Argon2id): a wrong passcode or a failed authentication is `unlock_failed`, and nothing is
-	/// written (口令协议 §2, Peter J246: 打不开则拒绝，不替换已有记录). A phrase that derives another address is saved, not refused (r2 decision 9), and no key is held. Without a passcode nothing can be decrypted: the new version is written, read back, and only then does `current`
-	/// move (`stored: true`, `readback: "match"` (the string, the only meaning: the bytes read back equal the bytes written), `decrypted: false`). After a passcode is set or changed, the first sync carries the passcode, and `decrypted: true` completes the conversion. The SDK counts no failure and sets no cooldown; the passcode and the envelope are never logged.
+	/// The passcode state of `pwaWalletSync` (SPEC-v2 section 1.2, section 2; D117). `{cipher: <envelope>, passcode?: <six digits>}`, V3 (read only) or V4 (no account field).
+	/// The shape is judged first (`bad_request`). Without a passcode nothing can be opened: `unlock_failed`, and nothing is written. The envelope is opened in memory only
+	/// (the vendored Argon2id): a wrong passcode or a tampered envelope is `unlock_failed`; a decrypted text that is not a valid mnemonic is `verify_failed`. Both write nothing.
+	/// The record is named by the account the phrase derives; the request's account is not read. The envelope is written as it came: a locked owner, a damaged or unreadable
+	/// record, a copy that cannot be kept and a read-back mismatch of the record do not refuse the write. A pointer that cannot be confirmed answers `storage_write` and is not
+	/// rolled back. The answer carries `sync` only (`updated` or `idempotent`). The key of the opened phrase is held in process memory for the session, whatever the write result,
+	/// and the session starts from it (`startSessionFromHeldKey`). The passcode and the envelope are never logged.
 	private static func cipherSync(_ body: [String: Any], echo: Any, seq: Int64?, snapshotKnown: Bool, storageLocked: Bool) -> [String: Any] {
 		guard let object = body["cipher"] as? [String: Any] else {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
@@ -198,56 +209,51 @@ enum BeamioPwaWalletSync {
 		// r2 (decision 9): a passcode that is not a string is treated as absent; nothing is opened with it.
 		if let text = body["passcode"] as? String, !text.isEmpty { passcode = Array(text.utf8) }
 		defer { if passcode != nil { BeamioNativeWallet.wipe(&passcode!) } }
-		// the order of the checks (M6 v3.2): 1 the shape, 2 the request eoa against the envelope eoa (both before any decryption), 3 the decryption, 4 the derived address
+		// the order of the checks (D117c2): 1 the shape, 2 the passcode, 3 the opening (the account is the one the phrase derives; the request account is not read)
 		guard let envelope = BeamioMnemonicCipherV3.parse(object) else {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		}
 		// r2 (decision 9): an `eoa` the page names is not judged; the record is named by the envelope's account.
-		// 第 49(1) 项: the snapshot must be established, or nothing is read or written. r1 (decision 4): a current record that cannot be read, and a half-written storage,
-		// do not refuse the write. r1 (decision 3): the sequence refuses nothing.
-		guard snapshotKnown else { return syncFailure(reqId: echo, reason: "internal_state") }
-		var decrypted = false
+		// D117c2 (SPEC-v2 section 1.2 and section 2): no snapshot pre-refusal and no sequence refusal. Without a passcode nothing can be opened: unlock_failed, and nothing is written.
+		guard let passcodeBytes = passcode else { return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unlock_failed") }
 		var sessionKey: [UInt8]?
 		defer { if sessionKey != nil { BeamioNativeWallet.wipe(&sessionKey!) } }
-		if let passcode {
-			// D74续6 (口令协议 §2, Peter J246): an envelope that the passcode does not open is refused. Nothing is written and the existing record is not replaced.
-			// r2 (decision 9): a phrase that does not derive the envelope's account is stored too; no key is held for an address that is not the account's.
-			switch BeamioMnemonicCipherV3.open(envelope, passcode: passcode, privateKey: &sessionKey) {
-			case .ok: decrypted = true
-			case .unlockFailed: return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unlock_failed")
-			case .verifyFailed: decrypted = false   // r2 (decision 9): not a refusal; the envelope is saved, and nothing is held
-			}
+		// D117 (SPEC-v2 section 1.2, section 2 step 3): the envelope is opened in memory. A wrong passcode or a tampered envelope is unlock_failed; a decrypted
+		// text that is not a valid mnemonic is verify_failed. Both write nothing and change neither `current` nor the session.
+		var account: String?
+		switch BeamioMnemonicCipherV3.open(envelope, passcode: passcodeBytes, privateKey: &sessionKey, account: &account) {
+		case .ok: break
+		case .unlockFailed: return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unlock_failed")
+		case .verifyFailed: return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "verify_failed")
 		}
+		// D117 (SPEC-v2 section 1.3): the record is named by the account the phrase derives. The request carries no account, and a V3 `eoa` is not compared.
+		guard let owner = account else { return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "verify_failed") }
 		guard let raw = BeamioNativeWallet.keyStore as? BeamioChatRawItemStoring else { return syncFailure(reqId: echo, reason: "internal_state") }
-		// the account the device named before this sync (for the answer of a legal switch)
-		var previousAccount: String?
-		switch BeamioMnemonicSets.current(store: raw) {
-		case .ok(let eoa, _), .cipher(let eoa, _): previousAccount = eoa
-		default: break
-		}
-		// r1 (decision 2): an envelope of other bytes, with or without a passcode, is saved beside the older versions and made current (the older versions are kept).
+		// D117 (SPEC-v2 section 2 step 5): the envelope is written as it came, named by `owner`. The passcode mark lifts an injected lock of that account for
+		// this write only. A locked owner, a damaged or unreadable record, a kept copy that cannot be kept and a read-back mismatch do not refuse the write.
+		BeamioPasscodeSession.shared.beginSupersede(eoa: owner)
 		BeamioPwaPreread.beforeWrite()
-		let saved = BeamioMnemonicSets.saveCipher(envelope: envelope, store: raw, utc: BeamioNativeKeyImport.utcSeconds(Date()))
+		let saved = BeamioMnemonicSets.saveCipher(envelope: envelope, owner: owner, store: raw, utc: BeamioNativeKeyImport.utcSeconds(Date()))
+		BeamioPasscodeSession.shared.endSupersede(eoa: owner, committed: saved == .updated || saved == .idempotent)
 		BeamioPwaPreread.afterWrite(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: BeamioNativeWallet.keyStore)
+		let written = saved == .updated || saved == .idempotent
+		if written, let seq { recordAccepted(seq) }
+		// the device account follows the account of the saved envelope. A pointer that cannot be confirmed is storage_write, and nothing is rolled back.
+		let pointerOK = written ? switchDevicePointer(owner) : true
+		// D117c2 (SPEC-v2 section 2 steps 6 and 7): the key of the opened phrase is held in process memory whatever the write result (never stored). The older device
+		// copies are retired, and the snapshot is judged again, only when the envelope was written.
+		if let key = sessionKey { BeamioCipherUnlock.hold(eoa: owner, key: key) }
+		if written {
+			// the unlock proved that the record derives this very account: the older device copies of the account are retired (a failure is retried later)
+			BeamioMnemonicSets.retireLegacy(eoa: owner, store: raw)
+			BeamioNativeKeySnapshot.invalidate()   // the gate judges the account again, now that its session is ready
+		}
+		// D117c2 (SPEC-v2 section 2 step 8): the session starts from the held key, last. A failed write does not stop it, and its result does not change the answer.
+		warmAfterAccept(owner)
 		switch saved {
 		case .updated, .idempotent:
-			if let seq { recordAccepted(seq) }
-			// r1 (decision 5): the device account follows the account of the saved envelope.
-			guard switchDevicePointer(envelope.eoa) else { return syncFailure(reqId: echo, reason: "storage_write") }
-			// method Y: the record stays the envelope; a correct passcode only readies the session, with the key in process memory (never stored)
-			if decrypted, let key = sessionKey {
-				BeamioCipherUnlock.hold(eoa: envelope.eoa, key: key)
-				// the unlock proved that the v3 record derives this very address: the older device copies of the account are retired (a failure is retried later)
-				BeamioMnemonicSets.retireLegacy(eoa: envelope.eoa, store: raw)
-				BeamioNativeKeySnapshot.invalidate()   // the gate judges the account again, now that its session is ready
-			}
-			// r2 (decision 10): the warm-up runs after every successful sync, whether or not the SDK holds the key.
-			warmAfterAccept(envelope.eoa)
-			// a legal account switch (the device named another account before): the answer says the account was saved and made current; the session is ready for it
-			if decrypted, let previous = previousAccount, previous != envelope.eoa {
-				return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["eoa": envelope.eoa, "sync": "updated"], error: nil)
-			}
-			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["code": "ok", "stored": true, "readback": "match", "decrypted": decrypted], error: nil)
+			guard pointerOK else { return syncFailure(reqId: echo, reason: "storage_write") }
+			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["sync": saved == .updated ? "updated" : "idempotent"], error: nil)
 		case .badRequest:
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		case .failed(let reason):
@@ -266,7 +272,8 @@ enum BeamioPwaWalletSync {
 	/// r1 (decision 5): the warm-up of an account whose mnemonic the SDK holds now (a plaintext, or an envelope the passcode opened). The SDK does it on its own; the shell
 	/// does not watch it. The chat init with the identity data is still the page's (unchanged).
 	static func warmAfterAccept(_ eoa: String) {
-		_ = BeamioConetChatModule.startFromStore(reason: "pwaWalletSync")
+		// D117c2: the start from the key this sync holds (not from the stored records). Its result does not change the sync answer.
+		_ = BeamioConetChatModule.startSessionFromHeldKey(reason: "pwaWalletSync", account: eoa)
 	}
 
 	/// The pwaWalletSync failure answer (v3.2 section eleven): flat `error` and `reason`, the reason from the fixed words only.

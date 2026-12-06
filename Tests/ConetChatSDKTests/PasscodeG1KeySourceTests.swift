@@ -137,7 +137,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 			["type": "pwaWalletSync", "reqId": 7502, "seq": 2, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "v3 sync with the passcode: \(answer)")
-		XCTAssertEqual((answer["result"] as? [String: Any])?["decrypted"] as? Bool, true)
+		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated", "D117: the cipher answer carries the sync word only")
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
 		XCTAssertTrue(derivesTo(store.read(eoa: eoa), eoa: eoa))
 		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")

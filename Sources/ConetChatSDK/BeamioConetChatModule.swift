@@ -1631,6 +1631,12 @@ public enum BeamioConetChatModule {
 			BeamioConetChatSignBroker.clearSigner()
 			return false
 		}
+		return openNoPageSession(reason: reason, account: account)
+	}
+
+	/// The session of a no-page start after its checks, shared by the stored start and the held-key start (D117c2): the signer, the PGP record, the identity,
+	/// the history and the listen. Nothing is written here.
+	private static func openNoPageSession(reason: String, account: String) -> Bool {
 		restoreAddressPGPChainIfNeeded()
 		BeamioConetChatSignBroker.setSignerEoa(account)
 		guard enterIdentity(account) else { return false }
@@ -1668,6 +1674,42 @@ public enum BeamioConetChatModule {
 		return true
 	}
 
+	#if BEAMIO_TEST_HOOKS
+	/// Test seam (D117c2 I3): every call of the held-key start, with its account (lower case) and reason, before any check.
+	static var heldKeyStartRecorderForTests: ((String, String) -> Void)?
+	/// Test seam: in a test build the held-key start stops after its checks and builds no session (no network, no history store), so a sync test stays local.
+	static var heldKeyStartSkipsSessionForTests = true
+	#endif
+
+	/// The session start from a phrase that a sync has just opened in memory (SPEC-v2 section 2 step 7, D117c2). The key is the one the session holds
+	/// (`BeamioCipherUnlock`), so the stored records are not read: no key-record check, no pointer check, no refusal from the device state. A write that
+	/// failed does not stop it. This start writes nothing. The result does not change the sync answer.
+	static func startSessionFromHeldKey(reason: String, account rawAccount: String) -> Bool {
+		let started = startSessionFromHeldKeyAttempt(reason: reason, account: rawAccount)
+		if started { drainHistoryWaits() } else { endHistorySessionWaits() }
+		return started
+	}
+
+	private static func startSessionFromHeldKeyAttempt(reason: String, account rawAccount: String) -> Bool {
+		let account = normalizeAddress(rawAccount)
+		#if BEAMIO_TEST_HOOKS
+		heldKeyStartRecorderForTests?(account.lowercased(), reason)
+		#endif
+		guard !account.isEmpty, BeamioCipherUnlock.isUnlocked(eoa: account) else { return false }
+		#if BEAMIO_TEST_HOOKS
+		if heldKeyStartSkipsSessionForTests { return true }
+		#endif
+		if let existing = currentSession() {
+			// the session of this account is resumed; the session of another account stops first (CS-1)
+			if existing.eoa.lowercased() == account.lowercased() {
+				resumeSession(existing, reason: reason)
+				return true
+			}
+			isolateSession(existing)
+		}
+		return openNoPageSession(reason: reason, account: account)
+	}
+
 	/// After the first-identity run found or made the account's PGP record (S6): the session takes the record's public keys, route and mailbox,
 	/// and its listen starts when it can. Only the session that the run belongs to (`isCurrent`) is changed.
 	static func adoptFirstIdentityRecord(eoa rawEoa: String, isCurrent: @escaping () -> Bool) {
@@ -1689,7 +1731,7 @@ public enum BeamioConetChatModule {
 		let eoa = rawEoa.lowercased()
 		guard let s = currentSession(), s.eoa.lowercased() == eoa else { return false }
 		if s.ready { return nativeGate() == .g2 }
-		return s.noPageWalletReady && recordAccount()?.lowercased() == eoa
+		return s.noPageWalletReady && (recordAccount()?.lowercased() == eoa || BeamioCipherUnlock.isUnlocked(eoa: eoa))
 	}
 
 	/// A chain roster was stored (the table refresh): a session without nodes takes the roster, and a listen that waits for it starts.
@@ -2624,7 +2666,10 @@ public enum BeamioConetChatModule {
 		// Y.163 第 31、32 項: the account is its valid mnemonic. No mnemonic is no key; one that cannot be judged, or is invalid, is unreadable.
 		// A valid mnemonic whose key record is missing is an inconsistent store, not "no key": unreadable.
 		switch store.mnemonicAccountState(owner: eoa) {
-		case .absent: return (.absent, nil)
+		case .absent:
+				// D117c3 (J396, cold-start unique-variable rule): an account whose key the session holds is not "no key". Only a qualifying key decides the
+				// account, so the held key is read by the caller, which checks it against the account. Without a held key the answer stays absent.
+				guard BeamioCipherUnlock.isUnlocked(eoa: eoa) else { return (.absent, nil) }
 		case .unreadable: return (.unreadable, "mnemonic_unreadable")
 		case .invalid: return (.unreadable, "mnemonic_invalid")
 		case .valid: break
