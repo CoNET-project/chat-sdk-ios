@@ -3,8 +3,8 @@ import Foundation
 /// The window-channel entries of the wallet commands `walletEoaAddress` and `walletCredential`. They are not in the
 /// chat command table: the shell calls them from the injected window object, with the same boundary as `shellRecordRead` on iOS.
 ///
-/// `trust` is the shell's verdict of the call: the origin, the main frame, and the package hash (the shell checks the hash against the
-/// frozen manifest). The SDK does not require a capability bit here. Envelope errors (`origin_refused`, `bad_request`, `key_over_bridge_refused`)
+/// `trust` is the shell's verdict of the call: the origin, the main frame, and the package verification. The SDK checks its own declaration
+/// of `wallet.credential.v1` (gate 2), not a manifest bit. Envelope errors (`origin_refused`, `bad_request`, `key_over_bridge_refused`)
 /// are `ok: false` with `error`, not a `result.code`. `emit` receives the one ack of the call.
 ///
 /// Shell call (iOS): `BeamioWindowWallet.walletEoaAddress(reqId: reqId, trusted: trusted) { ack in... }`, with `ack` the dictionary to pass back
@@ -26,11 +26,11 @@ public enum BeamioWindowWallet {
 
 	/// `walletCredential`: `{type, reqId, ok: true, result: {eoa, credentialKind: "mnemonic", mnemonic}}`. An `eoa_key` account answers
 	/// `ok: false` with `unavailable`; no private key is returned by any path.
-	/// The capability bit `wallet.credential.v1`. This build declares it only when the frozen manifest carries it.
-	/// No manifest carries it yet, so `walletCredential` answers `not_trusted` in every build.
+	/// The capability bit `wallet.credential.v1`. Every build declares it in the SDK's own list (`BeamioConetChatProtocol.capabilities`).
+	/// It is not a switch and not a manifest bit: the SDK checks its own declaration at gate 2 below.
 	public static let walletCredentialCapability = "wallet.credential.v1"
 
-	/// Whether this SDK build declares the capability (the SDK's own list, `BeamioConetChatProtocol.capabilities`).
+	/// Whether this SDK build declares the capability, derived from `BeamioConetChatProtocol.capabilities`.
 	static func walletCredentialDeclared() -> Bool {
 		return BeamioConetChatProtocol.capabilities.contains(walletCredentialCapability)
 	}
@@ -39,6 +39,12 @@ public enum BeamioWindowWallet {
 	/// `walletCredential`. `body` is the request: `{type, reqId}` for the phrase with its blob, or
 	/// `{type, reqId, mode: "unseal", blob}` to open a blob. Checks in the order of; nothing is read before the check that refuses it.
 	public static func walletCredential(_ body: [String: Any], trust: WindowTrust, emit: ([String: Any]) -> Void) {
+		walletCredential(body, trust: trust, declared: walletCredentialDeclared(), emit: emit)
+	}
+
+	/// The same answer with the declaration given by the caller. Every product call passes `walletCredentialDeclared()`; only the
+	/// negative control passes `false`, which must answer `not_trusted` with the vault and the Keychain untouched.
+	static func walletCredential(_ body: [String: Any], trust: WindowTrust, declared: Bool, emit: ([String: Any]) -> Void) {
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			emit(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return
@@ -47,7 +53,7 @@ public enum BeamioWindowWallet {
 		if trust == .originRefused { emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "origin_refused")); return }
 		guard trust == .trusted else { emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_trusted")); return }
 		// 2: the SDK declares the capability `wallet.credential.v1`. Without it, no Keychain is read.
-		guard walletCredentialDeclared() else { emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_trusted")); return }
+		guard declared else { emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_trusted")); return }
 		// 3: a key-shaped field name is refused, and only its name is logged.
 		if body.keys.contains(where: isKeyShapedName) {
 			emit(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "key_over_bridge_refused"))

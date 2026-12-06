@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-	/// The shipped `hello` list preserves all 19 parent capabilities in order, then adds V4 and shell-local history behavior.
+	/// The shipped `hello` list preserves all 19 parent capabilities in order, then adds V4 and shell-local history behavior, then (D34) the window wallet credential capability.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -27,6 +27,7 @@ final class HelloShippedListTests: XCTestCase {
 		"identity.first.status.v1",
 		"voiceCallV4",
 		"shell.chat.local-first.v1",
+		"wallet.credential.v1",
 	]
 
 	private static let registeredVectorSha = "ce5fad6366743c706d7213e83175e6b9fee9a2b1f327ddc177b9dc7797cee88f"

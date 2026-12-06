@@ -50,6 +50,9 @@ public enum BeamioConetChatProtocol {
 		"voiceCallV4",
 		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
 		"shell.chat.local-first.v1",
+		// wallet.credential.v1 (D34, outline 2026-12-06): declared in every build, Release included. The window-channel walletCredential
+		// answers (obtain and unseal) are implemented in BeamioWindowWallet and BeamioConetChatModule; the name is not in the command table.
+		BeamioWindowWallet.walletCredentialCapability,
 	]
 
 	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.
