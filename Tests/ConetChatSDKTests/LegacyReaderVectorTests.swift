@@ -10,7 +10,7 @@ final class LegacyReaderVectorTests: XCTestCase {
 		// xcodebuild strips the TEST_RUNNER_ prefix before the test process starts, so the plain name is the one that arrives there.
 		// The prefixed name is still accepted for a run that sets it on the process itself.
 		let env = ProcessInfo.processInfo.environment
-		guard let path = env["PGP_MIGRATION_VECTORS"] ?? env["TEST_RUNNER_PGP_MIGRATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_MIGRATION_VECTORS") else {
 			throw XCTSkip("set PGP_MIGRATION_VECTORS to interface/protocol/pgp-migration-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

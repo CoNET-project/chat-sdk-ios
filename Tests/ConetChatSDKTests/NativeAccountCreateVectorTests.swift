@@ -35,7 +35,7 @@ final class NativeAccountCreateVectorTests: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["NATIVE_ACCOUNT_CREATE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("NATIVE_ACCOUNT_CREATE_VECTORS") else {
 			throw XCTSkip("set NATIVE_ACCOUNT_CREATE_VECTORS to interface/protocol/native-account-create-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

@@ -62,7 +62,7 @@ final class ImportUpgradeVectorTests: XCTestCase {
 	}
 
 	private func cases() throws -> [[String: Any]] {
-		guard let path = ProcessInfo.processInfo.environment["IMPORT_UPGRADE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("IMPORT_UPGRADE_VECTORS") else {
 			throw XCTSkip("set IMPORT_UPGRADE_VECTORS to interface/protocol/import-upgrade-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

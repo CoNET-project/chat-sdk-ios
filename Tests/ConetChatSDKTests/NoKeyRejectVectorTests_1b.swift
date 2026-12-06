@@ -68,7 +68,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["NO_KEY_REJECT_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("NO_KEY_REJECT_VECTORS") else {
 			throw XCTSkip("set NO_KEY_REJECT_VECTORS to interface/protocol/no-key-reject-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

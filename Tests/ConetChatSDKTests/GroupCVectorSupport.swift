@@ -10,7 +10,7 @@ enum GroupCVector {
 
 	/// One row of group C, by its id (`C-01` to `C-29`). The file comes from PGP_BRIDGE_VECTORS, and its digest is checked.
 	static func row(_ id: String) throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_BRIDGE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_BRIDGE_VECTORS") else {
 			throw XCTSkip("set PGP_BRIDGE_VECTORS to interface/protocol/pgp-bridge-command-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

@@ -11,7 +11,7 @@ final class ChatRouteRegisterVectorTests: XCTestCase {
 	static let expectedSHA256 = "634d98c25e7339b7dac18b0c97525700176d42b94e2ab3b784bb9b5503f3e5c5"
 
 	private func negatives() throws -> [[String: Any]] {
-		guard let path = ProcessInfo.processInfo.environment["CHAT_ROUTE_REGISTER_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("CHAT_ROUTE_REGISTER_VECTORS") else {
 			throw XCTSkip("set CHAT_ROUTE_REGISTER_VECTORS to interface/protocol/chat-route-register-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

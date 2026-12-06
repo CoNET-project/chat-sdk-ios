@@ -78,7 +78,7 @@ final class PgpShellRecordTests: XCTestCase {
 	private typealias ShellRecordStore = BeamioShellRecord.ShellRecordStore
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_MIGRATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_MIGRATION_VECTORS") else {
 			throw XCTSkip("set PGP_MIGRATION_VECTORS to interface/protocol/pgp-migration-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -1262,7 +1262,7 @@ final class PgpShellRecordTests: XCTestCase {
 	/// (the file's `altExpect`; the interface owner updates `expect` to the same, the updated file prevails). UF-05 is the dispatch layer: unknown_command, before the gate.
 	/// Prints `[SHAPE-CASE] <id> PASS|FAIL`; KW cases also check that no page copy was written.
 	func testTheShellRecordShapeAndKr04WriteVectors() throws {
-		guard let path = ProcessInfo.processInfo.environment["SHELL_RECORD_SHAPE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("SHELL_RECORD_SHAPE_VECTORS") else {
 			throw XCTSkip("set SHELL_RECORD_SHAPE_VECTORS to interface/protocol/shell-record-shape-and-kr04-write-vectors.v1.json")
 		}
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])

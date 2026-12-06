@@ -48,7 +48,7 @@ final class PGPInboundVectorTests: XCTestCase {
 	}
 
 	private func json(_ env: String) throws -> [String: Any] {
-		let path = try XCTUnwrap(ProcessInfo.processInfo.environment[env], "set \(env)")
+		let path = try XCTUnwrap(try VectorFileResolver.path(env), "set \(env)")
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))
 		return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 	}

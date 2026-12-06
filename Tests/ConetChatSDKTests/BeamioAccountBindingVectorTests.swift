@@ -85,7 +85,7 @@ final class BeamioAccountBindingVectorTests: XCTestCase {
 	}
 
 	private func vectorCases() throws -> [[String: Any]] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_MIGRATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_MIGRATION_VECTORS") else {
 			throw XCTSkip("set PGP_MIGRATION_VECTORS to interface/protocol/pgp-migration-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

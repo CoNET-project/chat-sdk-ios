@@ -6,7 +6,7 @@ import XCTest
 /// `pgp-migration-vectors.v1.json`. The QA hook's own behaviour (HK-01) is in PgpShellRecordTests, under the QA condition. Synthetic data only.
 final class ShellRecordTransportTests: XCTestCase {
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_MIGRATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_MIGRATION_VECTORS") else {
 			throw XCTSkip("set PGP_MIGRATION_VECTORS to interface/protocol/pgp-migration-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

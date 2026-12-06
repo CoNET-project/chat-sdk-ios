@@ -48,7 +48,7 @@ final class GossipSignVectorTestsIndependent: XCTestCase {
 	}
 
 	private func cases() throws -> [[String: Any]] {
-		guard let path = ProcessInfo.processInfo.environment["GOSSIP_SIGN_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("GOSSIP_SIGN_VECTORS") else {
 			throw XCTSkip("set GOSSIP_SIGN_VECTORS to interface/protocol/gossip-sign-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

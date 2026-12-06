@@ -10,7 +10,7 @@ final class DomainTagVectorTests: XCTestCase {
 	static let expectedSHA256 = "0ad596aea11a0c67e42f7ec3d6c17b6af44a9e2a5e3ec7c09dc4da6bdbd30983"  //
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["DOMAIN_TAG_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("DOMAIN_TAG_VECTORS") else {
 			throw XCTSkip("set DOMAIN_TAG_VECTORS to interface/protocol/domain-tags-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

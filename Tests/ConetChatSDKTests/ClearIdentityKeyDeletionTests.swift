@@ -778,7 +778,7 @@ extension ClearIdentityKeyDeletionTests {
 	/// Drives the 14 cases of the G0-B vector file (identity-clear-g0-plan-b-vectors.v1.json), set IDENTITY_CLEAR_G0B_VECTORS=<path>. X is the harness account, Y `other`, Z a third account.
 	/// Prints `[GB-CASE] <id> PASS|FAIL|N/A <note>`. N/A (GB-07a only) is a state iOS cannot produce, never counted as PASS.
 	func testTheG0PlanBVectorCases() throws {
-		guard let path = ProcessInfo.processInfo.environment["IDENTITY_CLEAR_G0B_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("IDENTITY_CLEAR_G0B_VECTORS") else {
 			throw XCTSkip("set IDENTITY_CLEAR_G0B_VECTORS to interface/protocol/identity-clear-g0-plan-b-vectors.v1.json")
 		}
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])

@@ -6,7 +6,7 @@ import XCTest
 /// Runs with TEST_RUNNER_PGP_INTEROP_VECTORS=<path to pgp-native-interop-vectors.v1.json>; skipped without it.
 final class PGPDecryptNativeTests: XCTestCase {
 	private func vectors() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_INTEROP_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_INTEROP_VECTORS") else {
 			throw XCTSkip("set PGP_INTEROP_VECTORS to the openpgp.js interop vector file")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

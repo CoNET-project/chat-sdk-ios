@@ -50,7 +50,7 @@ final class PGPBridgeGroupCTests: XCTestCase {
 	private let account = PgpMigrationTestSupport.eoa
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_BRIDGE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_BRIDGE_VECTORS") else {
 			throw XCTSkip("set PGP_BRIDGE_VECTORS to interface/protocol/pgp-bridge-command-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

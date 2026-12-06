@@ -52,7 +52,7 @@ final class IdentityPublicVectorTests: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["IDENTITY_PUBLIC_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("IDENTITY_PUBLIC_VECTORS") else {
 			throw XCTSkip("set IDENTITY_PUBLIC_VECTORS to interface/protocol/identity-public-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

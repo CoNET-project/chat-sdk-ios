@@ -5,7 +5,7 @@ import XCTest
 /// formats. Reads the file from PASSCODE_VECTORS; skips without it. Synthetic values only.
 final class BeamioPasscodeRulesTests: XCTestCase {
 	func testPasscodeVectorsMatch() throws {
-		guard let path = ProcessInfo.processInfo.environment["PASSCODE_VECTORS"], !path.isEmpty else {
+		guard let path = try VectorFileResolver.path("PASSCODE_VECTORS"), !path.isEmpty else {
 			throw XCTSkip("set PASSCODE_VECTORS to interface/ui/passcode-vectors.v1.json")
 		}
 		let root = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any]

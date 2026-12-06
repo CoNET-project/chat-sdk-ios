@@ -4,7 +4,7 @@ import XCTest
 /// The passcode visual tokens match `ui/passcode-tokens.v1.json`. Reads PASSCODE_TOKENS; skips without it.
 final class BeamioPasscodeTokensTests: XCTestCase {
 	func testTokensMatchTheSharedFile() throws {
-		guard let path = ProcessInfo.processInfo.environment["PASSCODE_TOKENS"], !path.isEmpty else {
+		guard let path = try VectorFileResolver.path("PASSCODE_TOKENS"), !path.isEmpty else {
 			throw XCTSkip("set PASSCODE_TOKENS to interface/ui/passcode-tokens.v1.json")
 		}
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])

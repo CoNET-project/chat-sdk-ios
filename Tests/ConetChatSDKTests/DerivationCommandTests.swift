@@ -54,7 +54,7 @@ final class DerivationCommandTests: XCTestCase {
 	private let wk = "AwoRGB8mLTQ7QklQV15lbHN6gYiPlp2kq7K5wMfO1dw="
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["DERIVATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("DERIVATION_VECTORS") else {
 			throw XCTSkip("set DERIVATION_VECTORS to interface/protocol/derivation-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

@@ -55,7 +55,7 @@ final class GateStateVectorTestsIndependent: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["GATE_STATE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("GATE_STATE_VECTORS") else {
 			throw XCTSkip("set GATE_STATE_VECTORS to interface/protocol/gate-state-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

@@ -25,7 +25,7 @@ final class GateStateVectorTests: XCTestCase {
 	/// the inner unknown names of the vector (`innerUnknown.names`, 21 names). The inner layer answers `unknown_command`, once, before
 	/// the gate, in G0, G1 and G2. The gate rows of the outer shell still expect the outer answer; those rows are reported, not counted as SDK failures.
 	static let innerNames: Set<String> = {
-		guard let path = ProcessInfo.processInfo.environment["GATE_STATE_VECTORS"],
+		guard let path = try VectorFileResolver.path("GATE_STATE_VECTORS"),
 		      let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
 		      let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
 		      let inner = root["innerUnknown"] as? [String: Any]
@@ -79,7 +79,7 @@ final class GateStateVectorTests: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["GATE_STATE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("GATE_STATE_VECTORS") else {
 			throw XCTSkip("set GATE_STATE_VECTORS to interface/protocol/gate-state-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

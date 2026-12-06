@@ -6,7 +6,7 @@ import XCTest
 /// byte for byte. Runs when SENDKEY_VECTORS points at the file. Public test material only.
 final class ChatLocalSendKeyVectorTests: XCTestCase {
 	private func loadVectors() throws -> [String: Any] {
-		guard let p = ProcessInfo.processInfo.environment["SENDKEY_VECTORS"], !p.isEmpty else {
+		guard let p = try VectorFileResolver.path("SENDKEY_VECTORS"), !p.isEmpty else {
 			throw XCTSkip("set SENDKEY_VECTORS to sendkey-vectors.json")
 		}
 		return try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: p))) as? [String: Any] ?? [:]

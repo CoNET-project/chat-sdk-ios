@@ -26,7 +26,7 @@ final class PageRecordRefuseVectorTests: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PAGE_RECORD_REFUSE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PAGE_RECORD_REFUSE_VECTORS") else {
 			throw XCTSkip("set PAGE_RECORD_REFUSE_VECTORS to interface/protocol/page-record-refuse-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

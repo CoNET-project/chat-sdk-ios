@@ -21,7 +21,7 @@ final class StorageLockedVectorTests: XCTestCase {
 	private let account = PgpMigrationTestSupport.eoa
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["NEGATIVE_TESTS"] else {
+		guard let path = try VectorFileResolver.path("NEGATIVE_TESTS") else {
 			throw XCTSkip("set NEGATIVE_TESTS to interface/protocol/negative-tests-v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

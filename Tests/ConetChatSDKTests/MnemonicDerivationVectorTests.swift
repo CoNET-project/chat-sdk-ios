@@ -44,7 +44,7 @@ final class MnemonicDerivationVectorTests: XCTestCase {
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["MNEMONIC_DERIVATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("MNEMONIC_DERIVATION_VECTORS") else {
 			throw XCTSkip("set MNEMONIC_DERIVATION_VECTORS to interface/protocol/mnemonic-derivation-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

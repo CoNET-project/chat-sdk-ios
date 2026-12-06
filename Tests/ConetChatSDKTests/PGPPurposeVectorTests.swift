@@ -10,7 +10,7 @@ final class PGPPurposeVectorTests: XCTestCase {
 	static let expectedSHA256 = "c55610e0b0596d79d8bb03ae88fa9ba10809f12d65f5a4e593de1acf579a4ef1"
 
 	private func vectors() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_PURPOSE_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_PURPOSE_VECTORS") else {
 			throw XCTSkip("set PGP_PURPOSE_VECTORS to interface/protocol/pgp-purpose-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

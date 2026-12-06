@@ -52,7 +52,7 @@ final class BeamioPasscodeVaultTests: XCTestCase {
 	private var vault: BeamioPasscodeVault!
 
 	private func vectors() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PASSCODE_VECTORS"], !path.isEmpty else {
+		guard let path = try VectorFileResolver.path("PASSCODE_VECTORS"), !path.isEmpty else {
 			throw XCTSkip("set PASSCODE_VECTORS to interface/ui/passcode-vectors.v1.json")
 		}
 		return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: path))) as? [String: Any])

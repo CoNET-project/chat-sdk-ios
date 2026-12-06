@@ -11,7 +11,7 @@ final class IdentityVectorTests: XCTestCase {
 	private let declared = BeamioConetChatProtocol.capabilities + [BeamioConetChatModule.identityNativeKeysCapability]
 
 	private func loadVectors() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["IDENTITY_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("IDENTITY_VECTORS") else {
 			throw XCTSkip("set IDENTITY_VECTORS to interface/protocol/identity-native-keys-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -312,7 +312,7 @@ final class IdentityVectorTests: XCTestCase {
 	/// Review 28: the loader keeps the U+FEFF that the vector file carries inside its strings. Without it the BOM cases would
 	/// test nothing.
 	func testLoaderKeepsTheByteOrderMarkInsideVectorStrings() throws {
-		guard let path = ProcessInfo.processInfo.environment["IDENTITY_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("IDENTITY_VECTORS") else {
 			throw XCTSkip("set IDENTITY_VECTORS to interface/protocol/identity-native-keys-vectors.v1.json")
 		}
 		let bytes = try Data(contentsOf: URL(fileURLWithPath: path))

@@ -7,7 +7,7 @@ import XCTest
 /// Synthetic data only. Runs with PGP_BACKUP_VECTORS (TEST_RUNNER_ prefix); skipped without it.
 final class PGPBackupRestoreTests: XCTestCase {
 	private func vectors() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["PGP_BACKUP_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("PGP_BACKUP_VECTORS") else {
 			throw XCTSkip("set PGP_BACKUP_VECTORS to interface/protocol/pgp-backup-compat-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))

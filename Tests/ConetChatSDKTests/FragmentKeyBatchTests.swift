@@ -11,7 +11,7 @@ import XCTest
 /// (BeamioConetChatLocalStore+Sync.swift), which calls the same derivation.
 final class FragmentKeyBatchTests: XCTestCase {
 	private func vectorRoot() throws -> [String: Any] {
-		guard let path = ProcessInfo.processInfo.environment["DERIVATION_VECTORS"] else {
+		guard let path = try VectorFileResolver.path("DERIVATION_VECTORS") else {
 			throw XCTSkip("set DERIVATION_VECTORS to interface/protocol/derivation-vectors.v1.json")
 		}
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))
