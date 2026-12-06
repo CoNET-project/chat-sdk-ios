@@ -59,6 +59,50 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 		return false
 	}
 
+	// MARK: - Group: fresh install
+
+	func testFreshInstallIsLockedAndAsksForTheNativeImport() {
+		XCTAssertFalse(BeamioNativeWallet.hasKey(eoa: eoa))
+		XCTAssertFalse(canSign(), "nothing is signed while locked")
+		RemovedImportHostHooks.assertAbsent()
+		XCTAssertEqual(store.writes, 0, "the app never creates a key by itself")
+	}
+
+	// MARK: - Group: upgrade
+
+	func testUpgradeWithANativeKeyKeepsTheWalletAndWritesNothing() {
+		let restoreG2 = WalletG2Gate.enter(account: eoa)
+		defer { restoreG2() }
+		store.keys[eoa] = Data(repeating: 0x11, count: 32)
+		let writes = store.writes
+		XCTAssertTrue(BeamioNativeWallet.hasKey(eoa: eoa))
+		XCTAssertTrue(canSign(), "the wallet works as before the upgrade")
+		RemovedImportHostHooks.assertAbsent()
+		XCTAssertEqual(store.writes, writes, "an upgrade with a native key writes nothing to the key store")
+	}
+
+	func testUpgradeWithoutANativeKeyStaysLockedAndAsksForTheImport() {
+		// The WebView may still hold an old copy. The native side never reads it, so nothing is moved.
+		XCTAssertFalse(BeamioNativeWallet.hasKey(eoa: eoa))
+		XCTAssertFalse(canSign())
+		RemovedImportHostHooks.assertAbsent()
+		XCTAssertEqual(store.writes, 0, "nothing is written from the old copy")
+		XCTAssertNil(store.keys[eoa])
+	}
+
+	// MARK: - Group: native import
+
+	func testImportSuccessUnlocksTheWalletAndNoImportIsAskedAfterwards() {
+		let restoreG2 = WalletG2Gate.enter(account: eoa)
+		defer { restoreG2() }
+		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
+		XCTAssertEqual(outcome, .imported)
+		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "已导入")
+		XCTAssertTrue(BeamioNativeWallet.hasKey(eoa: eoa))
+		XCTAssertTrue(canSign(), "signing works after the import")
+		RemovedImportHostHooks.assertAbsent()
+	}
+
 	func testMalformedTextIsRefusedWithItsMessageAndStaysLocked() {
 		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "not-a-key", expectedEoa: eoa, store: store)
 		XCTAssertEqual(outcome, .invalidFormat)

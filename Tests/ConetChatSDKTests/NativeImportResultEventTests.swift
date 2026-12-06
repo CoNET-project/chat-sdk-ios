@@ -46,22 +46,4 @@ final class NativeImportResultEventTests: XCTestCase {
 	func testAnArmedPageSendsExactlyOneResult() {
 		RemovedImportHostHooks.assertAbsent()
 	}
-
-	/// r2.5.18 第 59(6) 項: without an armed page there is no result hook to report to; the hooks are deleted, so the test asserts their absence.
-	func testWithoutAnOpenedPageNothingIsSent() {
-		RemovedImportHostHooks.assertAbsent()
-	}
-
-	func testAPageThatDidNotOpenArmsNothing() {
-		var emitted: [[String: Any]] = []
-		let emit: BeamioConetChatModule.WebEmit = { payload in
-			emitted.append((payload["event"] as? [String: Any]) ?? payload)
-		}
-		BeamioConetChatModule.handleCommand(["type": "nativeImportOpen", "reqId": 78], emit: emit)
-		RemovedImportHostHooks.assertAbsent()
-		let drained = expectation(description: "main queue drained")
-		DispatchQueue.main.async { drained.fulfill() }
-		wait(for: [drained], timeout: 5)
-		XCTAssertTrue(emitted.allSatisfy { $0["type"] as? String != "nativeImportResult" })
-	}
 }

@@ -48,6 +48,11 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 		}
 	}
 
+	/// r2.5.18 第 59(6) 項: without an armed page there is no result hook to report to; the hooks are deleted, so the test asserts their absence.
+	func testWithoutAnOpenedPageNothingIsSent() {
+		RemovedImportHostHooks.assertAbsent()
+	}
+
 	/// r2.3 (spec 第 41(1) 项): `nativeImportOpen` is no longer registered. The bridge answers `unknown_command`, opens no page,
 	/// and sends no `nativeImportResult`. The method name is kept; its body asserts the removal.
 	func testTheBridgeOpensThePageAndSendsTheResultOnce() {
@@ -62,5 +67,18 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 		XCTAssertTrue(emitted.allSatisfy { $0["type"] as? String != "nativeImportResult" }, "no page, no result")
 		let ack = emitted.first { $0["type"] as? String == "ack" }
 		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+	}
+
+	func testAPageThatDidNotOpenArmsNothing() {
+		var emitted: [[String: Any]] = []
+		let emit: BeamioConetChatModule.WebEmit = { payload in
+			emitted.append((payload["event"] as? [String: Any]) ?? payload)
+		}
+		BeamioConetChatModule.handleCommand(["type": "nativeImportOpen", "reqId": 78], emit: emit)
+		RemovedImportHostHooks.assertAbsent()
+		let drained = expectation(description: "main queue drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 5)
+		XCTAssertTrue(emitted.allSatisfy { $0["type"] as? String != "nativeImportResult" })
 	}
 }
