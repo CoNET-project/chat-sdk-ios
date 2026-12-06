@@ -172,21 +172,23 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 	func testDeviceRecordAloneIsAbsent() throws {
 		let (eoa, _, _) = try account()
 		let records = PasscodeMemRecords()
-		records.values[eoa] = oldRecordBytes(mode: "device")
+		let original = oldRecordBytes(mode: "device")
+		records.values[eoa] = original
 		let s = BeamioPasscodeWalletStore(records: records, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
 		XCTAssertEqual(s.keyRecordState(eoa: eoa), .absent)
 		XCTAssertNil(s.read(eoa: eoa))
-		XCTAssertEqual(records.values[eoa], oldRecordBytes(mode: "device"), "the device record bytes stay")
+		XCTAssertEqual(records.values[eoa], original, "the device record bytes stay")
 	}
 
 	/// An old passcode record alone is absent. Deleting the key does not remove its bytes (not cleared).
 	func testDeleteItemKeyLeavesTheOldRecordBytes() throws {
 		let (eoa, _, _) = try account()
 		let records = PasscodeMemRecords()
-		records.values[eoa] = oldRecordBytes()
+		let original = oldRecordBytes()
+		records.values[eoa] = original
 		let s = BeamioPasscodeWalletStore(records: records, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
 		XCTAssertTrue(s.deleteItem(.key, eoa: eoa))
-		XCTAssertEqual(records.values[eoa], oldRecordBytes(), "the old record is not deleted")
+		XCTAssertEqual(records.values[eoa], original, "the old record is not deleted")
 	}
 
 	/// The enumerations (E1) do not count the old layer.
@@ -254,7 +256,8 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		let (eoa, phrase, _) = try account()
 		XCTAssertEqual(plaintextSync(phrase, eoa: eoa, reqId: 7504)["ok"] as? Bool, true)
 		XCTAssertTrue(BeamioShellRecord.nativeKeyPresent(account: eoa))
-		XCTAssertTrue(BeamioShellRecord.nativeKeyPresent(account: nil))
+		// With no account known, only listed key items count (a mnemonic set is not one). Unchanged by G1: before it, the same answer.
+		XCTAssertFalse(BeamioShellRecord.nativeKeyPresent(account: nil))
 	}
 
 	/// `keyRecordsMayExist` (walletCredential with no account): an old-record-only device has no key record in the list, so the answer is no_key.
