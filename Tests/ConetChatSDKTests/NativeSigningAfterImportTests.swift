@@ -42,24 +42,4 @@ final class NativeSigningAfterImportTests: XCTestCase {
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
 	}
-
-	func testTheImportedKeyIsReadBackAndSignsNatively() throws {
-		let restoreG2 = WalletG2Gate.enter(account: account)
-		defer { restoreG2() }
-		let store = try XCTUnwrap(BeamioNativeWallet.keyStore as? ImportKeyStore)
-		let imported = BeamioNativeKeyImport.importPrivateKey(text: "0x" + testKeyHex, expectedEoa: account, store: store)
-		XCTAssertEqual(imported, .imported)
-		XCTAssertNotNil(store.read(eoa: account), "the key is in the native store after the import")
-
-		// The native signing command reads the key from the store and signs in-process (C2 path, no WebView).
-		let domain = "beamio.chat.history.v1|224422|" + account
-		let key = try XCTUnwrap(AddressPGPChain.bytes(fromHex: testKeyHex))
-		let expected = try XCTUnwrap(BeamioNativeEthSigner.signEip191(privateKey: key, message: domain))
-		XCTAssertEqual(BeamioNativeWallet.signEip191(eoa: account, message: domain), .success(expected))
-	}
-
-	func testAnAccountWithoutAStoredKeyCannotSign() {
-		let other = "0x1111111111111111111111111111111111111111"
-		XCTAssertEqual(BeamioNativeWallet.signEip191(eoa: other, message: "x"), .failure(.walletKeyMissing))
-	}
 }

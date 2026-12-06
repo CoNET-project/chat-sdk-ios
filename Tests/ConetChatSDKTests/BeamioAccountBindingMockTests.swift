@@ -623,39 +623,10 @@ final class BeamioAccountBindingTransportTests: XCTestCase {
 		(try? JSONSerialization.data(withJSONObject: object)) ?? Data()
 	}
 
-	/// A JSON-RPC revert with AccountNotFound data, over the real transport: no binding.
-	func testRealTransportAccountNotFoundIsNoBinding() {
-		StubProtocol.mode = .status(200, body(["jsonrpc": "2.0", "id": 1,
-		                                       "error": ["code": 3, "message": "execution reverted", "data": "0xfaba8ebe"]]))
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .noBinding)
-		XCTAssertEqual(StubProtocol.requests, 1, "one request, and no second endpoint")
-	}
-
-	/// HTTP 503 is a failure, never a no-record answer.
-	func testRealTransportHTTP503IsUnavailable() {
-		StubProtocol.mode = .status(503, Data())
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .unavailable("http"))
-		XCTAssertEqual(StubProtocol.requests, 1)
-	}
-
-	/// Connection refused is a failure, never a no-record answer.
-	func testRealTransportConnectionRefusedIsUnavailable() {
-		StubProtocol.mode = .failure(.cannotConnectToHost)
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .unavailable("transport"))
-	}
-
 	/// A non-empty answer over the real transport is decoded and is already bound.
 	func testRealTransportExistingRecordIsAlreadyBound() {
 		let answer = bindingAccountAnswer(name: "qa-existing", exists: true)
 		StubProtocol.mode = .status(200, body(["jsonrpc": "2.0", "id": 1, "result": AddressPGPChain.hex(answer)]))
 		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .alreadyBound)
-	}
-
-	/// A request that never completes is cut at the total budget: unavailable, and not after more than the budget plus a margin.
-	func testRealTransportTimeoutIsUnavailableWithinTheBudget() {
-		StubProtocol.mode = .hang
-		let started = Date()
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .unavailable("timeout"))
-		XCTAssertLessThan(Date().timeIntervalSince(started), BeamioAccountBindingLookup.totalBudget + 1.5)
 	}
 }

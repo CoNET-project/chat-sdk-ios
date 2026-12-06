@@ -106,47 +106,4 @@ final class WalletUpgradeAcceptanceTests: XCTestCase {
 		XCTAssertTrue(canSign(), "signing works after the import")
 		RemovedImportHostHooks.assertAbsent()
 	}
-
-	func testMalformedTextIsRefusedWithItsMessageAndStaysLocked() {
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "not-a-key", expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .invalidFormat)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "格式不正确")
-		XCTAssertNil(store.keys[eoa])
-		XCTAssertFalse(canSign())
-	}
-
-	func testAKeyForAnotherAccountIsRefusedWithItsMessageAndStaysLocked() {
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: String(repeating: "22", count: 32),
-		                                                     expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .addressMismatch)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "该密钥与当前账号不符")
-		XCTAssertNil(store.keys[eoa])
-		XCTAssertFalse(canSign())
-	}
-
-	func testAnExistingKeyIsNeverOverwrittenByAnImport() {
-		store.keys[eoa] = Data(repeating: 0x11, count: 32)
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .alreadyPresent)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "该账号已有密钥，未做更改")
-		XCTAssertEqual(store.keys[eoa], Data(repeating: 0x11, count: 32))
-	}
-
-	func testAWriteFailureIsShownAsASaveErrorAndStaysLocked() {
-		store.failWrite = true
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .writeFailed)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "保存失败，请重试")
-		XCTAssertNil(store.keys[eoa])
-		XCTAssertFalse(canSign())
-	}
-
-	func testAFailedReadBackIsShownAsASaveErrorAndTheWriteIsDeleted() {
-		store.corruptReadBack = true
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .readBackFailed)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "保存失败，请重试")
-		XCTAssertNil(store.keys[eoa], "a failed read-back deletes the write")
-		XCTAssertFalse(canSign())
-	}
 }

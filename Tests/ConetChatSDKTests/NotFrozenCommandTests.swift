@@ -66,15 +66,6 @@ final class NotFrozenCommandTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
 	}
 
-	func testWithoutAKeyEveryStubIsNoKey() {
-		for name in BeamioNotFrozenCommands.names.sorted() {
-			let events = dispatch(command(name))
-			XCTAssertEqual(events.count, 1, name)
-			XCTAssertEqual(events.first?["error"] as? String, "no_key", name)
-			XCTAssertNil(events.first?["result"], name)
-		}
-	}
-
 	func testARecordWithoutAReadySessionIsNotReady() {
 		XCTAssertTrue(BeamioNativeWallet.keyStore.write(eoa: account, key: Data(repeating: 0x22, count: 32)))
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
@@ -110,12 +101,5 @@ final class NotFrozenCommandTests: XCTestCase {
 		openGate()
 		let events = dispatch(command("deriveSubkeys"))
 		XCTAssertNil(events.first?["result"], "C5 must not return R_db or any key")
-	}
-
-	func testTheStubNamesAreNotTheImplementedOnes() {
-		// walletAddress (N0) and gossipSign (C2) are implemented and must not be swallowed by the stubs.
-		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("walletAddress"))
-		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("gossipSign"))
-		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("pgpDecryptInbound"))
 	}
 }

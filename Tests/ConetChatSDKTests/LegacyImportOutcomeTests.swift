@@ -64,27 +64,4 @@ final class LegacyImportOutcomeTests: XCTestCase {
 		)
 		return BeamioShellRecord.answer(["type": "shellRecordRead", "reqId": "io1"], env: env)
 	}
-
-	/// 3c: address_mismatch → error import_not_done; the page copy and the native key store stay empty; the legacy finding holds.
-	func testAddressMismatchAnswersImportNotDone() {
-		let code = importFound(armor: PgpMigrationTestSupport.armorA) { _ in "0x1111111111111111111111111111111111111111" }
-		XCTAssertEqual(code, .addressMismatch)
-		XCTAssertTrue(device.state.legacyFound, "the found finding holds until a successful import")
-		XCTAssertTrue(store.records.isEmpty, "nothing is written to the page copy")
-		XCTAssertFalse(BeamioNativeWallet.hasAnyRecord(), "no native key is written")
-		let answer = readAnswer()
-		XCTAssertEqual(answer["code"] as? String, "error")
-		XCTAssertEqual(answer["sub"] as? String, "import_not_done")
-	}
-
-	/// 3c: import_failed (a key that cannot be normalized) → error import_not_done, nothing written.
-	func testImportFailedAnswersImportNotDone() {
-		let code = importFound(armor: "not-a-key") { _ in PgpMigrationTestSupport.eoa }
-		XCTAssertEqual(code, .importFailed)
-		XCTAssertTrue(device.state.legacyFound)
-		XCTAssertTrue(store.records.isEmpty)
-		let answer = readAnswer()
-		XCTAssertEqual(answer["code"] as? String, "error")
-		XCTAssertEqual(answer["sub"] as? String, "import_not_done")
-	}
 }

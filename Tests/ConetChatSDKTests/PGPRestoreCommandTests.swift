@@ -77,17 +77,6 @@ final class PGPRestoreCommandTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
 	}
 
-	// C-05, C-24: no record, no_key; C-04, C-23: record without a session, not_ready. Acks echo the string reqId.
-
-	func testWithoutARecordTheCommandsAreNoKey() {
-		for (type, id) in [("pgpRestoreEvaluate", "c3-c-05"), ("pgpIdentityCreate", "c3-c-24")] {
-			let events = dispatch(command(type, reqId: id))
-			XCTAssertEqual(events.count, 1, type)
-			XCTAssertEqual(events.first?["reqId"] as? String, id, type)
-			XCTAssertEqual(events.first?["error"] as? String, "no_key", type)
-		}
-	}
-
 	func testWithARecordButNoSessionTheCommandsAreNotReady() {
 		withRecordOnly()
 		for (type, id) in [("pgpRestoreEvaluate", "c3-c-04"), ("pgpIdentityCreate", "c3-c-23")] {

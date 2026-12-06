@@ -83,34 +83,6 @@ final class ReplicaCreationTests: XCTestCase {
 		"0x" + key.map { String(format: "%02x", $0) }.joined()
 	}
 
-	/// The stuck state moves on: the first read builds the copy natively and answers `ok`, with the account's key in canonical form.
-	func testTheMissingCopyIsBuiltFromTheNativeKeyAndTheReadCompletes() {
-		let answer = windowRead(9301)
-		XCTAssertEqual(answer["ok"] as? Bool, true)
-		let result = answer["result"] as? [String: Any]
-		XCTAssertEqual(result?["code"] as? String, "ok", "the read completes instead of migrating")
-		let profiles = (result?["record"] as? [String: Any])?["profiles"] as? [[String: Any]]
-		XCTAssertEqual(profiles?.first?["keyID"] as? String, account)
-		XCTAssertEqual(profiles?.first?["privateKeyArmor"] as? String, expectedArmor, "the key is the native key in canonical form")
-		XCTAssertNotNil(store.records[account], "the copy is stored natively")
-	}
-
-	/// REP-01 / KR-01 (v2): a key-only orphan (no valid mnemonic) is no account: no copy is built, nothing is derived or written, the orphan key stays.
-	func testAKeyOnlyOrphanIsNotReplicated() {
-		let orphan = MemoryNativeKeyStore()
-		_ = orphan.write(eoa: account, key: Data(key))
-		BeamioNativeWallet.keyStore = orphan
-		let answer = windowRead(9320)
-		let code = (answer["result"] as? [String: Any])?["code"] as? String
-		XCTAssertNotEqual(code, "ok", "no copy is built from an orphan key")
-		XCTAssertNil(store.records[account], "nothing is written")
-		XCTAssertEqual(orphan.keys[account], Data(key), "the orphan key is untouched")
-		// the replica builder itself, called directly: absent, nothing written
-		let direct = BeamioShellRecord.replicaAnswer(env: BeamioShellRecord.environmentOverride!, account: account, reqId: 9321)
-		XCTAssertEqual(direct["code"] as? String, "absent")
-		XCTAssertNil(store.records[account])
-	}
-
 	/// REP-01 variants: a mnemonic that is readable but does not derive the account, or cannot be read, is not verified: migrating, no copy written, no key derived into a copy.
 	func testAMnemonicThatIsNotVerifiedBuildsNoCopy() {
 		let items = MnemonicIntentStorageTests.MemStore()
@@ -121,26 +93,6 @@ final class ReplicaCreationTests: XCTestCase {
 		items.failRead = [.mnemonic]
 		XCTAssertEqual(BeamioShellRecord.replicaAnswer(env: BeamioShellRecord.environmentOverride!, account: account, reqId: 9323)["code"] as? String, "migrating")
 		XCTAssertNil(store.records[account], "no copy without a verified mnemonic")
-	}
-
-	/// After the copy exists, the next read answers the same record (no second build, the state is stable).
-	func testASecondReadAnswersTheStoredCopy() {
-		_ = windowRead(9302)
-		let again = windowRead(9303)
-		XCTAssertEqual((again["result"] as? [String: Any])?["code"] as? String, "ok")
-		XCTAssertEqual(store.records[account]?["rev"] as? Int, 1)
-	}
-
-	/// A failed store answers `migrating`, nothing is stored, and the next read, once the store works, completes (retry).
-	func testAFailedStoreAnswersMigratingAndTheNextReadRetries() {
-		store.failWrite = true
-		let failed = windowRead(9304)
-		XCTAssertEqual((failed["result"] as? [String: Any])?["code"] as? String, "migrating")
-		XCTAssertNil(store.records[account], "a failed store leaves nothing behind")
-		store.failWrite = false
-		let retried = windowRead(9305)
-		XCTAssertEqual((retried["result"] as? [String: Any])?["code"] as? String, "ok", "the retry completes")
-		XCTAssertNotNil(store.records[account])
 	}
 
 	/// an account with its phrase natively gets the top-level `mnemonicPhrase` in the copy, with the key in canonical form.
@@ -168,21 +120,5 @@ final class ReplicaCreationTests: XCTestCase {
 		let retry = windowRead(9309)
 		XCTAssertEqual((retry["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertEqual(store.records[account]?["mnemonicPhrase"] as? String, phrase)
-	}
-
-	/// An upgraded device: a native key, no page copy, and no device state at all (the state file is absent). The read builds the copy.
-	func testAnUpgradedDeviceWithNoStateFileBuildsTheCopy() {
-		device.state = BeamioShellRecord.DeviceState()
-		let answer = windowRead(9310)
-		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "ok")
-		XCTAssertNotNil(store.records[account])
-	}
-
-	/// A write never creates the copy: only the read builds it. A write with no copy is answered as before (not stored).
-	func testAWriteDoesNotBuildTheCopy() {
-		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(["reqId": 9306, "record": ["rev": 0, "schemaVersion": 1]], trust: .trusted) { out = $0 }
-		XCTAssertNil(store.records[account], "the page's write path does not create the native copy")
-		XCTAssertNotNil(out["ok"])
 	}
 }

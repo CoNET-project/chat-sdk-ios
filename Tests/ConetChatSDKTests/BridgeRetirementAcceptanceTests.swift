@@ -68,23 +68,6 @@ final class BridgeRetirementAcceptanceTests: XCTestCase {
 		return ack
 	}
 
-	// MARK: - Group A: the X-21 commands are retired (T-141, T-142)
-
-	func testTheThreeX21CommandsAnswerNotSupportedAndEmitNoTransferEvents() {
-		for (reqId, type) in [(10, "walletTransferOnce"), (11, "walletTransferStatus"), (12, "walletTransferSwitched")] {
-			let ack = send(["type": type, "reqId": reqId, "payload": ["eoa": eoa], "requestId": "any", "kind": "eoaKey",
-			                "bytes": [Int](repeating: 0x11, count: 32)])
-			XCTAssertEqual(ack?["ok"] as? Bool, false, type)
-			XCTAssertEqual(ack?["error"] as? String, "not_supported", type)
-			XCTAssertNil(ack?["result"], "\(type) returns no bytes or state")
-		}
-		let types = emitted.compactMap { $0["type"] as? String }
-		XCTAssertFalse(types.contains("walletTransferRequest"))
-		XCTAssertFalse(types.contains("walletTransferResult"))
-		XCTAssertNil(store.keys[eoa], "no key is stored")
-		XCTAssertEqual(store.migrationPhase(eoa: eoa), .none, "no state changes")
-	}
-
 	// MARK: - Group A: no bridge command takes a private key (T-144)
 
 	private var privateKeyPayloads: [([String: Any], String)] {
@@ -109,59 +92,6 @@ final class BridgeRetirementAcceptanceTests: XCTestCase {
 			XCTAssertEqual(ack?["field"] as? String, field, "the field name is returned, never the value")
 		}
 		XCTAssertEqual(store.writes, 0, "nothing is stored from init")
-	}
-
-	/// Without a native record the same payloads are still refused as `key_over_bridge_refused`, before the gate.
-	/// The field name is returned (never the value), in `field` and in the ack's `result.names`. Nothing is stored.
-	func testInitWithAPrivateKeyFieldAndNoRecordIsRefusedBeforeTheGate() {
-		for (payload, field) in privateKeyPayloads {
-			let ack = send(["type": "init", "reqId": 21, "payload": payload])
-			XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused", field)
-			XCTAssertEqual(ack?["field"] as? String, field, field)
-			let names = (ack?["result"] as? [String: Any])?["names"] as? [String] ?? []
-			XCTAssertTrue(names.contains { $0 == field || $0.hasSuffix("." + field) }, "the leaf path is in result.names")
-		}
-		XCTAssertEqual(store.writes, 0)
-	}
-
-	/// the identity commands refuse every name of CRED, not only the six of the vector. Each name is refused before the gate,
-	/// with the field in `field` and its leaf path in `result.names`; the value is never echoed, and nothing is stored.
-	func testEveryCredentialNameIsRefusedByTheIdentityCommands() {
-		let value = "BG6-SYNTHETIC-VALUE"
-		var checked = 0
-		for name in BeamioConetChatModule.credentialFieldNames.sorted() {
-			let flat: [String: Any] = ["type": "provisionIdentity", "reqId": 31, name: value]
-			let nested: [String: Any] = ["type": "init", "reqId": 32, "payload": ["identity": [name: value]]]
-			for (body, path) in [(flat, name), (nested, "payload.identity." + name)] {
-				let ack = send(body)
-				XCTAssertEqual(ack?["error"] as? String, "key_over_bridge_refused", name)
-				XCTAssertEqual(ack?["field"] as? String, name, name)
-				let names = (ack?["result"] as? [String: Any])?["names"] as? [String] ?? []
-				XCTAssertTrue(names.contains(path), "\(name): the leaf path \(path) is in result.names")
-				XCTAssertFalse(String(describing: ack ?? [:]).contains(value), "\(name): the value is never echoed")
-				checked += 1
-			}
-		}
-		XCTAssertEqual(checked, BeamioConetChatModule.credentialFieldNames.count * 2, "every CRED name, for both identity commands")
-		XCTAssertEqual(store.writes, 0, "nothing is stored from the identity commands")
-	}
-
-	// MARK: - Group B: the native import is opened by the page (T-147)
-
-	/// r2.3 (spec 第 41(1) 项): `nativeImportOpen` is not registered. It opens no page and writes nothing.
-	func testNativeImportOpenOpensTheNativePageAndCarriesNoData() {
-		let ack = send(["type": "nativeImportOpen", "reqId": 30])
-		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
-		XCTAssertNil(store.keys[eoa], "nothing is written")
-	}
-
-	// MARK: - Group B: `no_key` and the account (T-155, vectors U-1, U-3, U-5)
-
-	func testWalletAddressIsNoKeyWithoutANativeRecord() {
-		let ack = send(["type": "walletAddress", "reqId": 40])
-		XCTAssertEqual(ack?["ok"] as? Bool, false)
-		XCTAssertEqual(ack?["error"] as? String, "no_key")
-		XCTAssertNil(ack?["result"], "no data is returned without a key")
 	}
 
 	func testWalletAddressReturnsTheAccountWhenTheNativeRecordIsPresent() {

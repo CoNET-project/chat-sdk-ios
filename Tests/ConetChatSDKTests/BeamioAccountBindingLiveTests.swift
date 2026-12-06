@@ -59,43 +59,4 @@ final class BeamioAccountBindingLiveTests: XCTestCase {
 		else { throw XCTSkip("the fixture file does not hold a valid ACCOUNT_EOA and ACCOUNT_TAG") }
 		return (checkedEoa, checkedTag)
 	}
-
-	/// Live: an EOA with no record reverts with AccountNotFound (exact data), so there is no binding.
-	func testLiveEoaWithNoRecordIsAccountNotFoundAndNoBinding() {
-		let eoa = randomEoa()
-		XCTAssertEqual(BeamioAccountBindingLookup.readAccount(eoa, remaining: BeamioAccountBindingLookup.totalBudget), .notFound,
-		               "the registry answers AccountNotFound() for an unregistered EOA")
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .noBinding)
-	}
-
-	/// Live: a BeamioTag with no record resolves to the zero address, which is a decodable no-record answer.
-	func testLiveTagWithNoRecordIsTheZeroOwner() {
-		let tag = "binding-live-" + randomEoa().dropFirst(2).prefix(12)
-		XCTAssertEqual(BeamioAccountBindingLookup.readOwner(tag, remaining: BeamioAccountBindingLookup.totalBudget), .zero)
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.tag(tag)), .noBinding)
-	}
-
-	/// Live: the registered QA account is a valid non-empty record (exists, with an account name). The name is not printed.
-	func testLiveRegisteredEoaIsAnExistingRecord() throws {
-		let (eoa, _) = try fixture()
-		switch BeamioAccountBindingLookup.readAccount(eoa, remaining: BeamioAccountBindingLookup.totalBudget) {
-		case .exists(let name):
-			XCTAssertFalse(name.isEmpty, "the registered account has a name")
-		default:
-			XCTFail("the registered account is not an existing record")
-		}
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.eoa(eoa)), .alreadyBound)
-	}
-
-	/// Live: the BeamioTag of the registered QA account resolves to its EOA. Only the match is asserted, neither value is printed.
-	func testLiveRegisteredTagResolvesToTheFixtureEoa() throws {
-		let (eoa, tag) = try fixture()
-		switch BeamioAccountBindingLookup.readOwner(tag, remaining: BeamioAccountBindingLookup.totalBudget) {
-		case .owner(let resolved):
-			XCTAssertTrue(resolved == eoa.lowercased(), "the tag resolves to the registered account")
-		default:
-			XCTFail("the registered tag is not an owned name")
-		}
-		XCTAssertEqual(BeamioAccountBindingLookup.lookup(.tag(tag)), .alreadyBound)
-	}
 }

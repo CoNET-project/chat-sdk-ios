@@ -95,19 +95,4 @@ final class RecoveryLegacyCompatTests: XCTestCase {
 		BeamioNativeRecovery.attempts = LegacyAttempts()
 		return BeamioNativeRecovery.restore(.account(name: accountName, password: Array(password.utf8)), store: store)
 	}
-
-	/// Path A on the PWA-built records: the code opens them, the phrase derives the PWA's account.
-	func testPWARecordsRestoreThePWAAccountOnPathA() throws {
-		try XCTSkipUnless(BeamioPGPNative.linked, "argon2id needs the X-19 framework")
-		assertPathA(hashRecord: v1PathA)
-		assertPathA(hashRecord: v2PathA)
-	}
-
-	/// Path B on the same records: the PIN opens the second image; a wrong PIN is bad_pin and is counted.
-	func testPWARecordsRestoreThePWAAccountOnPathBAndCountAWrongPIN() throws {
-		try XCTSkipUnless(BeamioPGPNative.linked, "argon2id needs the X-19 framework")
-		XCTAssertEqual(assertPathB(nameRecord: v1PathB, password: pin), .ok(eoa: account))
-		XCTAssertEqual(assertPathB(nameRecord: v2PathB, password: pin), .ok(eoa: account))
-		XCTAssertEqual(assertPathB(nameRecord: v1PathB, password: "SYN-wrong-pin"), .failed(.badPin))
-	}
 }

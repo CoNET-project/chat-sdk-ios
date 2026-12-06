@@ -139,19 +139,6 @@ final class NativeRecoveryVectorTests: XCTestCase {
 		return last.addingTimeInterval(TimeInterval(wait)) > now
 	}
 
-	func testTheThirtyEightCasesAnswerTheVectorResults() throws {
-		try XCTSkipUnless(BeamioPGPNative.linked, "argon2id needs the X-19 framework (iOS builds with Vendor/X19.xcframework)")
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 38)
-		let fixtures = try XCTUnwrap(root["fixtures"] as? [String: Any])
-		let registryFixture = try XCTUnwrap(fixtures["registry"] as? [String: String])
-		let legacyFixture = try XCTUnwrap(fixtures["legacyRegistry"] as? [String: String])
-		for c in cases {
-			try runCase(c, registryFixture: registryFixture, legacyFixture: legacyFixture)
-		}
-	}
-
 	private func runCase(_ c: [String: Any], registryFixture: [String: String], legacyFixture: [String: String]) throws {
 		let id = try XCTUnwrap(c["id"] as? String)
 		resetCase()

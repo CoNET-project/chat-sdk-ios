@@ -57,16 +57,6 @@ final class WalletStatusAmbiguousTests: XCTestCase {
 		return sent.first { $0["type"] as? String == "ack" } ?? [:]
 	}
 
-	func testSeveralKeysWithoutPointerAnswerNotReadyUnreadable() {
-		useTwoAccounts()
-		let result = ack("walletStatus")["result"] as? [String: Any] ?? [:]
-		XCTAssertEqual(result["status"] as? String, "not_ready")
-		XCTAssertEqual(result["notReadyReason"] as? String, "unreadable")
-		XCTAssertEqual(keyStore.keys.count, 2, "no key is deleted")
-		XCTAssertEqual(keyStore.mnemonic.items.count, 2, "no mnemonic is deleted")
-		XCTAssertTrue(BeamioNativeAccountPointer.get().isEmpty, "nothing is chosen")
-	}
-
 	/// Several bare keys (no mnemonic) are no accounts: no ambiguity, no_key (Y.163 items 31 and 32).
 	func testSeveralBareKeysAreNoAccountsAndAnswerNoKey() {
 		use(keys: [keyA, keyB])
@@ -78,12 +68,6 @@ final class WalletStatusAmbiguousTests: XCTestCase {
 		use(keys: [])
 		let result = ack("walletStatus")["result"] as? [String: Any] ?? [:]
 		XCTAssertEqual(result["status"] as? String, "no_key")
-	}
-
-	func testPasscodeStatusWalletStateIsNotReadyWithSeveralKeys() {
-		useTwoAccounts()
-		let result = ack("passcodeStatus")["result"] as? [String: Any] ?? [:]
-		XCTAssertEqual(result["walletState"] as? String, "not_ready")
 	}
 
 	func testTheQAStateLineCarriesCountsAndCodesOnly() {

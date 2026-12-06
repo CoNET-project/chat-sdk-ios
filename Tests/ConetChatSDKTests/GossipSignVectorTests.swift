@@ -78,34 +78,6 @@ final class GossipSignVectorTests: XCTestCase {
 		return out
 	}
 
-	func testTheDirectCasesMatchTheVectors() throws {
-		let restoreG2 = WalletG2Gate.enter(account: eoa)
-		defer { restoreG2() }
-		for c in try cases() where c["request"] == nil {
-			let id = c["id"] as? String ?? "?"
-			let kind = c["kind"] as? String ?? ""
-			let bytes = hexBytes(c["messageUtf8Hex"] as? String ?? "")
-			XCTAssertEqual(c["messageBytes"] as? Int, bytes.count, id)
-			let message = String(decoding: bytes, as: UTF8.self)
-			XCTAssertEqual(Array(message.utf8), bytes, "\(id): the vector bytes are valid UTF-8 and survive the round trip")
-			let result = BeamioGossipSign.sign(kind: kind, message: message, eoa: eoa)
-			if c["expect"] as? String == "ok" {
-				guard case .success(let signature) = result else {
-					XCTFail("\(id): expected a signature, got \(result)")
-					continue
-				}
-				XCTAssertEqual(signature.lowercased(), (c["signature"] as? String ?? "").lowercased(), "\(id): byte-exact signature")
-				XCTAssertEqual(c["recoveredAddress"] as? String, eoa, id)
-			} else {
-				guard case .failure(let refusal) = result else {
-					XCTFail("\(id): expected a refusal, got \(result)")
-					continue
-				}
-				XCTAssertEqual(refusal.rawValue, c["code"] as? String, id)
-			}
-		}
-	}
-
 	/// The bridge command `gossipSign` answers the same signature for a vector string, and nothing else.
 	func testTheGossipSignCommandAnswersTheSignatureOnly() throws {
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)

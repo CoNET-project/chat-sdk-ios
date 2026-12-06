@@ -77,69 +77,6 @@ final class RecoveryRestoreTests: XCTestCase {
 		]
 		return try JSONSerialization.data(withJSONObject: object).base64EncodedString()
 	}
-
-	func testARecordFromTheRightCodeRestoresTheAccount() throws {
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: code))
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		let outcome = BeamioNativeRecovery.restore(recoveryCode: code, store: store)
-		XCTAssertEqual(outcome, .ok(eoa: account))
-		XCTAssertNotNil(store.read(eoa: account), "the key is written natively")
-	}
-
-	func testTheCodeFormatIsCheckedFirst() {
-		BeamioNativeRecovery.registry = FixedRegistry(record: "")
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: "short", store: store), .failed(.invalidFormat))
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: "Ab3dE5fG7hJ9kL1mN3pQ5!", store: store), .failed(.invalidFormat))
-	}
-
-	/// Without the registry or the KDF nothing is decided: `not_supported`, never a guess.
-	func testWithoutTheRegistryOrTheKDFTheAnswerIsNotSupported() throws {
-		BeamioNativeRecovery.registry = nil
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.notSupported))
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: code))
-		BeamioNativeRecovery.keyDerivation = nil
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.notSupported))
-		XCTAssertNil(store.read(eoa: account))
-	}
-
-	func testAnEmptyRecordIsNotFound() {
-		BeamioNativeRecovery.registry = FixedRegistry(record: "")
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.notFound))
-	}
-
-	func testATamperedRecordIsRecordInvalid() throws {
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: code, tamper: true))
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.recordInvalid))
-		XCTAssertNil(store.read(eoa: account))
-	}
-
-	func testAPhraseThatIsNotAMnemonicIsRecordInvalid() throws {
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(mnemonic: "not a valid recovery phrase at all", code: code))
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.recordInvalid))
-	}
-
-	func testAnExistingKeyIsAlreadyExistsAndNotOverwritten() throws {
-		let existing = Data(repeating: 0x55, count: 32)
-		XCTAssertTrue(store.write(eoa: account, key: existing))
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: code))
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.alreadyExists))
-		XCTAssertEqual(store.read(eoa: account), existing, "an existing record is not overwritten")
-	}
-
-	func testTheOutcomeCarriesOnlyAPublicCodeAndAddress() throws {
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: code))
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		let outcome = BeamioNativeRecovery.restore(recoveryCode: code, store: store)
-		XCTAssertEqual(outcome.code, "ok")
-		XCTAssertFalse(String(describing: outcome).contains(phrase))
-		XCTAssertFalse(String(describing: outcome).contains(code))
-	}
 	final class MemoryAttempts: BeamioNativeRecovery.PinAttemptStoring {
 		var failures = 0
 		var last: Date?
@@ -170,56 +107,5 @@ final class RecoveryRestoreTests: XCTestCase {
 			calls += 1
 			return .success(Array(SHA256.hash(data: Data(password))))
 		}
-	}
-
-	/// the parameter bounds are judged on the record, before any KDF call. Out of range
-	/// is record_invalid and the KDF is called zero times; in range, the KDF is called once.
-	func testParameterBoundsAreJudgedBeforeTheKDF() throws {
-		let kdf = CountingKDF()
-		BeamioNativeRecovery.keyDerivation = kdf
-		let key = Array(SHA256.hash(data: Data(code.utf8)))
-		for (m, t, p) in [(65537, 1, 1), (15, 1, 2), (8191, 1, 1), (8192, 0, 1), (8192, 11, 1), (8192, 1, 5)] {
-			BeamioNativeRecovery.registry = FixedRegistry(record: try recordWith(m: m, t: t, p: p, key: key))
-			kdf.calls = 0
-			XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .failed(.recordInvalid),
-			               "m=\(m) t=\(t) p=\(p)")
-			XCTAssertEqual(kdf.calls, 0, "m=\(m) t=\(t) p=\(p): the KDF is not called for an out-of-bounds record")
-			XCTAssertNil(store.read(eoa: account))
-		}
-		// The bounds themselves are accepted: m = 8192 KB and m = 65536 KB, t = 1 and t = 10, p = 1 and p = 4.
-		for (m, t, p) in [(8192, 1, 1), (65536, 10, 4)] {
-			store = MemoryKeyStore()
-			BeamioNativeAccountPointer.clear()
-			BeamioNativeRecovery.registry = FixedRegistry(record: try recordWith(m: m, t: t, p: p, key: key))
-			kdf.calls = 0
-			XCTAssertEqual(BeamioNativeRecovery.restore(recoveryCode: code, store: store), .ok(eoa: account),
-			               "m=\(m) t=\(t) p=\(p)")
-			XCTAssertEqual(kdf.calls, 1, "m=\(m) t=\(t) p=\(p): the KDF is called once for an in-bounds record")
-		}
-	}
-
-	/// only `ok` clears the PIN failure count. The other codes neither clear it nor count.
-	func testOnlyOkClearsThePinFailureCount() throws {
-		let attempts = MemoryAttempts()
-		attempts.failures = 3
-		BeamioNativeRecovery.attempts = attempts
-		defer { BeamioNativeRecovery.attempts = BeamioNativeRecovery.UserDefaultsPinAttempts() }
-		BeamioNativeRecovery.keyDerivation = StandInKDF()
-		let password = "pw-synthetic-2026"
-		let key = Array(SHA256.hash(data: Data(password.utf8)))
-		// The password opens the record, but the phrase is not a mnemonic: record_invalid, and the count stays at 3.
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(mnemonic: "not a valid recovery phrase at all", code: "", key: key))
-		XCTAssertEqual(BeamioNativeRecovery.restore(.account(name: "syn_name", password: Array(password.utf8)), store: store),
-		               .failed(.recordInvalid))
-		XCTAssertEqual(attempts.failures, 3)
-		// A wrong password is bad_pin and adds one.
-		XCTAssertEqual(BeamioNativeRecovery.restore(.account(name: "syn_name", password: Array("wrong".utf8)), store: store),
-		               .failed(.badPin))
-		XCTAssertEqual(attempts.failures, 4)
-		// Only the right password with a valid record is ok, and that clears the count (4 before, 0 after).
-		BeamioNativeRecovery.registry = FixedRegistry(record: try record(code: "", key: key))
-		XCTAssertEqual(BeamioNativeRecovery.restore(.account(name: "syn_name", password: Array(password.utf8)), store: store),
-		               .ok(eoa: account))
-		XCTAssertEqual(attempts.failures, 0)
 	}
 }

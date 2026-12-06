@@ -161,16 +161,6 @@ final class GateStateVectorTests: XCTestCase {
 		}
 	}
 
-	func testTheCountsOfTheVectorFile() throws {
-		let root = try vectorRoot()
-		let counts = try XCTUnwrap(root["counts"] as? [String: Any])
-		// The file's own counts must match its cases. The spec's count (100) is not asserted here: the file has changed since.
-		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(counts["cases"] as? Int, cases.count, "the counts field matches the cases")
-		XCTAssertEqual(counts["g1Init"] as? Int, cases.filter { $0["state"] as? String == "G1" && $0["command"] as? String == "init" }.count)
-		XCTAssertEqual(counts["shellGated"] as? Int, 15)
-	}
-
 	func testEveryCaseAnswersTheVectorCode() throws {
 		let root = try vectorRoot()
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])

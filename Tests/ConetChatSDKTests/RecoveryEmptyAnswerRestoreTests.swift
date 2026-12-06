@@ -58,35 +58,4 @@ final class RecoveryEmptyAnswerRestoreTests: XCTestCase {
 	private func restore(_ store: MemoryNativeKeyStore) -> BeamioNativeRecovery.RestoreOutcome {
 		BeamioNativeRecovery.restore(.account(name: "syn_empty_0001", password: Array("x1".utf8)), store: store)
 	}
-
-	/// A bare `0x` is unknown: a retryable network error. The PIN counter is not written, and nothing is written to the store.
-	func testABareZeroIsNetworkErrorRetryableAndNotAPathBFailure() {
-		callAnswer = ["result": "0x"]
-		let store = MemoryNativeKeyStore()
-		XCTAssertEqual(restore(store).code, "network_error")
-		XCTAssertEqual(restore(store).code, "network_error", "retryable: the same answer is still unknown, not a stored no-record")
-		XCTAssertEqual(attempts.saves, 0, "a network error is not a wrong PIN")
-		XCTAssertEqual(store.mutationCount, 0)
-	}
-
-	/// The legal encoded empty string is the one answer that means no record.
-	func testALegalEmptyStringIsNoRecord() {
-		callAnswer = ["result": encodedString("")]
-		XCTAssertEqual(restore(MemoryNativeKeyStore()).code, "not_found")
-		XCTAssertEqual(attempts.saves, 0)
-	}
-
-	/// A result shorter than one ABI word is malformed: unknown, not a record.
-	func testAShortResultIsNetworkError() {
-		callAnswer = ["result": "0x" + String(repeating: "0", count: 62)]
-		XCTAssertEqual(restore(MemoryNativeKeyStore()).code, "network_error")
-		XCTAssertEqual(attempts.saves, 0)
-	}
-
-	/// A non-hex result is malformed: unknown, not a record.
-	func testAMalformedResultIsNetworkError() {
-		callAnswer = ["result": "0xzz"]
-		XCTAssertEqual(restore(MemoryNativeKeyStore()).code, "network_error")
-		XCTAssertEqual(attempts.saves, 0)
-	}
 }

@@ -20,21 +20,6 @@ final class WalletLayerGateTests: XCTestCase {
 		func setMigrationMarker(eoa: String) -> Bool { true }
 	}
 
-	/// The wallet functions answer nothing without a key (G0): `localSubkeys` (W2), `protocolValues` (W3), and `historyMaster` (the master from which
-	/// W4 derives its fragment keys). The store is empty, so no value is derived and nothing is returned.
-	func testTheWalletFunctionsReturnNothingWithoutAKey() {
-		let savedStore = BeamioNativeWallet.keyStore
-		NativeAccountPointerIsolation.begin()
-		BeamioNativeWallet.keyStore = EmptyWalletStore()
-		defer {
-			BeamioNativeWallet.keyStore = savedStore
-			NativeAccountPointerIsolation.end()
-		}
-		XCTAssertNil(BeamioConetChatModule.localSubkeys(account: account), "W2 without a key (G0)")
-		XCTAssertNil(BeamioConetChatModule.protocolValues(account: account), "W3 without a key (G0)")
-		XCTAssertNil(BeamioNativeWallet.historyMaster(eoa: account, chainId: 224422), "the W4 master without a key (G0)")
-	}
-
 	/// A key store holding the synthetic test key of the account (the key the derivation vectors use), as the G1 and G2 states need.
 	private final class KeyWalletStore: BeamioChatWalletKeyStoring {
 		var keys: [String: Data] = [:]

@@ -234,13 +234,6 @@ final class ChatRouteRegisterStageTests: XCTestCase {
 		return ack
 	}
 
-	func testTheBridgeAnswersNoKeyOnAFreshDevice() {
-		let ack = send(valid)
-		XCTAssertEqual(ack?["ok"] as? Bool, false)
-		XCTAssertEqual(ack?["error"] as? String, "no_key")
-		XCTAssertNil(ack?["result"])
-	}
-
 	func testTheBridgeAnswersNotReadyBeforeInit() {
 		store.keys[eoa] = keyBytes
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: false)

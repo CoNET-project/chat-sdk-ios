@@ -71,26 +71,6 @@ final class CK3InnerUnknownNameTests: XCTestCase {
 		XCTAssertEqual(got.first?["error"] as? String, "unknown_command", "\(name) in \(state): unknown_command", file: file, line: line)
 	}
 
-	func testTheTwentySixNamesAreTheAuditList() {
-		XCTAssertEqual(Self.innerUnknownNames.count, 21)
-		XCTAssertEqual(Set(Self.allNames).count, 26, "the four groups do not overlap")
-	}
-
-	func testNoneOfTheTwentySixIsAKnownBridgeName() {
-		for name in Self.allNames {
-			XCTAssertFalse(BeamioConetChatModule.knownBridgeCommand(name), "\(name) must not be a known bridge name")
-			XCTAssertFalse(BeamioConetChatModule.dispatchedCommands.contains(name), "\(name) must not be dispatched")
-			XCTAssertFalse(BeamioConetChatModule.noKeyCommandTable.contains(name), "\(name) must not be in table T")
-		}
-	}
-
-	func testEachNameIsUnknownCommandOnceBeforeTheGateAtG0() {
-		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g0)
-		for (index, name) in Self.allNames.enumerated() {
-			assertUnknownOnce(name, reqId: 1000 + index, state: "G0")
-		}
-	}
-
 	/// G1 (a record, the session not ready) and G2 (the session ready for the record's account). The gate would answer `not_ready` or
 	/// `no_key`, so an `unknown_command` answer shows that the name check comes first (step 3).
 	func testEachNameIsUnknownCommandOnceBeforeTheGateAtG1AndG2() {

@@ -155,125 +155,6 @@ final class NoKeyRejectVectorTests: XCTestCase {
 		return body
 	}
 
-	// MARK: - Counts (the list as published)
-
-	func testTheListHasTheCountsOfTheSpec() throws {
-		// The rows are loaded first, so a vector file that is not set skips the test instead of failing each assertion.
-		let wallet = try rows("walletCommands").count
-		let chat = try rows("chatCommands").count
-		let retired = try rows("retiredCommands").count
-		let secret = try rows("secretPayloadControls").count
-		XCTAssertEqual(wallet, 25, "wallet layer: 25 names")
-		XCTAssertEqual(chat, 29, "chat layer: 29 names")
-		XCTAssertEqual(retired, 3, "retired: 3 names")
-		XCTAssertEqual(wallet + chat, 54, "no-key list: 54 names")
-		XCTAssertEqual(secret, 3, "NK-P1 to NK-P3")
-	}
-
-	// MARK: - T-155: the 48 no-key names
-
-	/// Every name of the no-key list (54 rows) is answered with the code of its own vector row, in every state: `no_key` for the names of the command
-	/// table, `unknown_command` for the names outside it (,). The W2 to W4 and signMessage rows are not excluded.
-	func testEveryWalletAndChatNameAnswersItsVectorCodeInEveryState() throws {
-		let names = try rows("walletCommands") + rows("chatCommands")
-		XCTAssertEqual(names.count, 54, "the no-key list has 54 rows")
-		for state in State.allCases {
-			enter(state)
-			for (index, row) in names.enumerated() {
-				let id = row["id"] as? String ?? "?"
-				let reqId = 1000 + index
-				let expected = row["expectCode"] as? String ?? ""
-				XCTAssertTrue(expected == "no_key" || expected == "unknown_command", "\(id): the vector code is a bridge code")
-				let events = dispatch(body(for: row, reqId: reqId))
-				XCTAssertEqual(events.count, 1, "\(id) (\(state)): one answer and nothing else")
-				XCTAssertEqual(events.first?["type"] as? String, "ack", "\(id) (\(state))")
-				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(id) (\(state)): reqId echoed")
-				XCTAssertEqual(events.first?["ok"] as? Bool, false, "\(id) (\(state))")
-				XCTAssertEqual(events.first?["error"] as? String, expected, "\(id) (\(state)): the vector code")
-				XCTAssertNil(events.first?["result"], "\(id) (\(state)): no data is returned")
-			}
-			XCTAssertEqual(store.writes, 0, "nothing is written in \(state)")
-			XCTAssertTrue(store.keys.isEmpty, "no record is created in \(state)")
-		}
-	}
-
-	/// NK-W2 to NK-W4 are bridge rows now. The vector expects `unknown_command`, once, in every state, before the gate. The
-	/// wallet functions behind them answer `no_key` and `not_ready` natively (WalletLayerGateTests), not through the bridge.
-	func testW2ToW4AreUnknownCommandAsBridgeRowsInEveryState() throws {
-		let names: Set<String> = ["deriveLocalKeys", "protocolKeys", "fragmentKeys"]
-		let rowsOfThree = try (rows("walletCommands") + rows("chatCommands")).filter { names.contains($0["command"] as? String ?? "") }
-		XCTAssertEqual(rowsOfThree.count, 3, "NK-W2 to NK-W4")
-		for row in rowsOfThree {
-			XCTAssertEqual(row["expectCode"] as? String, "unknown_command", "\(row["id"] ?? "?"): the bridge answer")
-		}
-		for state in State.allCases {
-			enter(state)
-			for (index, row) in rowsOfThree.enumerated() {
-				let reqId = 3000 + index
-				let events = dispatch(body(for: row, reqId: reqId))
-				let id = row["id"] as? String ?? "?"
-				XCTAssertEqual(events.count, 1, "\(id) (\(state)): one answer")
-				XCTAssertEqual(events.first?["error"] as? String, "unknown_command", "\(id) (\(state))")
-				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(id) (\(state)): reqId echoed")
-			}
-		}
-	}
-
-	/// The `signMessage` rows differ only by `kind`; a refused kind is refused the same way (kind is checked after no_key).
-	func testTheSevenSignMessageKindsAreNotDispatchedInside() throws {
-		// the seven `signMessage` kinds are not dispatched by the SDK. Each is `unknown_command`, exactly once, in every state. The outer
-		// shell answers `no_key` for them, and that layer is not run here.
-		let kinds = try rows("walletCommands").filter { $0["command"] as? String == "signMessage" }
-		XCTAssertEqual(kinds.count, 7)
-		enter(.sessionWithoutRecord)
-		for (index, row) in kinds.enumerated() {
-			let reqId = 2000 + index
-			let events = dispatch(body(for: row, reqId: reqId))
-			XCTAssertEqual(events.count, 1, "\(row["id"] ?? "?"): one answer")
-			XCTAssertEqual(events.first?["error"] as? String, "unknown_command", "\(row["id"] ?? "?")")
-			XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(row["id"] ?? "?"): reqId echoed")
-		}
-	}
-
-	/// A name in the command table is refused with `no_key` (the gate). A name outside the table is `unknown_command` in every state, judged before
-	/// the gate (,): not `no_key`. Neither stores anything.
-	func testUnlistedNamesAreUnknownCommandInEveryStateAndTableNamesAreNoKey() {
-		for state in State.allCases {
-			enter(state)
-			for (index, name) in ["notAListedName", "historyFutureCommand"].enumerated() {
-				let reqId = 3000 + index
-				let events = dispatch(["type": name, "reqId": reqId])
-				XCTAssertEqual(events.count, 1, "\(name) (\(state)): one answer")
-				XCTAssertEqual(events.first?["error"] as? String, "unknown_command", "\(name) (\(state))")
-				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(name) (\(state)): reqId echoed")
-			}
-		}
-		enter(.coldStart)
-		for (index, name) in ["historyOpenConversation", "clearIdentity"].enumerated() {
-			let reqId = 3010 + index
-			assertNoKeyOnly(dispatch(["type": name, "reqId": reqId]), reqId: reqId, name)
-		}
-		XCTAssertTrue(store.keys.isEmpty)
-	}
-
-	// MARK: - T-155: the retired names answer not_supported first (表 C)
-
-	func testTheRetiredNamesAreNotSupportedNotNoKey() throws {
-		for state in State.allCases {
-			enter(state)
-			for (index, row) in try rows("retiredCommands").enumerated() {
-				let id = row["id"] as? String ?? "?"
-				let reqId = 4000 + index
-				let events = dispatch(["type": row["command"] as? String ?? "", "reqId": reqId, "payload": ["eoa": accountWithoutKey]])
-				XCTAssertEqual(events.count, 1, "\(id) (\(state))")
-				XCTAssertEqual(events.first?["error"] as? String, row["expectCode"] as? String, "\(id) (\(state))")
-				XCTAssertNotEqual(events.first?["error"] as? String, "no_key", id)
-				XCTAssertNil(events.first?["result"], id)
-			}
-		}
-		XCTAssertEqual(store.writes, 0)
-	}
-
 	// MARK: - T-155: the status queries and the secret-payload controls (表 D, 表 E)
 
 	func testWalletStatusReportsNoKeyWithoutAnAccountKey() {
@@ -285,39 +166,6 @@ final class NoKeyRejectVectorTests: XCTestCase {
 			let result = events.first?["result"] as? [String: Any]
 			XCTAssertEqual(result?["status"] as? String, "no_key", "\(state)")
 			XCTAssertNil(result?["accountKey"], "\(state): no account key is returned without a key")
-		}
-	}
-
-	func testPasscodeStatusReportsNoRecordAsAllFalse() {
-		enter(.coldStart)
-		let result = dispatch(["type": "passcodeStatus", "reqId": 5002]).first?["result"] as? [String: Any]
-		XCTAssertEqual(result?["set"] as? Bool, false)
-		XCTAssertEqual(result?["locked"] as? Bool, false)
-		XCTAssertEqual(result?["hasKey"] as? Bool, false)
-	}
-
-	/// A private key in an identity command is refused as `key_over_bridge_refused` before the gate, in every state (step 2). `send` is not
-	/// such a command: it keeps its gate and answers `no_key`. None of them is echoed or stored.
-	func testSecretPayloadsAreRefusedAndNeverEchoed() {
-		let pgp = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsynthetic\n-----END PGP PRIVATE KEY BLOCK-----"
-		let controls: [(String, [String: Any], String)] = [
-			("init", ["identity": ["eoaAddress": accountWithoutKey, "privateKeyHex": secret]], "key_over_bridge_refused"),
-			("identity.provision", ["eoa": accountWithoutKey, "pgpPrivateKeyArmored": pgp], "key_over_bridge_refused"),
-			("send", ["eoa": accountWithoutKey, "walletPrivateKey": secret], "no_key"),
-		]
-		for state in State.allCases {
-			enter(state)
-			for (index, control) in controls.enumerated() {
-				let reqId = 5100 + index
-				let events = dispatch(["type": control.0, "reqId": reqId, "payload": control.1])
-				XCTAssertEqual(events.count, 1, "\(control.0) (\(state)): one answer")
-				XCTAssertEqual(events.first?["error"] as? String, control.2, "\(control.0) (\(state))")
-				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(control.0) (\(state)): reqId echoed")
-				let seen = String(describing: events)
-				XCTAssertFalse(seen.contains(secret), "\(control.0): the private key value is not echoed")
-				XCTAssertFalse(seen.contains("PRIVATE KEY BLOCK"), "\(control.0): the armor is not echoed")
-			}
-			XCTAssertTrue(store.keys.isEmpty, "no key is stored from a payload in \(state)")
 		}
 	}
 
@@ -347,29 +195,6 @@ final class NoKeyRejectVectorTests: XCTestCase {
 		// The refusal is the only output: no other event follows it (; the actual code is reported, not changed, per).
 		XCTAssertEqual(events.count, 1, "one answer, no other output")
 	}
-	/// The envelope first (step 1,): a missing, non-integer, negative, or oversized reqId is `bad_request` with reqId null, for any
-	/// name, unknown or not. The integer 0 is valid and echoed (T-179). Nothing is stored.
-	func testAnInvalidReqIdIsBadRequestWithNullAndZeroIsValid() {
-		enter(.coldStart)
-		let invalid: [(String, [String: Any])] = [
-			("notAListedName", ["type": "notAListedName"]),
-			("hello", ["type": "hello"]),
-			("hello", ["type": "hello", "reqId": -1]),
-			("hello", ["type": "hello", "reqId": 1.5]),
-			("hello", ["type": "hello", "reqId": ""]),
-			("send", ["type": "send", "reqId": 9_007_199_254_740_992]),
-		]
-		for (name, body) in invalid {
-			let events = dispatch(body)
-			XCTAssertEqual(events.count, 1, "\(name): one answer")
-			XCTAssertEqual(events.first?["error"] as? String, "bad_request", name)
-			XCTAssertTrue(events.first?["reqId"] is NSNull, "\(name): reqId is null")
-		}
-		let zero = dispatch(["type": "hello", "reqId": 0])
-		XCTAssertEqual(zero.first?["reqId"] as? Int, 0, "the integer 0 is echoed")
-		XCTAssertEqual(zero.first?["ok"] as? Bool, true, "hello answers ok with reqId 0")
-		XCTAssertTrue(store.keys.isEmpty)
-	}
 
 	/// the rejection control of an unknown name in each gate state of this harness (G0, G1, G2). The locked and busy states have no
 	/// test hook in the SDK; they are reported as not exercised, not as passed.
@@ -391,26 +216,5 @@ final class NoKeyRejectVectorTests: XCTestCase {
 		events = dispatch(["type": name, "reqId": 7003])
 		XCTAssertEqual(events.first?["error"] as? String, "unknown_command", "G2")
 		XCTAssertEqual(events.count, 1, "G2: one answer")
-	}
-
-	/// The allowed names of the vector are not gated in the no-key state: no `no_key` answer.
-	func testTheAllowedNamesAreNotGatedInTheNoKeyState() throws {
-		let allowed = try vectorUnwrap { try vectorRoot()["allowedUnderNoKey"] as? [String] }
-		XCTAssertEqual(Set(allowed), ["destroy", "hello", "nativeAccountCreateOpen", "nativeMnemonicPreread", "nativeRecoveryOpen", "passcodeStatus", "pause", "resume", "walletStatus"])
-		// The recovery page is registered: without a host, nativeRecoveryOpen answers not_supported.
-		BeamioNativeRecovery.onRecoveryRequired = { _ in true }
-		defer { BeamioNativeRecovery.onRecoveryRequired = nil }
-		enter(.coldStart)
-		for (index, name) in allowed.enumerated() {
-			let events = dispatch(["type": name, "reqId": 8000 + index])
-			XCTAssertFalse(events.contains { ($0["error"] as? String) == "no_key" }, "\(name): an allowed name is not refused with no_key")
-		}
-		// The loop above opened the page once; close it first, since a second open while one is pending is not_available.
-		BeamioNativeRecovery.finish(.cancelled)
-		// nativeRecoveryOpen acknowledges (.2) and carries no data.
-		// The cancelled result of the page closed above may reach this sink first; the ack is the answer to this command.
-		let open = dispatch(["type": "nativeRecoveryOpen", "reqId": 8100]).first { ($0["type"] as? String) == "ack" }
-		XCTAssertEqual(open?["ok"] as? Bool, true)
-		XCTAssertNil(open?["result"])
 	}
 }

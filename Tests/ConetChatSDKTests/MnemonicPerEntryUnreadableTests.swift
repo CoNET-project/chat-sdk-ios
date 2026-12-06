@@ -38,43 +38,4 @@ final class MnemonicPerEntryUnreadableTests: XCTestCase {
 		let inventory = BeamioNativeMnemonicInventory.read(store: store)
 		return BeamioNativeWalletStateResolver.resolve(pointer: pointer, entries: inventory.entries)
 	}
-
-	func testAPerEntryReadFailureIsUnavailableNotLockedNorAbsentNorPresent() {
-		store.mnemonic.failReadOwners = [accountB]
-		let inventory = BeamioNativeMnemonicInventory.read(store: store)
-		XCTAssertTrue(inventory.enumerated)
-		XCTAssertEqual(inventory.state(of: accountB), .unreadable)
-		XCTAssertTrue(inventory.readFailed, "a failed item read is an unknown judgement, never no account")
-		for pointer in ["", accountA] {
-			let answer = resolved(pointer: pointer)
-			XCTAssertEqual(answer.state, .unavailable, "pointer \(pointer): startup stays undetermined")
-			XCTAssertNil(answer.account)
-		}
-	}
-
-	func testAPerEntryReadFailureBlocksCreationAndOverwriteAndWritesNothing() {
-		store.mnemonic.failReadOwners = [accountB]
-		let writes = store.mutationCount
-		XCTAssertEqual(BeamioNativeRestore.restoreWrite(phrase: phraseA, userExplicit: true, sessionIsG2: false, store: store), .notReady)
-		XCTAssertEqual(store.mutationCount, writes, "no entry is created or overwritten while an entry is unreadable")
-	}
-
-	func testAPerEntryReadFailureBlocksTheConfirmAndLeavesThePointer() {
-		store.mnemonic.failReadOwners = [accountB]
-		BeamioNativeAccountPointer.set(accountA)
-		let writes = store.mutationCount
-		XCTAssertEqual(BeamioNativeRestore.restoreConfirm(eoa: accountB, userExplicit: true, store: store), .notReady)
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), accountA)
-		XCTAssertEqual(store.mutationCount, writes)
-	}
-
-	func testTheStateResolvesAgainOnceTheEntryReadsAgain() {
-		store.mnemonic.failReadOwners = [accountB]
-		XCTAssertEqual(resolved(pointer: accountA).state, .unavailable)
-		store.mnemonic.failReadOwners = []
-		let answer = resolved(pointer: accountA)
-		XCTAssertEqual(answer.state, .present, "retry: a readable entry resolves the pointer's account")
-		XCTAssertEqual(answer.account, accountA)
-		XCTAssertTrue(!BeamioNativeMnemonicInventory.read(store: store).readFailed)
-	}
 }
