@@ -2,10 +2,6 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// `count` copies of `word`, the last one replaced by `last`: a test phrase built from a public word.
-private func wordPhrase(_ word: String, _ count: Int, then last: String) -> String {
-	(Array(repeating: word, count: count - 1) + [last]).joined(separator: " ")
-}
 
 /// Native recovery-phrase import (P-MNEMONIC, spec): English list, no passphrase, m/44'/60'/0'/0/0, account 0.
 ///
