@@ -470,12 +470,6 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 
 }
 
-extension BeamioPasscodeVault {
-	/// The standard vault: Keychain records and the H key, as the app uses them.
-	public static let standard = BeamioPasscodeVault(records: BeamioPasscodeKeychainRecords.standard,
-	                                                 hardware: BeamioPasscodeKeychainHardware.standard)
-}
-
 // MARK: - Mnemonic, intent and commit items of the production store (25.52Y.96 第 1 条, 25.52Y.42 第 3、4 项)
 
 /// A store that can judge a locked account by the header of its passcode record (frozen protocol §7.3).

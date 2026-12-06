@@ -66,61 +66,6 @@ public final class BeamioPasscodeKeychainRecords: BeamioPasscodeRecordStoring {
 		SecItemDelete(baseQuery(eoa: eoa) as CFDictionary)
 	}
 
-	/// J74 retained copy. Append-only: a copy with identical bytes for the same owner is reused and not rewritten; otherwise a new `wallet-retained-<owner>-<UTC>` item is added.
-	/// The copies live in their own service, never synced, and nothing reads them for use; the bytes are compared only inside this write.
-	public func appendRetainedCopy(eoa: String, _ data: Data) -> Bool {
-		let owner = eoa.lowercased()
-		let copyService = service + ".retained"
-		let prefix = "wallet-retained-\(owner)-"
-		BeamioPasscodeWriteMarker.begin(owner)
-		defer { BeamioPasscodeWriteMarker.end(owner) }
-		let name = prefix + Self.retainedStamp()
-		// F10: list the names first (no data), then read only the bytes of this owner's copies.
-		let list: [String: Any] = [
-			kSecClass as String: kSecClassGenericPassword,
-			kSecAttrService as String: copyService,
-			kSecReturnAttributes as String: true,
-			kSecMatchLimit as String: kSecMatchLimitAll,
-		]
-		var items: CFTypeRef?
-		let status = SecItemCopyMatching(list as CFDictionary, &items)
-		if status != errSecItemNotFound {
-			guard status == errSecSuccess, let rows = items as? [[String: Any]] else { return false }
-			for row in rows {
-				guard let account = row[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { continue }
-				let one: [String: Any] = [
-					kSecClass as String: kSecClassGenericPassword,
-					kSecAttrService as String: copyService,
-					kSecAttrAccount as String: account,
-					kSecReturnData as String: true,
-					kSecMatchLimit as String: kSecMatchLimitOne,
-				]
-				var stored: CFTypeRef?
-				guard SecItemCopyMatching(one as CFDictionary, &stored) == errSecSuccess, let bytes = stored as? Data else { return false }
-				if bytes == data { return true }
-			}
-		}
-		let add: [String: Any] = [
-			kSecClass as String: kSecClassGenericPassword,
-			kSecAttrService as String: copyService,
-			kSecAttrAccount as String: name,
-			kSecValueData as String: data,
-			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-			kSecAttrSynchronizable as String: kCFBooleanFalse,
-		]
-		return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
-	}
-
-	/// UTC stamp of a retained copy name, the PWA's form (`beamio.ts` retainedDocIdFor: the ISO time with `-`, `:` and `.` removed), with milliseconds
-	/// so that a copy written later never collides with an earlier one. Copies written under the earlier form (with a `.`) are not moved.
-	private static func retainedStamp() -> String {
-		let formatter = DateFormatter()
-		formatter.locale = Locale(identifier: "en_US_POSIX")
-		formatter.timeZone = TimeZone(identifier: "UTC")
-		formatter.dateFormat = "yyyyMMdd'T'HHmmssSSS'Z'"
-		return formatter.string(from: Date())
-	}
-
 	/// Any record of this service, for any account. Only the account names are read. Any failure other than "no item" answers true.
 	public func hasAnyRecord() -> Bool {
 		let query: [String: Any] = [

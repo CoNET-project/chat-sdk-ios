@@ -254,7 +254,8 @@ enum BeamioNativeKeySnapshot {
 		// An account of the shell passcode protocol (a passcode record, or the device record that passcodeDisable leaves) keeps its mnemonic item as the v3 header or as the device-bound phrase,
 		// and never writes a commit mark: that layout is not the key-record path either. A plain mnemonic item beside such a record is therefore not a half-written key-record account.
 		let hasVaultRecord: Bool = {
-			switch BeamioPasscodeSession.shared.vault?.shellRecord(eoa: pointer) {
+			// D74续6: the read-only protection state of the injected vault (production has none, so this is false there).
+			switch BeamioPasscodeSession.shared.vault?.protectionState(eoa: pointer) {
 			case .some(.passcode), .some(.device): return true
 			default: return false
 			}

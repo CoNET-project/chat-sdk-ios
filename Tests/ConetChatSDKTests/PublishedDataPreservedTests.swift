@@ -35,8 +35,8 @@ final class PublishedDataPreservedTests: XCTestCase {
 		let mailboxBefore = BeamioChatPgpKeychain.loadMailboxIp()
 		let keyDigestBefore = digest(legacy.keys[eoa])
 
-		let records = ShellPasscodeCoreTests.MemRecords()
-		let hardware = ShellPasscodeCoreTests.MemHardware()
+		let records = PasscodeMemRecords()
+		let hardware = PasscodeMemHardware()
 		let store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: legacy, session: BeamioPasscodeSession())
 		// the operations an upgraded app runs on the key store
 		XCTAssertEqual(store.read(eoa: eoa), key, "the published key is still read")

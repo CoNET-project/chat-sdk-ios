@@ -4,8 +4,8 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6 c2: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil.
-/// Plaintext and v3 `pwaWalletSync` both succeed. A wrong passcode stores the new envelope (`decrypted: false`) and leaves the earlier cipher item in place.
+/// D74续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil.
+/// Plaintext and v3 `pwaWalletSync` both succeed. A wrong passcode is refused as `unlock_failed` (口令协议 §2): nothing is written, the earlier cipher item stays.
 /// The preset record bytes are the same afterwards.
 final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -98,11 +98,13 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 		let wrongAnswer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7413, "seq": 3, "cipher": wrong, "passcode": "000000", "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
-		XCTAssertEqual(wrongAnswer["ok"] as? Bool, true, "wrong passcode still stores the envelope: \(wrongAnswer)")
-		let wrongResult = wrongAnswer["result"] as? [String: Any]
-		XCTAssertEqual(wrongResult?["code"] as? String, "ok")
-		XCTAssertEqual(wrongResult?["decrypted"] as? Bool, false)
-		XCTAssertEqual(wrongResult?["stored"] as? Bool, true)
+		XCTAssertEqual(wrongAnswer["ok"] as? Bool, false, "a wrong passcode is refused: \(wrongAnswer)")
+		XCTAssertEqual(wrongAnswer["error"] as? String, "unlock_failed")
+		XCTAssertNil(wrongAnswer["result"], "no result is returned for a refused envelope")
+		let wrongName = BeamioMnemonicSets.cipherItemName(try XCTUnwrap(BeamioMnemonicCipherV3.parse(wrong)))
+		if case .present = store?.rawRead(account: wrongName) {
+			XCTFail("a refused envelope was stored")
+		}
 		guard case .present(let still) = store?.rawRead(account: cipherName) else {
 			XCTFail("the earlier cipher item was replaced")
 			return

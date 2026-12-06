@@ -38,12 +38,12 @@ final class HelloShippedListTests: XCTestCase {
 		XCTAssertEqual(Self.shippedIosList.count, 20)
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
-		XCTAssertFalse(Self.shippedIosList.contains(BeamioConetChatProtocol.passcodeCapability))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
+		XCTAssertFalse(Self.shippedIosList.contains("wallet.passcode.v1"))
 		#else
 		XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(Self.shippedIosList.count)), Self.shippedIosList)
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		#endif
 	}
 

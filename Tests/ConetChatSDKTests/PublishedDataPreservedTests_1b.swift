@@ -18,8 +18,8 @@ final class PublishedDataPreservedTestsIndependent: XCTestCase {
 	}
 
 	func testTheProductionWriteAnswersFalseAndCreatesNothingForAnyAccount() {
-		let records = ShellPasscodeCoreTests.MemRecords()
-		let hardware = ShellPasscodeCoreTests.MemHardware()
+		let records = PasscodeMemRecords()
+		let hardware = PasscodeMemHardware()
 		let store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: Legacy(), session: BeamioPasscodeSession())
 		XCTAssertFalse(store.write(eoa: eoa, key: Data(repeating: 0x11, count: 32)))
 		XCTAssertTrue(records.values.isEmpty)

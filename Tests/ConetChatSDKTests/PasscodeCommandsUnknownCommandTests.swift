@@ -37,7 +37,7 @@ final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 	}
 
 	func testHelloCapabilitiesOmitPasscodeAndKeepCredential() {
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains(BeamioWindowWallet.walletCredentialCapability))
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities.count, 20)
 	}

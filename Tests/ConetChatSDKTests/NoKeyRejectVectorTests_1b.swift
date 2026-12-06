@@ -165,6 +165,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	// MARK: - T-155: the 48 no-key names
 
+	/// D74续6 retired rows (see the comment in the loop): NK-PC1 to NK-PC4 answer unknown_command on iOS.
+	static let retiredPasscodeRunRows: Set<String> = ["NK-PC1", "NK-PC2", "NK-PC3", "NK-PC4"]
+
 	/// Every name of the no-key list (54 rows) is answered with the code of its own vector row, in every state: `no_key` for the names of the command
 	/// table, `unknown_command` for the names outside it (,). The W2 to W4 and signMessage rows are not excluded.
 	func testEveryWalletAndChatNameAnswersItsVectorCodeInEveryState() throws {
@@ -175,7 +178,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 			for (index, row) in names.enumerated() {
 				let id = row["id"] as? String ?? "?"
 				let reqId = 1000 + index
-				let expected = row["expectCode"] as? String ?? ""
+				// D74续6: the four `passcodeRun` rows (NK-PC1 to NK-PC4) are retired with the passcode layer (Peter J240/J246; 口令协议 §1). The shared
+				// vector still says no_key, and its bytes stay unchanged here. On iOS these names answer unknown_command, once, before the gate.
+				let expected = Self.retiredPasscodeRunRows.contains(id) ? "unknown_command" : (row["expectCode"] as? String ?? "")
 				XCTAssertTrue(expected == "no_key" || expected == "unknown_command", "\(id): the vector code is a bridge code")
 				let events = dispatch(body(for: row, reqId: reqId))
 				XCTAssertEqual(events.count, 1, "\(id) (\(state)): one answer and nothing else")

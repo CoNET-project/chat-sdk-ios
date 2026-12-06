@@ -16,15 +16,15 @@ final class HonestUnknownTests: XCTestCase {
 		func setMigrationMarker(eoa: String) -> Bool { true }
 	}
 
-	private var records: ShellPasscodeCoreTests.MemRecords!
-	private var hardware: ShellPasscodeCoreTests.MemHardware!
+	private var records: PasscodeMemRecords!
+	private var hardware: PasscodeMemHardware!
 	private var store: BeamioPasscodeWalletStore!
 	private var saved: BeamioChatWalletKeyStoring!
 
 	override func setUp() {
 		super.setUp()
-		records = ShellPasscodeCoreTests.MemRecords()
-		hardware = ShellPasscodeCoreTests.MemHardware()
+		records = PasscodeMemRecords()
+		hardware = PasscodeMemHardware()
 		store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: Legacy(), session: BeamioPasscodeSession())
 		saved = BeamioNativeWallet.keyStore
 		BeamioNativeWallet.keyStore = store

@@ -228,15 +228,15 @@ final class PasscodeStateReasonTests: XCTestCase {
 	private let other = "0x2222222222222222222222222222222222222222"
 	private var seen: [[String: Any]] = []
 	private let seenLock = NSLock()
-	private var records: ShellPasscodeCoreTests.MemRecords!
+	private var records: PasscodeMemRecords!
 	private var savedVault: BeamioPasscodeVault?
 
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()
-		records = ShellPasscodeCoreTests.MemRecords()
+		records = PasscodeMemRecords()
 		savedVault = BeamioPasscodeSession.shared.vault
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: ShellPasscodeCoreTests.MemHardware(), staging: ShellPasscodeCoreTests.MemRecords())
+		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: PasscodeMemHardware(), staging: PasscodeMemRecords())
 		BeamioPasscodeSession.shared.lockAll()
 		BeamioNativeAccountPointer.set(account)
 		seen = []
@@ -611,7 +611,7 @@ final class NativeUnlockPersistsTests: XCTestCase {
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private let pass = "73920461"
 	private let callA = "call-aaaa-0001", callB = "call-bbbb-0002"
-	private var records: ShellPasscodeCoreTests.MemRecords!
+	private var records: PasscodeMemRecords!
 	private var savedVault: BeamioPasscodeVault?
 	private var savedStore: BeamioChatWalletKeyStoring!
 	private var store: KeyStore!
@@ -628,9 +628,9 @@ final class NativeUnlockPersistsTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()
-		records = ShellPasscodeCoreTests.MemRecords()
+		records = PasscodeMemRecords()
 		savedVault = BeamioPasscodeSession.shared.vault
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: ShellPasscodeCoreTests.MemHardware(), staging: ShellPasscodeCoreTests.MemRecords())
+		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: PasscodeMemHardware(), staging: PasscodeMemRecords())
 		BeamioPasscodeSession.shared.lockAll(reason: .logout)
 		savedStore = BeamioNativeWallet.keyStore
 		store = KeyStore()
@@ -907,8 +907,8 @@ final class NativeUnlockPersistsTests: XCTestCase {
 			session.lockAll(reason: .logout)
 			BeamioNativeAccountPointer.clear()
 			store.keys = [:]
-			records = ShellPasscodeCoreTests.MemRecords()
-			session.vault = BeamioPasscodeVault(records: records, hardware: ShellPasscodeCoreTests.MemHardware(), staging: ShellPasscodeCoreTests.MemRecords())
+			records = PasscodeMemRecords()
+			session.vault = BeamioPasscodeVault(records: records, hardware: PasscodeMemHardware(), staging: PasscodeMemRecords())
 			provision()
 			BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
 			let nativeState = c["nativeState"] as? String ?? ""
@@ -1007,8 +1007,8 @@ final class NativeUnlockPersistsTests: XCTestCase {
 			BeamioNativeAccountPointer.clear()
 			store.keys = [:]
 			store.forcedRecordState = nil
-			records = ShellPasscodeCoreTests.MemRecords()
-			session.vault = BeamioPasscodeVault(records: records, hardware: ShellPasscodeCoreTests.MemHardware(), staging: ShellPasscodeCoreTests.MemRecords())
+			records = PasscodeMemRecords()
+			session.vault = BeamioPasscodeVault(records: records, hardware: PasscodeMemHardware(), staging: PasscodeMemRecords())
 			let passcodeSet = c["passcodeSet"] as? Bool ?? false
 			if passcodeSet {
 				provision()

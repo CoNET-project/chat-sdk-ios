@@ -25,7 +25,7 @@ final class SetsAsAccountsTests: XCTestCase {
 	private func eoa(_ phrase: String) -> String { BeamioPwaWalletSync.derivedAccount(phrase: phrase)!.eoa }
 
 	private func composite() -> BeamioPasscodeWalletStore {
-		BeamioPasscodeWalletStore(records: ShellPasscodeCoreTests.MemRecords(), hardware: ShellPasscodeCoreTests.MemHardware(), legacy: raw, session: BeamioPasscodeSession())
+		BeamioPasscodeWalletStore(records: PasscodeMemRecords(), hardware: PasscodeMemHardware(), legacy: raw, session: BeamioPasscodeSession())
 	}
 
 	func testASetIsListedAsAValidAccountAndItsKeyIsDerivedInMemory() throws {

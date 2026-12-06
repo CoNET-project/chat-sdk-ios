@@ -187,8 +187,8 @@ enum BeamioPwaWalletSync {
 	}
 
 	/// The passcode state of `pwaWalletSync` (finalized section 6): `{cipher: <v3 envelope>, passcode?: <six digits>}`. The shape and version are judged before anything is decrypted
-	/// (`verify_failed`). With a passcode the envelope is opened in memory only (the vendored Argon2id): a wrong passcode or a failed authentication is `unlock_failed`, a phrase that
-	/// derives another address is `verify_failed`; neither writes anything. Without a passcode nothing can be decrypted: the new version is written, read back, and only then does `current`
+	/// (`verify_failed`). With a passcode the envelope is opened in memory only (the vendored Argon2id): a wrong passcode or a failed authentication is `unlock_failed`, and nothing is
+	/// written (口令协议 §2, Peter J246: 打不开则拒绝，不替换已有记录). A phrase that derives another address is saved, not refused (r2 decision 9), and no key is held. Without a passcode nothing can be decrypted: the new version is written, read back, and only then does `current`
 	/// move (`stored: true`, `readback: "match"` (the string, the only meaning: the bytes read back equal the bytes written), `decrypted: false`). After a passcode is set or changed, the first sync carries the passcode, and `decrypted: true` completes the conversion. The SDK counts no failure and sets no cooldown; the passcode and the envelope are never logged.
 	private static func cipherSync(_ body: [String: Any], echo: Any, seq: Int64?, snapshotKnown: Bool, storageLocked: Bool) -> [String: Any] {
 		guard let object = body["cipher"] as? [String: Any] else {
@@ -210,11 +210,11 @@ enum BeamioPwaWalletSync {
 		var sessionKey: [UInt8]?
 		defer { if sessionKey != nil { BeamioNativeWallet.wipe(&sessionKey!) } }
 		if let passcode {
-			// r1 (decision 2): the SDK does not judge the passcode. An envelope that the passcode does not open is stored and made current all the same, not unlocked.
+			// D74续6 (口令协议 §2, Peter J246): an envelope that the passcode does not open is refused. Nothing is written and the existing record is not replaced.
 			// r2 (decision 9): a phrase that does not derive the envelope's account is stored too; no key is held for an address that is not the account's.
 			switch BeamioMnemonicCipherV3.open(envelope, passcode: passcode, privateKey: &sessionKey) {
 			case .ok: decrypted = true
-			case .unlockFailed: decrypted = false
+			case .unlockFailed: return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unlock_failed")
 			case .verifyFailed: decrypted = false   // r2 (decision 9): not a refusal; the envelope is saved, and nothing is held
 			}
 		}

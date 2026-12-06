@@ -5,8 +5,8 @@ import XCTest
 final class ShellPasscodeColdStartTests: XCTestCase {
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private let pass = "73920461"
-	private var records: ShellPasscodeCoreTests.MemRecords!
-	private var hardware: ShellPasscodeCoreTests.MemHardware!
+	private var records: PasscodeMemRecords!
+	private var hardware: PasscodeMemHardware!
 	private var savedVault: BeamioPasscodeVault?
 	private var savedStore: BeamioChatWalletKeyStoring!
 	private var savedMarks: BeamioNativeMarkReading!
@@ -25,10 +25,10 @@ final class ShellPasscodeColdStartTests: XCTestCase {
 		NativeAccountPointerIsolation.begin()
 		AdmittedCreationDevice.install()
 		BeamioChatWalletTestMemory.items = [:]
-		records = ShellPasscodeCoreTests.MemRecords()
-		hardware = ShellPasscodeCoreTests.MemHardware()
+		records = PasscodeMemRecords()
+		hardware = PasscodeMemHardware()
 		savedVault = BeamioPasscodeSession.shared.vault
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: ShellPasscodeCoreTests.MemRecords())
+		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: PasscodeMemRecords())
 		BeamioPasscodeSession.shared.lockAll()
 		savedStore = BeamioNativeWallet.keyStore
 		BeamioNativeWallet.keyStore = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)

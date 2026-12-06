@@ -51,8 +51,6 @@ public enum BeamioConetChatProtocol {
 		BeamioWindowWallet.walletCredentialCapability,
 	]
 
-	/// Retired capability name (Peter J246 / D74续6). Kept as a string constant so tests can assert it is absent from hello.
-	public static let passcodeCapability = "wallet.passcode.v1"
 
 	/// The capability of the native delivery receipt. The page sends `setRoutes` and skips its own receipt only when hello declares it.
 	public static let deliveryReceiptCapability = "receipt.delivery.v1"

@@ -9,8 +9,8 @@ final class ShellPasscodeMnemonicTests: XCTestCase {
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private let pass = "73920461"
 	private var eoa = ""
-	private var records: ShellPasscodeCoreTests.MemRecords!
-	private var hardware: ShellPasscodeCoreTests.MemHardware!
+	private var records: PasscodeMemRecords!
+	private var hardware: PasscodeMemHardware!
 	private var store: BeamioPasscodeWalletStore!
 	private var savedMemory: [String: Data]?
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -26,10 +26,10 @@ final class ShellPasscodeMnemonicTests: XCTestCase {
 		guard case .key(var key) = BeamioMnemonicDerivation.derive(phrase: phrase) else { return XCTFail("fixture") }
 		eoa = BeamioNativeEthSigner.address(privateKey: key)!.lowercased()
 		BeamioNativeWallet.wipe(&key)
-		records = ShellPasscodeCoreTests.MemRecords()
-		hardware = ShellPasscodeCoreTests.MemHardware()
+		records = PasscodeMemRecords()
+		hardware = PasscodeMemHardware()
 		savedVault = BeamioPasscodeSession.shared.vault
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: ShellPasscodeCoreTests.MemRecords())
+		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: PasscodeMemRecords())
 		BeamioPasscodeSession.shared.lockAll()
 		store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)
 		savedStore = BeamioNativeWallet.keyStore
