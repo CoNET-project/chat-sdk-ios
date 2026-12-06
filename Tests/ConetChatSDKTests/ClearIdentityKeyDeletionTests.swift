@@ -142,15 +142,6 @@ final class ClearIdentityKeyDeletionTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatCallLedger.state(callKey), .delivered, "\(label): the call signal state stays")
 	}
 
-	func testClearIdentityDeletesTheWalletKeyAndClearsThePointerOnlyAfterAnOkUnregistration() {
-		let answer = clearIdentity(1300)
-		XCTAssertEqual(answer?["ok"] as? Bool, true, "clearIdentity is ok: \(String(describing: answer?["error"]))")
-		XCTAssertNil(store.keys[account], "the wallet key of the signer's account is deleted")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the account pointer is cleared after an ok unregistration")
-		XCTAssertEqual(BeamioConetChatSignBroker.currentSignerEoa(), "", "the signer is cleared")
-		XCTAssertNil(BeamioConetChatModule.testCurrentSession(), "the session is destroyed after an ok unregistration")
-	}
-
 	func testARefusedUnregistrationDeletesNothingAndAnswersUnregisterRefused() {
 		seedCopies(of: account, tag: "signer")
 		seedInboundState()
@@ -158,15 +149,6 @@ final class ClearIdentityKeyDeletionTests: XCTestCase {
 			BeamioPgpMigrationImport.Outcome(code: "unregister_refused", fp: nil, interrupted: false)
 		}
 		assertNothingChanged(clearIdentity(1301), code: "unregister_refused", "refused")
-	}
-
-	func testABusyAccountDeletesNothingAndAnswersBusy() {
-		seedCopies(of: account, tag: "signer")
-		seedInboundState()
-		BeamioConetChatModule.testUnregisterCheck = { _ in
-			BeamioPgpMigrationImport.Outcome(code: "busy", fp: nil, interrupted: false)
-		}
-		assertNothingChanged(clearIdentity(1302), code: "busy", "busy")
 	}
 
 	func testABadRequestDeletesNothingAndAnswersBadRequest() {
@@ -459,108 +441,6 @@ extension ClearIdentityKeyDeletionTests {
 		XCTAssertNotEqual(command(), "not_ready", "after clear_pending is cleared, the command is not blocked")
 	}
 
-	/// The closed-set field `reason` of unregister_refused, driven over the harness store: a key-only account is refused with reason key_only and
-	/// A key-only account is recognised BEFORE the gate (and before clear_pending): clearIdentity answers {ok:false, error:unregister_refused, reason:key_only}, not the gate's
-	/// no_key (project owner's requirement, spec 25.52PY.14 item 4 (c),; Android does the same). Nothing is deleted.
-	func testKeyOnlyAccountClearIdentityIsUnregisterRefusedWithReasonKeyOnlyBeforeTheGate() throws {
-		let keyOnly = MemoryNativeKeyStore()
-		keyOnly.keys[account] = keyData
-		BeamioNativeWallet.keyStore = keyOnly
-		defer { BeamioNativeWallet.keyStore = store }
-		BeamioConetChatModule.testUnregisterCheck = { _ in BeamioPgpMigrationImport.Outcome(code: "ok", fp: nil, interrupted: false) }
-		XCTAssertTrue(BeamioBackupDisplay.isKeyOnlyAccount(eoa: account))
-		let before = keyOnly.keys
-		for gate in [BeamioConetChatModule.NativeGate.g0, .g1, .g2] {
-			BeamioConetChatModule.setNativeGateForTests(account: gate == .g0 ? nil : account, sessionReady: gate == .g2)
-			BeamioNativeAccountPointer.set(account)
-			let refused = clearIdentity(1343)
-			XCTAssertEqual(refused?["ok"] as? Bool, false, "\(gate)")
-			XCTAssertEqual(refused?["error"] as? String, "unregister_refused", "\(gate): not the gate's no_key")
-			XCTAssertEqual(refused?["reason"] as? String, "key_only", "\(gate)")
-		}
-		XCTAssertEqual(keyOnly.keys, before, "nothing is removed")
-		XCTAssertFalse(BeamioNativeClearPending.isSet(), "no clear_pending is set")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
-	}
-
-	/// the key-only precheck follows a STRICT reading of clear_pending. Unset: a new clear of a key-only account is refused (covered above). Set: the precheck
-	/// is skipped and the redo of the clear that began goes on. Cannot be read: refused, nothing is deleted.
-	func testKeyOnlyPrecheckWithClearPendingSetSkipsAndWithAnUnreadableMarkerRefuses() throws {
-		let keyOnly = MemoryNativeKeyStore()
-		keyOnly.keys[account] = keyData
-		BeamioNativeWallet.keyStore = keyOnly
-		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear() }
-		BeamioConetChatModule.testUnregisterCheck = { _ in BeamioPgpMigrationImport.Outcome(code: "ok", fp: nil, interrupted: false) }
-		XCTAssertTrue(BeamioBackupDisplay.isKeyOnlyAccount(eoa: account))
-		BeamioNativeAccountPointer.set(account)
-		let before = keyOnly.keys
-		// unreadable: the marker holds a value that is not a Boolean
-		let savedDefaults = BeamioNativeClearPending.defaults
-		let memory = BeamioMemoryDefaults()
-		memory.set("garbage", forKey: "beamio.native.clear_pending.v1")
-		BeamioNativeClearPending.defaults = memory
-		XCTAssertEqual(BeamioNativeClearPending.read(), .unreadable)
-		let refused = clearIdentity(1350)
-		BeamioNativeClearPending.defaults = savedDefaults
-		XCTAssertEqual(refused?["ok"] as? Bool, false)
-		XCTAssertEqual(refused?["error"] as? String, "unregister_refused", "an unreadable clear_pending refuses")
-		XCTAssertEqual(keyOnly.keys, before, "nothing is deleted")
-		// set for THIS account: the precheck is skipped and the existing redo path continues the clear that began
-		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
-		XCTAssertEqual(BeamioNativeClearPending.read(), .set)
-		let redone = clearIdentity(1351)
-		XCTAssertNotEqual(redone?["reason"] as? String, "key_only", "clear_pending set for this account: the key-only precheck does not refuse the redo")
-		XCTAssertNotEqual(redone?["error"] as? String, "unregister_refused", "the redo continues")
-		XCTAssertEqual(redone?["ok"] as? Bool, true, "the redo of the recorded account completes the clear")
-		XCTAssertFalse(BeamioNativeClearPending.isSet(), "the marker is cleared with the pointer")
-		XCTAssertEqual(BeamioNativeClearPending.owners(), .missing, "the owner record goes with the marker")
-	}
-
-	// MARK: -: clear_pending is bound to the account(s) of the clear that began
-
-	/// clear_pending recorded for X, then the pointer is switched to Y: a clearIdentity for Y is NOT a redo. Y's checks run as usual (here: Y is key-only, refused with reason
-	/// key_only), Y's data is byte for byte unchanged, and the pending clear of X is not consumed by Y.
-	func testAPointerSwitchedToAnotherAccountIsNotRedoneAndKeepsItsChecks() throws {
-		let y = other
-		let keyOnly = MemoryNativeKeyStore()
-		keyOnly.keys[y] = keyData
-		BeamioNativeWallet.keyStore = keyOnly
-		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear() }
-		BeamioConetChatModule.testUnregisterCheck = { _ in BeamioPgpMigrationImport.Outcome(code: "ok", fp: nil, interrupted: false) }
-		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))   // the clear of X began
-		BeamioNativeAccountPointer.set(y)                                  // then the pointer was switched to Y (a page provisioning)
-		BeamioConetChatSignBroker.setSignerEoa(y)
-		XCTAssertTrue(BeamioBackupDisplay.isKeyOnlyAccount(eoa: y))
-		let before = keyOnly.keys
-		let refused = clearIdentity(1352)
-		XCTAssertEqual(refused?["ok"] as? Bool, false)
-		XCTAssertEqual(refused?["error"] as? String, "unregister_refused", "Y is judged as a new clear: its checks apply")
-		XCTAssertEqual(refused?["reason"] as? String, "key_only")
-		XCTAssertEqual(keyOnly.keys, before, "Y's data is unchanged")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), y, "Y's pointer stays")
-		XCTAssertEqual(BeamioNativeClearPending.owners(), .list([account]), "the pending clear of X is untouched")
-	}
-
-	/// the marker belongs to X and the current account is Y; Y passes all of its own checks. The answer is only clear_incomplete: nothing is deleted or written,
-	/// the data of X and Y, the pointer and the marker (with its owner record) are all byte for byte unchanged.
-	func testWhenTheMarkerBelongsToAnotherAccountAndTheCurrentOnePassesTheAnswerIsClearIncompleteAndNothingChanges() throws {
-		let x = other, y = account   // Y is the current account of the harness and passes its checks (the backup flag is set for both)
-		BeamioConetChatModule.testUnregisterCheck = { _ in BeamioPgpMigrationImport.Outcome(code: "ok", fp: nil, interrupted: false) }
-		store.keys[x] = keyData
-		XCTAssertTrue(BeamioNativeClearPending.set(owners: [x]))
-		BeamioNativeAccountPointer.set(y)
-		let keysBefore = store.keys
-		let ownersBefore = BeamioNativeClearPending.owners()
-		let answer = clearIdentity(1354)
-		XCTAssertEqual(answer?["ok"] as? Bool, false)
-		XCTAssertEqual(answer?["error"] as? String, "clear_incomplete", "Y passes, but X's clear must end before Y's begins")
-		XCTAssertEqual(store.keys, keysBefore, "X's and Y's data are unchanged")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), y, "the pointer is unchanged")
-		XCTAssertTrue(BeamioNativeClearPending.isSet(), "the marker stays")
-		XCTAssertEqual(BeamioNativeClearPending.owners(), ownersBefore, "the owner record is unchanged")
-		BeamioNativeClearPending.clear()
-	}
-
 	// MARK: - (owner, G0 plan B): six positive and negative cases (item 6)
 
 	/// Case 1. G0 (no current account: no signer, no pointer) and the marker belongs to X: a manual clearIdentity does not continue X's clear. It answers clear_incomplete, and nothing is
@@ -667,19 +547,6 @@ extension ClearIdentityKeyDeletionTests {
 		XCTAssertEqual(store.keys, keysBefore)
 		XCTAssertTrue(copiesPresent(account))
 		XCTAssertTrue(BeamioNativeClearPending.isSet(), "the marker stays")
-	}
-
-	/// Case 6. The current account is X (signer and pointer name X): a clearIdentity continues X's clear by the existing path and finishes it.
-	func testWhenTheCurrentAccountIsTheMarkedOneAClearIdentityContinuesTheClear() throws {
-		defer { BeamioNativeClearPending.clear() }
-		BeamioConetChatModule.testUnregisterCheck = { _ in BeamioPgpMigrationImport.Outcome(code: "ok", fp: nil, interrupted: false) }
-		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
-		BeamioNativeAccountPointer.set(account)
-		let answer = clearIdentityWithoutGate(1406)
-		XCTAssertEqual(answer?["ok"] as? Bool, true, "the redo is ok: \(String(describing: answer?["error"]))")
-		XCTAssertFalse(BeamioNativeClearPending.isSet(), "the marker is cleared")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the pointer is cleared")
-		// (this key store double removes a key on `delete`; the production store keeps walletKey in clearWalletItems, which the identity-cleared tests assert)
 	}
 
 	/// A marker with no owner record (an older marker) is never a redo and deletes nothing: clearIdentity answers clear_incomplete, the startup redo does not run.
