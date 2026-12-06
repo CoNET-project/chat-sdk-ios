@@ -89,7 +89,7 @@ final class VoiceV4CallSignalBomStrictTests: XCTestCase {
 
 	// MARK: - BOM-led forms are not call signals
 
-	/// Example 14: a BOM followed by the base64 of a retained end, written as the raw character.
+	/// Vector case `ordinary_bom_prefixed_base64` (inbound-pipeline-shared.json): a BOM followed by the base64 of a retained end, written as the raw character.
 	func testALeadingBomBeforeABase64EndIsNotAControl() throws {
 		try retainCall()
 		let text = bom + base64(compact(shared.end))
@@ -179,6 +179,38 @@ final class VoiceV4CallSignalBomStrictTests: XCTestCase {
 		let plaintext = compact(["timestamp": 1, "message": compact(shared.end), "from": peer, "signMessage": "0x00"])
 		XCTAssertNil(BeamioConetChatModule.signedCallSignalHit(plaintext: plaintext))
 		XCTAssertEqual(verdict(plaintext), .drop("not_envelope"))
+	}
+
+	// MARK: - the decoded bytes of a base64 end must be UTF-8
+
+	/// The base64 of the end with its `note` string holding `bytes` in place of the marker.
+	private func base64End(noteBytes bytes: [UInt8]) -> String {
+		var obj = shared.end
+		obj["note"] = "MARK"
+		var data = Data(compact(obj).utf8)
+		guard let range = data.range(of: Data("MARK".utf8)) else { preconditionFailure("the marker is in the JSON") }
+		data.replaceSubrange(range, with: bytes)
+		return data.base64EncodedString()
+	}
+
+	/// The decoded bytes are not UTF-8 (0xFF inside a string value): the text is not a call signal, so the end is not handed over.
+	func testABase64EndWithInvalidUtf8IsNotDelivered() throws {
+		try retainCall()
+		let text = base64End(noteBytes: [0x4D, 0xFF, 0x4B])
+		XCTAssertNil(BeamioConetChatCallSignal.hit(in: text), "decoded bytes that are not UTF-8 are not a call signal")
+		XCTAssertEqual(verdict(envelope(text: text)), .drop("not_control"))
+	}
+
+	/// The same end with a valid two-byte character in the same place is still handed over.
+	func testAValidUtf8Base64EndWithANonAsciiCharacterIsStillHandedOver() throws {
+		try retainCall()
+		let text = base64End(noteBytes: [0x4D, 0xC3, 0xA9, 0x4B])
+		guard case .deliver(let type, let callId, _, _) = verdict(envelope(text: text)) else {
+			XCTFail("the valid UTF-8 end is handed over")
+			return
+		}
+		XCTAssertEqual(type, "voice_end_v1")
+		XCTAssertEqual(callId, endCallId)
 	}
 
 	// MARK: - no over-rejection
