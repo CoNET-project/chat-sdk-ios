@@ -437,8 +437,9 @@ final class VoiceV4ContractTests: XCTestCase {
         let platforms = try XCTUnwrap(hello["platforms"] as? [String: Any])
         let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
         let release = try XCTUnwrap(ios["release"] as? [String])
-        XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(release.count)), release)
-        XCTAssertEqual(release.count, 20)
+        // D58: Release hello pin matches the product table exactly (22 items: 19 parent + voiceCallV4 + shell.chat.local-first.v1 + wallet.credential.v1). Full-table equality, not a prefix check.
+        XCTAssertEqual(BeamioConetChatProtocol.capabilities, release)
+        XCTAssertEqual(release.count, 22)
     }
 
     func testCryptoNegativeVectorMutations() throws {

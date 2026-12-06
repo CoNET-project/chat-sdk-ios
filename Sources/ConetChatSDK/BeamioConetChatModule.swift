@@ -3253,7 +3253,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The unseal answer of walletCredential: the blob opens with the account's key, and the phrase derives the current account.
-	/// Any failure is `unavailable`; a passcode lock is `locked`, and nothing is opened past it.
+	/// Any open failure (including a vault that will not open) returns `unavailable`; the phrase is never returned on failure.
 	static func walletCredentialUnsealOutcome(blob: String) -> (ok: Bool, result: [String: Any]?, error: String?) {
 		guard let account = recordAccount() else { return (false, nil, "no_key") }
 		guard var phrase = BeamioWalletCredentialBlob.open(hex: blob, eoa: account) else { return (false, nil, "unavailable") }

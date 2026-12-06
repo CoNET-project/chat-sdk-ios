@@ -56,7 +56,9 @@
         "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "shell.chat.local-first.v1",
+        "wallet.credential.v1"
       ],
       "qa": [
         "identity.provision",
@@ -82,7 +84,7 @@
         "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
-      "releaseCount": 20,
+      "releaseCount": 22,
       "qaCount": 22,
       "nativeApp": {
         "platform": "ios",
@@ -167,7 +169,9 @@
         "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "shell.chat.local-first.v1",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -298,7 +302,9 @@
         "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "shell.chat.local-first.v1",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",

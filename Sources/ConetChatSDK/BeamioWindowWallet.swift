@@ -37,7 +37,9 @@ public enum BeamioWindowWallet {
 
 
 	/// `walletCredential`. `body` is the request: `{type, reqId}` for the phrase with its blob, or
-	/// `{type, reqId, mode: "unseal", blob}` to open a blob. Checks in the order of; nothing is read before the check that refuses it.
+	/// `{type, reqId, mode: "unseal", blob}` to open a blob. Checks in the order of: reqId, origin/trust,
+	/// declared, key-shaped field names, field set and mode/blob pairing, then obtain or unseal; nothing is
+	/// read before the check that refuses it.
 	public static func walletCredential(_ body: [String: Any], trust: WindowTrust, emit: ([String: Any]) -> Void) {
 		walletCredential(body, trust: trust, declared: walletCredentialDeclared(), emit: emit)
 	}
