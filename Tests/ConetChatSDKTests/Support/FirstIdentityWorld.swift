@@ -1,8 +1,9 @@
 import XCTest
+import Security
 @testable import ConetChatSDK
 
-/// The world of one first-identity test (0.1.15): one on-chain record that the test moves, the seams of the coordinator, the registrar and the
-/// keychain (memory). Synthetic keys only. No test reaches a chain or a server: every read is the single `readChain` of this world, and a
+/// The world of one first-identity test (0.1.15): one on-chain record that the test moves, and the seams of the coordinator and the registrar.
+/// The keychain is the Security fake (`SecurityFakeTestCase`); the test class must derive from it. Synthetic keys only. No test reaches a chain or a server: every read is the single `readChain` of this world, and a
 /// registration POST makes the signed key visible on the chain when `visibleAfterPost` is set (the server's write).
 final class FirstIdentityWorld {
 	static let eoa = "0x00000000000000000000000000000000000000a1"
@@ -33,13 +34,13 @@ final class FirstIdentityWorld {
 	/// The public key of the last signed request (set by the sign seam, read by the POST seam).
 	private var signedPublic = FirstIdentityWorld.publicA
 
-	private var saved: (memory: BeamioChatPgpKeychain.MemoryRecords?, configuration: AddressPGPChain.Configuration?, second: URL?, api: URL?,
+	private var saved: (configuration: AddressPGPChain.Configuration?, second: URL?, api: URL?,
 	                    generate: ((String) -> Result<(privateArmor: String, publicArmor: String), Error>)?, readChain: ((String) -> Result<AddressPGPChain.Single, Error>)?,
 	                    legacy: ((String) -> BeamioFirstIdentity.Legacy)?, recover: ((String, AddressPGPChain.Snapshot) -> BeamioPGPRestoreCommands.Evaluation)?,
 	                    readChainCoordinator: ((String) -> Result<AddressPGPChain.Single, Error>)?)?
 
 	init() {
-		saved = (BeamioChatPgpKeychain.memory, AddressPGPChain.configuration, AddressPGPChain.shellEndpointSecond, BeamioPGPRegistrar.apiBase,
+		saved = (AddressPGPChain.configuration, AddressPGPChain.shellEndpointSecond, BeamioPGPRegistrar.apiBase,
 		         BeamioPGPIdentityCreate.generateKeyPair, BeamioPGPRegistrar.readChain, BeamioFirstIdentityCoordinator.legacy, BeamioFirstIdentityCoordinator.recover,
 		         BeamioFirstIdentityCoordinator.readChain)
 		install()
@@ -48,7 +49,6 @@ final class FirstIdentityWorld {
 	/// Puts the seams back. Every test that builds a world calls it in tearDown.
 	func restore() {
 		guard let saved else { return }
-		BeamioChatPgpKeychain.memory = saved.memory
 		AddressPGPChain.configuration = saved.configuration
 		AddressPGPChain.shellEndpointSecond = saved.second
 		BeamioPGPRegistrar.apiBase = saved.api
@@ -59,7 +59,6 @@ final class FirstIdentityWorld {
 		if let read = saved.readChainCoordinator { BeamioFirstIdentityCoordinator.readChain = read }
 		BeamioPGPRegistrar.post = BeamioPGPRegistrar.defaultPost
 		BeamioPGPRegistrar.readRegisteredRoute = { BeamioMailboxRouteReadiness.read(eoa: $0) }
-		BeamioMailboxRouteReadiness.testKeyIdentity = nil
 		BeamioPGPRegistrar.sign = { BeamioChatRouteRegister.signedRegistration(account: $0, privateArmor: $1, request: $2, timestamp: $3, iv: $4, nonce: $5) }
 		BeamioPGPRegistrar.identityOf = { BeamioPGPBackup.keyIdentity(armor: $0) }
 		BeamioPGPRegistrar.chooseRoute = BeamioPGPRegistrar.defaultChooseRoute
@@ -72,7 +71,6 @@ final class FirstIdentityWorld {
 	}
 
 	private func install() {
-		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 		AddressPGPChain.configuration = AddressPGPChain.Configuration(contract: "0x" + String(repeating: "1", count: 40), chainId: 224422,
 		                                                              rpcURL: URL(string: "https://rpc1.test.invalid")!)
 		AddressPGPChain.shellEndpointSecond = nil
@@ -81,8 +79,6 @@ final class FirstIdentityWorld {
 		BeamioPGPRegistrar.sleep = { _ in }
 		BeamioPGPRegistrar.readChain = { [unowned self] in self.read($0) }
 		BeamioFirstIdentityCoordinator.readChain = { [unowned self] in self.read($0) }
-		BeamioFirstIdentityCoordinator.readOnlyQAPreflight = { false }
-		BeamioFirstIdentityCoordinator.readRouteSupplementSnapshot = { BeamioRouteSupplementGate.read(owner: $0) }
 		BeamioFirstIdentityCoordinator.legacy = { _ in .absent }
 		BeamioFirstIdentityCoordinator.recover = { [unowned self] _, _ in
 			self.recoveries += 1
@@ -95,10 +91,11 @@ final class FirstIdentityWorld {
 			return .success((self.nextKey.privateArmor, self.nextKey.publicArmor))
 		}
 		BeamioPGPRegistrar.identityOf = { armor in
+			// A real armor (a key generated in the test) is read by the product parser, the same as the local side; a synthetic armor keeps the hash.
+			if let parsed = BeamioPGPBackup.keyIdentity(armor: armor) { return parsed }
 			let publicForm = armor.replacingOccurrences(of: "PRIVATE KEY", with: "PUBLIC KEY")
 			return (String(BeamioChatRouteRegister.normalizedArmor(publicForm).hashValue.magnitude, radix: 16).uppercased(), "AAAAAAAAAAAAAAAA")
 		}
-		BeamioMailboxRouteReadiness.testKeyIdentity = { BeamioPGPRegistrar.identityOf($0) }
 		BeamioPGPRegistrar.readRegisteredRoute = { [unowned self] eoa in
 			guard let user = BeamioPGPRegistrar.identityOf(self.onChain.publicArmor) else { return .success(nil) }
 			return .success(.init(eoa: eoa, userFingerprint: user.fingerprint, userSubkeyID: user.subkeyKeyID,
@@ -106,7 +103,7 @@ final class FirstIdentityWorld {
 		}
 		BeamioPGPRegistrar.chooseRoute = { ("AAAAAAAAAAAAAAAA", FirstIdentityWorld.routeArmor) }
 		BeamioPGPRegistrar.sign = { [unowned self] account, privateArmor, request, _, _, nonce in
-			self.signedPublic = privateArmor == FirstIdentityWorld.privateB ? FirstIdentityWorld.publicB : FirstIdentityWorld.publicA
+			self.signedPublic = String(decoding: Data(base64Encoded: request.publicKeyArmored) ?? Data(), as: UTF8.self)  // the request carries base64 of the armor
 			return .success(["wallet": account, "keyID": request.keyID, "publicKeyArmored": request.publicKeyArmored, "encrypKeyArmored": "backup",
 			                 "routeKeyID": request.routeKeyID, "timestamp": 1, "nonce": "0x" + nonce.map { String(format: "%02x", $0) }.joined(),
 			                 "signature": "0xsig"])
@@ -156,4 +153,36 @@ final class FirstIdentityWorld {
 
 	var record: BeamioChatPgpKeychain.Secrets? { BeamioChatPgpKeychain.load(eoa: FirstIdentityWorld.eoa) }
 	var pending: BeamioChatPgpKeychain.PendingIdentity? { BeamioChatPgpKeychain.loadPending(eoa: FirstIdentityWorld.eoa) }
+
+	/// The service and account of the keychain items of this account (the layout of `BeamioChatPgpKeychain`: service
+	/// `com.beamio.beamio.chat-pgp`, account `<accountKey>|<field>`; the service constant is private in the SDK).
+	static let keychainService = "com.beamio.beamio.chat-pgp"
+	static func keychainAccount(_ field: String) -> String {
+		BeamioChatPgpKeychain.accountKey(eoa: eoa) + "|" + field
+	}
+
+	/// Adds one generic-password item through the Security fake (the rebound SecItemAdd).
+	static func addKeychainItem(account: String, value: String) -> Bool {
+		let item: [String: Any] = [
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: keychainService,
+			kSecAttrAccount as String: account,
+			kSecValueData as String: Data(value.utf8),
+		]
+		return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+	}
+
+	/// The value of one generic-password item through the Security fake (the rebound SecItemCopyMatching), or nil when absent.
+	static func keychainItem(account: String) -> String? {
+		let query: [String: Any] = [
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: keychainService,
+			kSecAttrAccount as String: account,
+			kSecReturnData as String: true,
+			kSecMatchLimit as String: kSecMatchLimitOne,
+		]
+		var out: CFTypeRef?
+		guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
+		return String(decoding: data, as: UTF8.self)
+	}
 }
