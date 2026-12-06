@@ -7,7 +7,7 @@ import XCTest
 /// file has no keys and no signatures. Runs with PGP_PURPOSE_VECTORS=<path>; skipped without it. The file is not edited
 /// to fit the code.
 final class PGPPurposeVectorTests: XCTestCase {
-	static let expectedSHA256 = "c55610e0b0596d79d8bb03ae88fa9ba10809f12d65f5a4e593de1acf579a4ef1"
+	static let expectedSHA256 = "916c744e4e73588678b11dd8c3065f6844be3cf858436793d7a5d48820e8896d"
 
 	private func vectors() throws -> [String: Any] {
 		guard let path = try VectorFileResolver.path("PGP_PURPOSE_VECTORS") else {

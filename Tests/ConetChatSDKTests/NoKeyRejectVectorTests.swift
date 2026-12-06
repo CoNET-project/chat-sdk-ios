@@ -7,7 +7,7 @@ import XCTest
 /// names (51 in all). Runs with NO_KEY_REJECT_VECTORS=<path to the file>; skipped without it. The expectations are the
 /// vector file's. Synthetic values only: the secret payloads use 0x11…11, never the test key P.
 final class NoKeyRejectVectorTests: XCTestCase {
-	static let expectedSHA256 = "7491137e9532fe199aa9f9ff9d57fce09c33f55e2dab7e094c07045220cb08e5"  // registration (; walletCommands 25, noKeyTotal 54)
+	static let expectedSHA256 = "08d6285683c692638729bc042e9b7af3e13c15625d543e7b338831d3e850b3ac"  // registration (; walletCommands 25, noKeyTotal 54)
 
 	/// The account of the synthetic 0x11…11 key (the same as the bridge tests), and a second account with no record.
 	private let accountWithKey = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"

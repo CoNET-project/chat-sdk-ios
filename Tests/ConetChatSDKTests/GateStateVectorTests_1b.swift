@@ -7,7 +7,7 @@ final class GateStateVectorTestsIndependent: XCTestCase {
 	/// unknown names are in `innerUnknown`.
 	static let registeredSHA256: [String: String] = [
 		"gate-state-vectors.v1.json": "3de2459ca137f8505653f30cc925bb6993d7ce557924923cba3636ec4aaa820c",
-		"gate-state-vectors.v2.json": "b2434150f14e584a44bacb9c876746625200695f9b201e60d87ffed62be4af7e",
+		"gate-state-vectors.v2.json": "defb475fc4ffaada423d0697ffa0fc65a9aa92e39ca1f419b39f26637ee1d8cf",
 	]
 
 	/// In-memory native store; the writes are counted (a gated command must write nothing).

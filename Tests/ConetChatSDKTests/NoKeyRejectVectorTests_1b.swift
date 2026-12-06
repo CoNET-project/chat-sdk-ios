@@ -3,7 +3,7 @@ import XCTest
 @testable import ConetChatSDK
 
 final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
-	static let expectedSHA256 = "7491137e9532fe199aa9f9ff9d57fce09c33f55e2dab7e094c07045220cb08e5"  // registration (; walletCommands 25, noKeyTotal 54)
+	static let expectedSHA256 = "08d6285683c692638729bc042e9b7af3e13c15625d543e7b338831d3e850b3ac"  // registration (; walletCommands 25, noKeyTotal 54)
 	private let accountWithoutKey = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let secret = String(repeating: "11", count: 32)
 

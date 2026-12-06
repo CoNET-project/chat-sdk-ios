@@ -15,7 +15,7 @@ enum EmbeddedVectors {
 	static let all: [EmbeddedVector] = [
 		EmbeddedVector(
 			file: "gate-state-vectors.v2.json",
-			sha256: "b2434150f14e584a44bacb9c876746625200695f9b201e60d87ffed62be4af7e",
+			sha256: "defb475fc4ffaada423d0697ffa0fc65a9aa92e39ca1f419b39f26637ee1d8cf",
 			provenance: "beamio-UI @ 74c7e8f0:src/services/__fixtures__/gate-state-vectors.v2.json",
 			text: #"""
 {
@@ -2680,7 +2680,7 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "pgp-bridge-command-vectors.v1.json",
-			sha256: "70f237b88d201d84243c086287086b71e0f0392531fccd84d8fc70293a0cd23b",
+			sha256: "5f01794621715ca338b539ae59632458ecc92284b97c0e1aa5f5304de9c3c7f8",
 			provenance: "chat-sdk-android @ d98acb9c:spec/pgp-bridge-command-vectors.v1.json",
 			text: #"""
 {
@@ -5647,7 +5647,7 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "no-key-reject-vectors.v1.json",
-			sha256: "7491137e9532fe199aa9f9ff9d57fce09c33f55e2dab7e094c07045220cb08e5",
+			sha256: "08d6285683c692638729bc042e9b7af3e13c15625d543e7b338831d3e850b3ac",
 			provenance: "chat-sdk-android @ 6012a48:spec/no-key-reject-vectors.v1.json",
 			text: #"""
 {
@@ -7662,7 +7662,7 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "pgp-purpose-vectors.v1.json",
-			sha256: "c55610e0b0596d79d8bb03ae88fa9ba10809f12d65f5a4e593de1acf579a4ef1",
+			sha256: "916c744e4e73588678b11dd8c3065f6844be3cf858436793d7a5d48820e8896d",
 			provenance: "chat-sdk-android @ 9415d52^:spec/pgp-purpose-vectors.v1.json",
 			text: #"""
 {
@@ -12030,7 +12030,7 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "pgp-migration-vectors.v1.json",
-			sha256: "0e1814c96db11c9c2824f9f2f6cce4f919aaf0438aa6afe69c7ac84752c1c439",
+			sha256: "f71d2902b15bd2e259d616d33f4f35350322de325621bfb7d8c7850273dd94d1",
 			provenance: "chat-sdk-android @ 6012a48:spec/pgp-migration-vectors.v1.json",
 			text: #"""
 {
