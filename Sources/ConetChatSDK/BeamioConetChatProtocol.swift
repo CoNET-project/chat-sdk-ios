@@ -48,8 +48,6 @@ public enum BeamioConetChatProtocol {
 		"identity.first.status.v1",
 		// V4 wire validation, EIP-191 signing/recovery, temporary inner PGP, and the four ephemeral entries are implemented and tested.
 		"voiceCallV4",
-		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
-		"shell.chat.local-first.v1",
 		// wallet.credential.v1 (D34, outline 2026-12-06): declared in every build, Release included. The window-channel walletCredential
 		// answers (obtain and unseal) are implemented in BeamioWindowWallet and BeamioConetChatModule; the name is not in the command table.
 		BeamioWindowWallet.walletCredentialCapability,
@@ -86,8 +84,16 @@ public enum BeamioConetChatProtocol {
 	/// The Info dictionary of the host app: `Bundle.main`, the process's main bundle, which is the app that embeds the SDK. Only a test build can replace
 	/// it (`hostInfoOverride`); a release build has no such seam.
 	private static func hostInfo() -> [String: Any]? {
+		#if BEAMIO_TEST_HOOKS
+		if let override = hostInfoOverride { return override() }
+		#endif
 		return Bundle.main.infoDictionary
 	}
+
+	#if BEAMIO_TEST_HOOKS
+	/// Test hook only: stands in for the host Info dictionary. nil restores the real one.
+	static var hostInfoOverride: (() -> [String: Any]?)?
+	#endif
 
 
 	/// `hello` answer (`ack.result`).

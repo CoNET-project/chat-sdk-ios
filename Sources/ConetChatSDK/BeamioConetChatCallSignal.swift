@@ -29,7 +29,13 @@ public enum BeamioConetChatCallSignal {
 
 	/// The call signal inside a decrypted Chat line, or nil.
 	public static func classify(_ line: String) -> Signal? {
-		walk(line, depth: 0)
+		walk(line, depth: 0)?.signal
+	}
+
+	/// The JSON object that `classify` matched (offer / accept / reject / end / …), or nil.
+	/// Used by realtime inbound to run `BeamioVoiceV4.verifyOffer` on the same body the shell will hand over.
+	public static func signalObject(_ line: String) -> [String: Any]? {
+		walk(line, depth: 0)?.object
 	}
 
 	private static func parseJson(_ text: String) -> Any? {
@@ -59,7 +65,12 @@ public enum BeamioConetChatCallSignal {
 		(v as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 	}
 
-	private static func walk(_ value: Any, depth: Int) -> Signal? {
+	private struct Hit {
+		var signal: Signal
+		var object: [String: Any]
+	}
+
+	private static func walk(_ value: Any, depth: Int) -> Hit? {
 		guard depth < maxDepth else { return nil }
 		if let text = value as? String {
 			guard let parsed = parseString(text) else { return nil }
@@ -77,7 +88,10 @@ public enum BeamioConetChatCallSignal {
 			let rejectReason: String? = type == "voice_call_reject_v1"
 				? ((obj["reason"] as? String) == "busy" ? "busy" : "declined")
 				: nil
-			return Signal(kind: kind, type: type, callId: callId, sessionId: sessionId, rejectReason: rejectReason)
+			return Hit(
+				signal: Signal(kind: kind, type: type, callId: callId, sessionId: sessionId, rejectReason: rejectReason),
+				object: obj
+			)
 		}
 		if let inner = obj["text"] as? String, let hit = walk(inner, depth: depth + 1) { return hit }
 		for (k, v) in obj where k != "text" {

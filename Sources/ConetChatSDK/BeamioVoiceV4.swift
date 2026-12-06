@@ -130,20 +130,43 @@ public enum BeamioVoiceV4 {
         return signed(authCanonical(callId:call,sessionId:session,role:role,channel:channel),
                       signature:string(auth,"sig"),expected:owner)
     }
+    /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors (D79).
+    /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
+    public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+        guard withinSize(offer) else { return "too_large" }
+        guard keys(offer, offerKeys), string(offer, "type") == "voice_call_offer_v1", number(offer, "proto") == 4
+        else { return "shape" }
+        guard let call = string(offer, "callId"), hex(call, count: 32) else { return "call_id" }
+        guard let session = string(offer, "sessionId"), hex(session, count: 32) else { return "session_id" }
+        guard let from = string(offer, "from"), address(from) else { return "from" }
+        guard let to = string(offer, "to"), address(to) else { return "to" }
+        // callId == sessionId is an identity reject (shared vector failureCode "identity").
+        guard call != session, address(from), address(to) else { return "identity" }
+        guard to == recipient, address(recipient) else { return "recipient" }
+        guard let codec = string(offer, "codec"), !codec.isEmpty else { return "codec" }
+        if codec.contains("\n") || codec.contains("\r") { return "codec" }
+        guard let created = number(offer, "createdAt"),
+              let expires = number(offer, "expiresAt"),
+              let timestamp = number(offer, "timestamp"),
+              timestamp == created,
+              created <= nowMs + 300_000,
+              nowMs <= expires,
+              created <= expires,
+              nowMs >= 0
+        else { return "time" }
+        guard let cv = offer["cv"] as? [String: Any], let cV = offer["cV"] as? [String: Any] else { return "channel" }
+        let sidCv = string(cv, "sid")
+        let sidCV = string(cV, "sid")
+        if Set([call, session, sidCv, sidCV].compactMap { $0 }).count != 4 { return "channel_sid" }
+        guard validChannel(cv, role: "cv", call: call, session: session, owner: from, expires: expires, now: nowMs),
+              validChannel(cV, role: "cV", call: call, session: session, owner: from, expires: expires, now: nowMs)
+        else { return "channel" }
+        guard signed(offerCanonical(offer), signature: string(offer, "sig"), expected: from) else { return "signature" }
+        return nil
+    }
+
     public static func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
-        guard withinSize(offer), keys(offer,offerKeys), string(offer,"type") == "voice_call_offer_v1", number(offer,"proto") == 4,
-              let call = string(offer,"callId"), hex(call,count:32), let session = string(offer,"sessionId"), hex(session,count:32),
-              let from = string(offer,"from"), address(from), let to = string(offer,"to"), address(to), to == recipient,
-              let codec = string(offer,"codec"), !codec.isEmpty, !codec.contains("\n"),
-              let created = number(offer,"createdAt"), let expires = number(offer,"expiresAt"),
-              let timestamp = number(offer,"timestamp"), timestamp == created, created <= nowMs + 300_000,
-              nowMs <= expires, created <= expires, nowMs >= 0 else { return false }
-        var seen = Set([call,session])
-        for role in ["cv","cV"] {
-            guard let channel = offer[role] as? [String: Any], let sid = string(channel,"sid"),
-                  seen.insert(sid).inserted, validChannel(channel,role:role,call:call,session:session,owner:from,expires:expires,now:nowMs) else { return false }
-        }
-        return signed(offerCanonical(offer),signature:string(offer,"sig"),expected:from)
+        verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs) == nil
     }
     public static func verifyAccept(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
         guard withinSize(accept), keys(accept,acceptKeys), string(accept,"type") == "voice_call_accept_v1", number(accept,"proto") == 4,

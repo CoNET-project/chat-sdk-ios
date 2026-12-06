@@ -3,7 +3,8 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-	/// The shipped `hello` list preserves all 19 parent capabilities in order, then adds V4 and shell-local history behavior, then (D34) the window wallet credential capability.
+	/// The shipped `hello` list preserves parent capabilities in order, then adds V4 and (D34) the window wallet credential capability.
+	/// `shell.chat.local-first.v1` was removed (D79 / J228); tests assert that marker is absent.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -26,7 +27,6 @@ final class HelloShippedListTests: XCTestCase {
 		"receipt.delivery.v1",
 		"identity.first.status.v1",
 		"voiceCallV4",
-		"shell.chat.local-first.v1",
 		"wallet.credential.v1",
 	]
 
@@ -36,8 +36,12 @@ final class HelloShippedListTests: XCTestCase {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
+		XCTAssertEqual(Self.shippedIosList.count, 21)
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
 		#else
 		XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(Self.shippedIosList.count)), Self.shippedIosList)
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		#endif
 	}
 
@@ -50,6 +54,27 @@ final class HelloShippedListTests: XCTestCase {
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
 		XCTAssertEqual(ios["capabilities"] as? [String], Array(Self.shippedIosList.prefix(18)), "the chat daemon vector stays at its own baseline")
+	}
+
+	/// Pins the frozen hello capability vector: iOS release must omit local-first and match releaseCount (D79 negctl3).
+	func testCapabilityJsonIosReleaseOmitsLocalFirst() throws {
+		// Bundle.module — sim host cannot read #filePath under Downloads (sandbox Code=257).
+		let url = try XCTUnwrap(
+			Bundle.module.url(
+				forResource: "capability",
+				withExtension: "json",
+				subdirectory: "voice-v4/vectors/hello"
+			),
+			"bundled voice-v4/vectors/hello/capability.json"
+		)
+		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+		let platforms = try XCTUnwrap(root["platforms"] as? [String: Any])
+		let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
+		let release = try XCTUnwrap(ios["release"] as? [String])
+		let releaseCount = try XCTUnwrap(ios["releaseCount"] as? Int)
+		XCTAssertFalse(release.contains("shell.chat.local-first.v1"), "capability.json must not list local-first")
+		XCTAssertEqual(release.count, releaseCount)
+		XCTAssertEqual(release, Self.shippedIosList)
 	}
 
 	/// A Release build reports the formal version and no qa suffix; a QA build keeps its qa suffix.

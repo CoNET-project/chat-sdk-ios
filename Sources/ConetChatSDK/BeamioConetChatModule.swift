@@ -5414,10 +5414,30 @@ public enum BeamioConetChatModule {
 				emitEvent(["type": "event:log", "level": "warn", "message": "inbound verify failed — drop"])
 				return
 			}
+			guard admitsVerifiedVoiceInbound(
+				plaintext: plaintext, recoveredFrom: from, recipientEoa: s.eoa,
+				nowMs: Int64(Date().timeIntervalSince1970 * 1000)
+			) else { return }
 			acceptVerifiedInbound(
 				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen
 			)
 		}
+	}
+
+	/// Offer-only gate after the outer envelope verifies. Non-offer frames pass through.
+	/// Internal for the tests (negctl: strip the verifyOffer call → forged-inner-sig cases must fail).
+	static func admitsVerifiedVoiceInbound(
+		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
+	) -> Bool {
+		guard let signal = BeamioConetChatCallSignal.classify(plaintext), signal.kind == "offer" else {
+			return true
+		}
+		guard let offer = BeamioConetChatCallSignal.signalObject(plaintext),
+		      let claimed = offer["from"] as? String,
+		      claimed.caseInsensitiveCompare(recoveredFrom) == .orderedSame,
+		      BeamioVoiceV4.verifyOffer(offer, recipient: recipientEoa, nowMs: nowMs)
+		else { return false }
+		return true
 	}
 
 	/// A verified frame: the call signal first, then the store, then the display, then the ack (to). Each step is checked

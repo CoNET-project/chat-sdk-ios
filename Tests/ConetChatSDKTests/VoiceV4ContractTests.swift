@@ -437,9 +437,11 @@ final class VoiceV4ContractTests: XCTestCase {
         let platforms = try XCTUnwrap(hello["platforms"] as? [String: Any])
         let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
         let release = try XCTUnwrap(ios["release"] as? [String])
-        // D58: Release hello pin matches the product table exactly (22 items: 19 parent + voiceCallV4 + shell.chat.local-first.v1 + wallet.credential.v1). Full-table equality, not a prefix check.
+        // D79: Release hello pin matches the product table exactly (21 items; shell.chat.local-first.v1 removed). Full-table equality, not a prefix check.
         XCTAssertEqual(BeamioConetChatProtocol.capabilities, release)
-        XCTAssertEqual(release.count, 22)
+        XCTAssertEqual(release.count, 21)
+        XCTAssertFalse(release.contains("shell.chat.local-first.v1"))
+        XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
     }
 
     func testCryptoNegativeVectorMutations() throws {
@@ -509,7 +511,7 @@ final class VoiceV4ContractTests: XCTestCase {
             if (app["version"] ?? "").hasPrefix("v") { XCTAssertNil(installed) }
             else { XCTAssertEqual(installed, app) }
         }
-        BeamioConetChatProtocol.hostInfoOverride = { nil }
+        BeamioConetChatProtocol.hostInfoOverride = nil
         XCTAssertNil(BeamioConetChatProtocol.helloResult()["nativeApp"])
     }
 
