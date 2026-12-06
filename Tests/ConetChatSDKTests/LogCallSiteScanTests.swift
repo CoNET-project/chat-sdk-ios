@@ -4,8 +4,7 @@ import XCTest
 /// `String(describing:)` and `String(reflecting:)` in the SDK sources is read with its whole argument list (the text of string literals is dropped, interpolations and the
 /// arguments are kept), and a secret-named identifier in it fails the test. The shell's own sources are not in this repository; its call sites are scanned by its own suite.
 final class LogCallSiteScanTests: XCTestCase {
-	private static let sourcesDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-		.appendingPathComponent("Sources/ConetChatSDK")
+	private static let sourcesDirectory = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK")
 
 	private static let call = try! NSRegularExpression(pattern: #"\b(NSLog|os_log|print|debugPrint|dump)\(|\b(Logger|logger|log)\.(log|debug|info|notice|error|fault|warning)\(|String\((describing|reflecting):"#)
 	private static let secretName = try! NSRegularExpression(pattern: #"\b(passcode|passphrase|phrase|mnemonic|privateKey|sessionKey|derivedKey|derived|secret|envelope|cipher|bundle|seed|plain|plaintext)\b"#, options: .caseInsensitive)

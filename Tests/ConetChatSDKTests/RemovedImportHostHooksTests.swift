@@ -8,9 +8,7 @@ enum RemovedImportHostHooks {
 
 	/// The SDK source files of this checkout, by name and text.
 	static func sourceFiles() throws -> [(name: String, text: String)] {
-		let root = URL(fileURLWithPath: #filePath)
-			.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-		let dir = root.appendingPathComponent("Sources/ConetChatSDK", isDirectory: true)
+		let dir = SdkSourcesRoot.url().appendingPathComponent("ConetChatSDK", isDirectory: true)
 		let urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
 			.filter { $0.pathExtension == "swift" }
 		return try urls.map { (name: $0.lastPathComponent, text: try String(contentsOf: $0, encoding: .utf8)) }
