@@ -80,7 +80,7 @@ final class ShellPasscodeLockedExemptionTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioNativeAccountPointer.set(eoa)
 		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1)
-		let retired = ["passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus"]
+		let retired = ["passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus", "passcodeRun"]
 		for (index, name) in retired.enumerated() {
 			var answer: [String: Any]?
 			let id = 7_000_000_000_100 + index

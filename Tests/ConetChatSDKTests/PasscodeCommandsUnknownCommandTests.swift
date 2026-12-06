@@ -2,10 +2,11 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6 / Peter J246: the five retired shell passcode write commands answer `unknown_command` (same path as any unknown name).
+/// D74续6 / Peter J246: retired shell passcode commands, including `passcodeRun`, answer `unknown_command`.
 final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 	static let retiredNames = [
 		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus",
+		"passcodeRun",
 	]
 
 	override func setUp() {

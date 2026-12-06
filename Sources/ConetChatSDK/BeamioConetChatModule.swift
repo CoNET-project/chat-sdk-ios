@@ -206,7 +206,7 @@ public enum BeamioConetChatModule {
 		"historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
 		"historyReportLayout", "historyVerifyImport", "identityPublic", "init", "issueGroupRoster", "issueGroupTombstone",
 		"mailboxCommand", "nativeAccountCreateOpen", "nativeRecoveryOpen", "nodesResponse", "ownMailboxCommand",
-		"passcodeRun", "pause", "pgpDecryptInbound", "pgpMigrate", "provisionIdentity", "queryNativeWake",
+		"pause", "pgpDecryptInbound", "pgpMigrate", "provisionIdentity", "queryNativeWake",
 		"queryPresence", "resume", "send", "sendGroup", "setNodes", "setRoutes", "shellRecordRead", "shellRecordWrite", "voiceFrame",
 		"voiceListen", "voiceUnlisten", "walletAddress", "walletStatus", "walletTransferStatus",
 		"walletTransferSwitched", "chatRouteRegister",
@@ -222,7 +222,7 @@ public enum BeamioConetChatModule {
 		"historyImportBatch", "historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
 		"historyReportLayout", "historySign", "historyVerifyImport", "identityPublic", "init", "issueGroupRoster",
 		"issueGroupTombstone", "mailboxCommand", "nativeAccountCreateOpen", "nativeRecoveryOpen", "nodesResponse",
-		"ownMailboxCommand", "passcodeRun", "pause", "pgpDecryptInbound", "pgpIdentityCreate",
+		"ownMailboxCommand", "pause", "pgpDecryptInbound", "pgpIdentityCreate",
 		"pgpMigrate", "pgpRestore", "pgpRestoreEvaluate", "provisionIdentity", "queryNativeWake", "queryPresence",
 		"resume", "send", "sendGroup", "setNodes", "setRoutes", "shellRecordRead", "shellRecordWrite", "voiceFrame",
 		"voiceListen", "voiceUnlisten", "walletAddress", "walletSendTransaction", "walletSignMessage", "walletSignTypedData",
@@ -1121,8 +1121,6 @@ public enum BeamioConetChatModule {
 			accountCleanupOld(body)
 		case "accountCreateRegister":
 			accountCreateRegister(body)
-		case "passcodeRun":
-			passcodeRun(body)
 		case "provisionIdentity":
 			provisionIdentity(body)
 		case "identityPublic":
@@ -3735,9 +3733,8 @@ public enum BeamioConetChatModule {
 		return pointer.isEmpty || pointer == eoa ? eoa : nil
 	}
 
-	// passcodeStatus retired (Peter J246 / D74续6): bridge answers unknown_command.
+	// passcodeStatus and passcodeRun retired (Peter J246 / D74续6): the bridge answers unknown_command.
 
-	/// `passcodeRun {mode, copy}`: the shell's overlay runs the flow. The answer is the result code only.
 	/// The cleanup environment of the command. The product's own; a test replaces it with an in-memory one.
 	nonisolated(unsafe) static var accountCleanupEnvironment: () -> BeamioAccountCleanup.Environment = { BeamioAccountCleanupProduction.environment() }
 	/// Repeated callbacks run one after another: a second run starts only when the first has finished, and then finds what is left (idempotent by what it finds).
@@ -3760,26 +3757,6 @@ public enum BeamioConetChatModule {
 		NSLog("[BeamioConetChat] accountCleanupOld ok=%d error=%@ pending=%d kept=%d deleted=%d", answer.ok ? 1 : 0, answer.error ?? "-", answer.cleanupPending ? 1 : 0, answer.keptUnattributed, answer.deleted)
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else { return }
 		emitEvent(answer.ack(reqId: echo))
-	}
-
-	private static func passcodeRun(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? -1
-		guard let mode = BeamioPasscodeMode(rawValue: body["mode"] as? String ?? "") else {
-			ack(reqId, ok: false, error: "bad_mode")
-			return
-		}
-		guard let present = BeamioPasscodePresenter.present else {
-			ack(reqId, ok: true, result: ["code": BeamioPasscodeRunResult.error.code])
-			return
-		}
-		let eoa = BeamioConetChatSignBroker.currentSignerEoa()
-		let copy = body["copy"] as? [String: Any] ?? [:]
-		present(mode, eoa, copy) { result in
-			var payload: [String: Any] = ["code": result.code]
-			if case .backoff(let seconds) = result { payload["cooldownSec"] = seconds }
-			ack(reqId, ok: true, result: payload)
-			emitEvent(BeamioPasscodeSession.shared.statePayload(eoa: eoa, reason: nil))
-		}
 	}
 
 	// MARK: - Call layer entry (no page involved)

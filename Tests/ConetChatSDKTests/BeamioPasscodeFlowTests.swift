@@ -238,7 +238,7 @@ final class BeamioPasscodeKeychainTests: XCTestCase {
 	}
 }
 
-/// The bridge: `passcodeStatus` answers the two flags; `passcodeRun` answers the result code. No passcode and no
+/// The bridge: `passcodeStatus` and `passcodeRun` answer `unknown_command`. No passcode and no
 /// key crosses the bridge in either direction.
 final class BeamioPasscodeBridgeTests: XCTestCase {
 	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
@@ -315,33 +315,38 @@ final class BeamioPasscodeBridgeTests: XCTestCase {
 
 	func testRunReturnsTheCodeOfThePresenterAndTheBackoffSeconds() {
 		withNativeRecord()
-		BeamioPasscodePresenter.present = { _, _, _, done in done(.backoff(30)) }
+		var shown = false
+		BeamioPasscodePresenter.present = { _, _, _, done in shown = true; done(.backoff(30)) }
 		let ack = runBridge(["type": "passcodeRun", "reqId": 2, "mode": "unlock", "copy": ["title": "t"]])
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["code"] as? String, "backoff")
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["cooldownSec"] as? Int, 30)
+		XCTAssertEqual(ack?["ok"] as? Bool, false)
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+		XCTAssertFalse(shown, "a retired command does not present the overlay")
 	}
 
 	func testRunWithoutAnOverlayIsAnError() {
 		withNativeRecord()
 		let ack = runBridge(["type": "passcodeRun", "reqId": 3, "mode": "enable", "copy": [:]])
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["code"] as? String, "error")
+		XCTAssertEqual(ack?["ok"] as? Bool, false)
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
 	}
 
 	func testAnUnknownModeIsRefused() {
 		withNativeRecord()
-		BeamioPasscodePresenter.present = { _, _, _, done in done(.ok) }
+		var shown = false
+		BeamioPasscodePresenter.present = { _, _, _, done in shown = true; done(.ok) }
 		let ack = runBridge(["type": "passcodeRun", "reqId": 4, "mode": "reveal", "copy": [:]])
 		XCTAssertEqual(ack?["ok"] as? Bool, false)
-		XCTAssertEqual(ack?["error"] as? String, "bad_mode")
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+		XCTAssertFalse(shown)
 	}
 
-	/// Without a native record `passcodeRun` is `no_key` in every mode, before the presenter is reached (NK-PC1 to NK-PC4).
+	/// `passcodeRun` is retired: the presenter is not reached, with or without a native record.
 	func testPasscodeRunWithoutARecordIsNoKeyAndShowsNothing() {
 		var shown = false
 		BeamioPasscodePresenter.present = { _, _, _, _ in shown = true }
 		let ack = runBridge(["type": "passcodeRun", "reqId": 5, "mode": "enable", "copy": [:]])
-		XCTAssertEqual(ack?["error"] as? String, "no_key")
-		XCTAssertFalse(shown, "no overlay is presented without a native record")
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+		XCTAssertFalse(shown, "no overlay is presented")
 	}
 }
 

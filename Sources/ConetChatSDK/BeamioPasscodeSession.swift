@@ -3,8 +3,9 @@ import Foundation
 
 /// App state for the passcode. Unknown storage state must never be treated as NO_PASSCODE.
 ///
-/// The unlocked bundle (the EOA key) is held here, in memory only. It is wiped when the account is locked. A cold start
-/// starts with nothing unlocked, so the state is LOCKED for an account that has a passcode.
+/// D74续6 c2: production leaves `vault` nil. A nil vault is NO_PASSCODE (or UNLOCKED while an in-memory bundle is held).
+/// `appState` does not open a leftover Keychain passcode record, and that record does not lock. An injected vault still
+/// reports protectionState (tests of the old lock). The unlocked bundle (the EOA key) is held here, in memory only.
 public enum BeamioPasscodeAppState: String, Equatable {
 	case noPasscode = "NO_PASSCODE"
 	case locked = "LOCKED"
@@ -26,14 +27,19 @@ public final class BeamioPasscodeSession {
 	/// J74: accounts whose passcode state is being superseded by a plaintext mnemonic sync. Guarded by `lock`.
 	private var supersedingAccounts: Set<String> = []
 
-	/// The vault that tells whether a passcode is set. Production: the standard vault.
-	public var vault: BeamioPasscodeVault? = BeamioPasscodeVault.standard
+	/// The vault that tells whether a passcode is set. Production leaves this nil: `appState` does not read the Keychain passcode layer.
+	/// A test may inject a vault; that injected vault still drives `protectionState`.
+	public var vault: BeamioPasscodeVault? = nil
 
 	public init() {}
 
 	public func appState(eoa rawEoa: String) -> BeamioPasscodeAppState {
 		let eoa = rawEoa.lowercased()
-		guard let vault else { return .unknown }
+		guard let vault else {
+			lock.lock()
+			defer { lock.unlock() }
+			return bundles[eoa] == nil ? .noPasscode : .unlocked
+		}
 		switch vault.protectionState(eoa: eoa) {
 		case .absent, .device:
 			return .noPasscode
@@ -47,24 +53,18 @@ public final class BeamioPasscodeSession {
 		return bundles[eoa] == nil ? .locked : .unlocked
 	}
 
-	/// J74: a `pwaWalletSync` plaintext mnemonic for the account (after a forgotten passcode) supersedes the old passcode state. While this mark is set,
-	/// `isLocked` is false for the account, so the write layer accepts the new set and pointer. Pair with `endSupersede`.
-	/// false: the retained copy of the passcode record could not be stored, so the record is not superseded and nothing may be written.
+	/// D74续6 c2: marks the account so a plaintext `pwaWalletSync` is not held by an injected lock. The mark does not read,
+	/// copy, or delete a Keychain passcode record. Always succeeds. Pair with `endSupersede`.
 	@discardableResult
 	func beginSupersede(eoa rawEoa: String) -> Bool {
 		let eoa = rawEoa.lowercased()
-		// only a readable passcode record is superseded; an unreadable one keeps refusing (MS-16: a read fault writes nothing)
-		guard let state = vault?.protectionState(eoa: eoa), case .passcode = state else { return true }
-		// J74 (F2): the copy is written before the old record can be deleted; a failed copy keeps the old record and refuses the supersede.
-		guard vault?.retainPasscodeRecordCopy(eoa: eoa) == true else { return false }
 		lock.lock()
 		defer { lock.unlock() }
 		supersedingAccounts.insert(eoa)
 		return true
 	}
 
-	/// J74: ends the mark. A committed write removes the account's passcode record (the single record is replaced; its meta and counters go with it)
-	/// and drops the held bundles. A failed write keeps the old record as it was. Nothing is deleted when the record is not a passcode record.
+	/// Ends the mark. A committed write drops the held bundles. It does not read or delete a Keychain passcode record.
 	func endSupersede(eoa rawEoa: String, committed: Bool) {
 		let eoa = rawEoa.lowercased()
 		lock.lock()
@@ -75,8 +75,7 @@ public final class BeamioPasscodeSession {
 		}
 		lock.unlock()
 		if committed {
-			vault?.discardPasscodeRecord(eoa: eoa)
-			// J74 (ruling): a committed supersede is an unlock event for the LOCKED waits
+			// A committed supersede is an unlock event for the LOCKED waits. The Keychain passcode record is left untouched.
 			BeamioConetChatModule.drainHistoryWaits()
 		}
 	}

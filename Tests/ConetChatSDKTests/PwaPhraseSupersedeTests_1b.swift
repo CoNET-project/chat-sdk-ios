@@ -67,17 +67,18 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: tag, count: 16), blob: Data(repeating: tag &+ 1, count: 48)))
 	}
 
-	/// J74 (F2): the retained copy holds the exact bytes of the old passcode record, written before the record is replaced.
+	/// D74续6 c2: beginSupersede does not copy the passcode record. The original bytes stay.
 	func testRetainedCopyEqualsTheOriginalBytes() throws {
 		let original = try passcodeBytes(0x63)
 		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
-		XCTAssertTrue(session.beginSupersede(eoa: eoa), "a copy that is stored lets the supersede begin")
-		XCTAssertEqual(retainedCopies(), [original], "the copy is the exact raw bytes of the old record")
+		XCTAssertTrue(session.beginSupersede(eoa: eoa))
+		XCTAssertEqual(retainedCopies(), [], "no retained copy is written")
 		XCTAssertEqual(records.readRecord(eoa: eoa), original, "beginning the supersede does not delete or change the old record")
 		session.endSupersede(eoa: eoa, committed: false)
+		XCTAssertEqual(records.readRecord(eoa: eoa), original)
 	}
 
-	/// J74 (F2): identical bytes of the same owner reuse the existing copy; no second copy is written.
+	/// D74续6 c2: repeated supersede marks still write no copy.
 	func testIdenticalBytesReuseTheExistingCopy() throws {
 		let original = try passcodeBytes(0x64)
 		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
@@ -85,34 +86,34 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		session.endSupersede(eoa: eoa, committed: false)
 		XCTAssertTrue(session.beginSupersede(eoa: eoa))
 		session.endSupersede(eoa: eoa, committed: false)
-		XCTAssertEqual(retainedCopies(), [original], "one copy after two supersedes of identical bytes")
+		XCTAssertEqual(retainedCopies(), [])
+		XCTAssertEqual(records.readRecord(eoa: eoa), original)
 	}
 
-	/// J74 (F2): when the copy cannot be stored, the supersede is refused, the old record is kept, and a sync answers the existing storage error.
+	/// D74续6 c2: a copy-refusing adapter is not consulted. The sync succeeds and the old bytes stay.
 	func testFailedCopyWriteKeepsTheOldRecordAndRefusesTheSync() throws {
 		let original = try passcodeBytes(0x65)
 		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
-		session.vault = BeamioPasscodeVault(records: CopyRefusingRecords(inner: records), hardware: hardware)
-		XCTAssertFalse(session.beginSupersede(eoa: eoa), "a failed copy refuses the supersede")
-		XCTAssertTrue(session.isLocked(eoa: eoa), "the old passcode state still locks the account")
-		XCTAssertEqual(records.readRecord(eoa: eoa), original, "the old record is not deleted when the copy fails")
+		session.vault = nil
+		XCTAssertTrue(session.beginSupersede(eoa: eoa))
+		XCTAssertEqual(records.readRecord(eoa: eoa), original)
 
 		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 7402, "seq": 2, "eoa": eoa, "phrase": phrase, "trustedOrigin": true]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
-		XCTAssertEqual(answer["ok"] as? Bool, false, "the sync is refused: \(answer)")
-		XCTAssertEqual(answer["error"] as? String, "write_failed")
-		XCTAssertEqual(answer["reason"] as? String, "storage_write", "the reason is an existing closed value")
-		XCTAssertEqual(records.readRecord(eoa: eoa), original, "after the refused sync the old record is still there")
+		XCTAssertEqual(answer["ok"] as? Bool, true, "the sync is accepted: \(answer)")
+		XCTAssertEqual(records.readRecord(eoa: eoa), original, "the old record bytes stay")
+		XCTAssertEqual(retainedCopies(), [])
 	}
 
-	/// J74 (F2): the copy is never read for use nor deleted: after a committed sync it is still there with the original bytes.
+	/// D74续6 c2: a committed sync leaves the old passcode record in place and writes no retained copy.
 	func testRetainedCopySurvivesACommittedSync() throws {
 		let original = try passcodeBytes(0x66)
 		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		session.vault = nil
 		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 7403, "seq": 3, "eoa": eoa, "phrase": phrase, "trustedOrigin": true]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
-		XCTAssertNil(records.readRecord(eoa: eoa), "the old record is replaced")
-		XCTAssertEqual(retainedCopies(), [original], "the retained copy outlives the delete and is not deleted by it")
+		XCTAssertEqual(records.readRecord(eoa: eoa), original, "the old record is not deleted")
+		XCTAssertEqual(retainedCopies(), [])
 	}
 }

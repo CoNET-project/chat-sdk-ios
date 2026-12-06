@@ -1,8 +1,8 @@
+import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// J74: a plaintext mnemonic sync (`pwaWalletSync` with `phrase`) for an account whose old passcode record is still present is accepted
-/// unconditionally. The new set and pointer are written, the old passcode record is removed with it, and the account is no longer locked.
+/// D74续6 c2: a plaintext mnemonic sync is accepted while an old passcode record is still present. The record bytes stay.
 /// Synthetic accounts and task-unique Keychain namespaces only.
 final class PwaPhraseSupersedeTests: XCTestCase {
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -60,12 +60,11 @@ final class PwaPhraseSupersedeTests: XCTestCase {
 	}
 
 	func testPlaintextPhraseSyncSupersedesALockedPasscodeRecord() throws {
-		let passcode = BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 0x61, count: 16), blob: Data(repeating: 0x62, count: 48))
-		XCTAssertTrue(records.writeRecord(eoa: eoa, try JSONEncoder().encode(passcode)))
-		XCTAssertTrue(session.isLocked(eoa: eoa), "the old passcode state locks the account before the sync")
-		var warmed: [String] = []
-		BeamioPwaWalletSync.warmUpRecorderForTests = { warmed.append($0) }
-		defer { BeamioPwaWalletSync.warmUpRecorderForTests = nil }
+		let original = try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 0x61, count: 16), blob: Data(repeating: 0x62, count: 48)))
+		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		// Product path: the session does not open this record. The bytes are checked only by the test.
+		session.vault = nil
+		XCTAssertFalse(session.isLocked(eoa: eoa), "a nil vault does not lock on a leftover passcode record")
 
 		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 7401, "seq": 1, "eoa": eoa, "phrase": phrase, "trustedOrigin": true]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
@@ -73,19 +72,30 @@ final class PwaPhraseSupersedeTests: XCTestCase {
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the plaintext sync is accepted without any passcode: \(answer)")
 		let sync = (answer["result"] as? [String: Any])?["sync"] as? String
 		XCTAssertTrue(sync == "updated" || sync == "idempotent", "the answer uses the existing closed set")
-		XCTAssertNil(records.readRecord(eoa: eoa), "the superseded passcode record is removed with the replaced state")
-		XCTAssertFalse(session.isLocked(eoa: eoa), "the account is no longer locked by the old passcode state")
-		XCTAssertEqual(warmed, [eoa.lowercased()], "the warm-up follows the accepted sync")
+		XCTAssertEqual(records.readRecord(eoa: eoa), original, "the old passcode record bytes stay")
+		XCTAssertEqual(retainedCopies(), [], "no retained copy is written")
+		XCTAssertFalse(session.isLocked(eoa: eoa))
 	}
 
-	/// The retained copies of `eoa` (their bytes), read from the copy service in the test store only.
+	/// Retained-copy bytes for this owner, read by the test from the copy service. Product code is not called.
 	private func retainedCopies() -> [Data] {
 		let prefix = "wallet-retained-\(eoa.lowercased())-"
-		return BeamioChatWalletTestMemory.accounts(copyService).filter { $0.hasPrefix(prefix) }.compactMap { BeamioChatWalletTestMemory.get(copyService, $0) }
+		let query: [String: Any] = [
+			kSecClass as String: kSecClassGenericPassword,
+			kSecAttrService as String: copyService,
+			kSecMatchLimit as String: kSecMatchLimitAll,
+			kSecReturnAttributes as String: true,
+			kSecReturnData as String: true,
+		]
+		var result: CFTypeRef?
+		let status = SecItemCopyMatching(query as CFDictionary, &result)
+		if status == errSecItemNotFound { return [] }
+		guard status == errSecSuccess, let rows = result as? [[String: Any]] else { return [Data([0xff])] }
+		return rows.compactMap { row in
+			guard let account = row[kSecAttrAccount as String] as? String, account.hasPrefix(prefix) else { return nil }
+			return row[kSecValueData as String] as? Data
+		}
 	}
 
-	private func passcodeBytes(_ tag: UInt8) throws -> Data {
-		try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: tag, count: 16), blob: Data(repeating: tag &+ 1, count: 48)))
-	}
 }
 
