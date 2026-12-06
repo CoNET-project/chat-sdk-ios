@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -162,4 +161,3 @@ final class PGPBridgeGroupCTests: XCTestCase {
 		XCTAssertEqual(ran.sorted(), Self.runnable.sorted(), "every runnable case ran")
 	}
 }
-#endif

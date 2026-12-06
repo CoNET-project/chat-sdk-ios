@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -41,4 +40,3 @@ final class UnparsedInboundMarkerTests: XCTestCase {
 		XCTAssertFalse(BeamioConetChatInboxStore.hasRecord(armorHash: hash(2)))
 	}
 }
-#endif

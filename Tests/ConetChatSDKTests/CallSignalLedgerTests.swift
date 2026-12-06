@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -45,9 +44,7 @@ final class CallSignalLedgerTests: XCTestCase {
 		XCTAssertFalse(CallSignalRule.shouldHandOver(isCallControl: false, delivered: false, observerRegistered: true), "not a call signal")
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension CallSignalLedgerTests {
 	/// a signal that no layer took yet waits as pending, durably; a delivered key is never pending again.
 	func testAPendingSignalWaitsAndThenIsDelivered() {
@@ -71,9 +68,7 @@ extension CallSignalLedgerTests {
 		XCTAssertEqual(BeamioConetChatCallLedger.state(key), .delivered)
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension CallSignalLedgerTests {
 	/// D5: a claim is held from the hand-over until it is marked or released; a delivered key cannot be claimed.
 	func testAClaimIsHeldUntilMarkedOrReleased() {
@@ -87,4 +82,3 @@ extension CallSignalLedgerTests {
 		XCTAssertFalse(BeamioConetChatCallLedger.claim(p), "a delivered key cannot be claimed")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -181,4 +180,3 @@ final class TestPasscodeHardware: BeamioPasscodeHardwareKeyStoring {
 	func unwrap(_ blob: Data, eoa: String, aad: Data) throws -> Data { Data(blob.reversed()) }
 	func deleteKey(eoa: String) { keys.remove(eoa.lowercased()) }
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -558,4 +557,3 @@ final class InboundInterleavingTests: XCTestCase {
 		XCTAssertEqual(messageEvents().count, 2, "the frame is handed to the page on each attach")
 	}
 }
-#endif

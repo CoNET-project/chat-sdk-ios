@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Security
 import XCTest
 @testable import ConetChatSDK
@@ -52,4 +51,3 @@ final class RetainedCopyKeychainTests: XCTestCase {
 		XCTAssertTrue(names.allSatisfy { !$0.contains(".") }, "F9: the PWA name form has no dot")
 	}
 }
-#endif

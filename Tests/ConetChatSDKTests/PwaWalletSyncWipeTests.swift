@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -160,4 +159,3 @@ final class PwaWalletSyncWipeTests: XCTestCase {
 		XCTAssertGreaterThanOrEqual(events.filter { $0.count == phraseLength(phraseB) && $0.hadNonZero && $0.allZero }.count, 1, "the reading wiped its payload")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -246,4 +245,3 @@ final class ShellPasscodeColdStartTests: XCTestCase {
 		XCTAssertEqual(lockLabel(coldStart()), "markerMissing", "a valid device record does not exempt an intent")
 	}
 }
-#endif

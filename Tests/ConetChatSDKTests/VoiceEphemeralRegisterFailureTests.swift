@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -100,4 +99,3 @@ final class VoiceEphemeralRegisterFailureTests: XCTestCase {
 		XCTAssertEqual(BeamioVoiceEphemeral.acceptText(sid: sid), .failure(.unknownChannel), "the expired registration is not revived")
 	}
 }
-#endif

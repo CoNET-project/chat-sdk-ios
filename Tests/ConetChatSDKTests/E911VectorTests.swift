@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -183,4 +182,3 @@ final class E911VectorTests: XCTestCase {
 		XCTAssertTrue(outcomes.allSatisfy { !$0.contains(" FAIL ") }, "failing E911 vectors: \(outcomes.filter { $0.contains(" FAIL ") })")
 	}
 }
-#endif

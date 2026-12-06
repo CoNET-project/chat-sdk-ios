@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -293,4 +292,3 @@ final class ShellReportLatchTests: XCTestCase {
 		XCTAssertNil(sub, "no needs_native_recovery leaves the creation read")
 	}
 }
-#endif

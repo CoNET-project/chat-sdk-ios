@@ -2,7 +2,6 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// `identity.provision` and `init` against identity-native-keys-vectors.v1 (interface notice, 17th batch). The vector file
 /// is read from IDENTITY_VECTORS and its SHA256 is checked. All cases use the declared capability list, because the vectors
@@ -383,4 +382,3 @@ private extension Data {
 		return out
 	}
 }
-#endif

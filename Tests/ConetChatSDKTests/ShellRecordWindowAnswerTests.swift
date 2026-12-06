@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -152,4 +151,3 @@ final class ShellRecordWindowAnswerTests: XCTestCase {
 		XCTAssertEqual(out["error"] as? String, "origin_refused")
 	}
 }
-#endif

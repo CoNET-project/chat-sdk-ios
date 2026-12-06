@@ -1,7 +1,6 @@
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// The `identity.provision` answer in both capability states (spec T-104, T-105). The production
 /// capability list does not declare `identity.native-keys.v1` yet, so the declared branch is exercised with an explicit
@@ -35,4 +34,3 @@ final class IdentityProvisionAnswerTests: XCTestCase {
 	}
 #endif
 }
-#endif

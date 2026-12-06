@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -704,4 +703,3 @@ private final class FailingDeleteKeys: BeamioShellRecord.KeyStorage {
 private extension BeamioShellRecord.KeyRead {
 	var isNotFound: Bool { if case .notFound = self { return true }; return false }
 }
-#endif

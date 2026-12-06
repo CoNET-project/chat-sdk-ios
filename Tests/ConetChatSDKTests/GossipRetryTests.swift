@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -9,9 +8,7 @@ final class GossipRetryTests: XCTestCase {
 		XCTAssertEqual(delays, [30, 60, 120, 240, 480, 600, 600])
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension GossipRetryTests {
 	/// D1,: an immediate retry that fails does not move the interval sequence: the next wait stays where the sequence has it.
 	func testAnImmediateRetryDoesNotMoveTheSequence() {
@@ -25,4 +22,3 @@ extension GossipRetryTests {
 		XCTAssertEqual(GossipRetrySchedule.delay(failures: retry.failures - 1), before)
 	}
 }
-#endif

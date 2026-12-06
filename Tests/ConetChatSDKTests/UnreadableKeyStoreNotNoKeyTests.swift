@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -89,9 +88,7 @@ private final class BeamioNativeWalletTestsEmptyStore: BeamioChatWalletKeyStorin
 	func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState { .absent }
 	func enumerateMnemonicCreations() -> [BeamioChatKeyCreation]? { [] }
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// The batch vector v2 (v189 section 209): BR2-01 and BR2-02 (unreadable, no pointer: not_ready with the three fields), BR2-03 (SS-32: no_key), BR2-04 (VR-17).
 /// Each case is read from the file; its state is set up; the ack the SDK sends is compared with the case's `expect`. BR2-05 and BR2-06 are pending Android qa.8.
 final class BatchRulingsV2VectorTests: XCTestCase {
@@ -244,4 +241,3 @@ private final class BeamioChatKeychainStatusStore: BeamioChatWalletKeyStoring {
 	func hasAnyKeyRecord() -> Bool { true }
 	func enumerateMnemonicCreations() -> [BeamioChatKeyCreation]? { BeamioKeychainFailureNote.note(status); return nil }
 }
-#endif

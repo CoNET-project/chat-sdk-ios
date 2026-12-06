@@ -298,7 +298,6 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: the warm-up after a successful sync (test seam)
 
-	#if BEAMIO_TEST_HOOKS
 	func testTheWarmUpRunsAfterEverySuccessfulSync() throws {
 		var warmed: [String] = []
 		BeamioPwaWalletSync.warmUpRecorderForTests = { warmed.append($0) }
@@ -322,5 +321,4 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		XCTAssertEqual(errorOf(answer), nil, "\(answer)")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoaB, "the pointer follows the envelope account (task)")
 	}
-	#endif
 }

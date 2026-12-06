@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -23,4 +22,3 @@ final class InboundGossipAckTests: XCTestCase {
 		BeamioConetChatModule.endGossipAck(second)
 	}
 }
-#endif

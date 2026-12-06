@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -46,4 +45,3 @@ final class InboxStoreDurabilityTests: XCTestCase {
 		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hashA), "the dedupe record outlives the confirmation")
 	}
 }
-#endif

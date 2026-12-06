@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -438,4 +437,3 @@ final class NewAccountRegistrationTests: XCTestCase {
 		XCTAssertFalse(BeamioPGPRegistrar.sameKey(publicA, publicB))
 	}
 }
-#endif

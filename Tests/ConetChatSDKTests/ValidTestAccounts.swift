@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 @testable import ConetChatSDK
 
@@ -28,4 +27,3 @@ enum ValidTestAccounts {
 		return account
 	}
 }
-#endif

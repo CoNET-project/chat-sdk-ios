@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -226,4 +225,3 @@ final class InitRecordStateGateTests: XCTestCase {
 		XCTAssertEqual(readyCount(1116), 0, "no ok answer")
 	}
 }
-#endif

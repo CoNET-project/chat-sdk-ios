@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -32,4 +31,3 @@ final class HelloInboundGenerationTests: XCTestCase {
 		XCTAssertNil(verified, "a frame that does not verify is dropped: no marker, no ack")
 	}
 }
-#endif

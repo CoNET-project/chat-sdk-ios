@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 import CryptoKit
 import OSLog
@@ -922,4 +921,3 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		}
 	}
 }
-#endif

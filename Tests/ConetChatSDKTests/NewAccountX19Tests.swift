@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -156,4 +155,3 @@ final class NewAccountX19Tests: XCTestCase {
 		XCTAssertEqual(posted.count, 1)
 	}
 }
-#endif

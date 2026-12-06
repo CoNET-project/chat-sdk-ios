@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -158,4 +157,3 @@ final class FirstIdentityWorld {
 	var record: BeamioChatPgpKeychain.Secrets? { BeamioChatPgpKeychain.load(eoa: FirstIdentityWorld.eoa) }
 	var pending: BeamioChatPgpKeychain.PendingIdentity? { BeamioChatPgpKeychain.loadPending(eoa: FirstIdentityWorld.eoa) }
 }
-#endif

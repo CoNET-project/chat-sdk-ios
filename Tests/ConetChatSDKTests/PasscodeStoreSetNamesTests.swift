@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -184,4 +183,3 @@ final class PasscodeStoreSetNamesTests: XCTestCase {
 		XCTAssertTrue(locked.rawWrite(account: cipherName, bytes: Data("{}".utf8)))
 	}
 }
-#endif

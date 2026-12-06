@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -101,4 +100,3 @@ final class T103PayloadAuditTests: XCTestCase {
 		wait(for: [e], timeout: 10)
 	}
 }
-#endif

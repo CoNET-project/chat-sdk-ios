@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -124,4 +123,3 @@ final class SrpV2StorageFaultTests: XCTestCase {
 		XCTAssertEqual(store.writeCalls, 0)
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -234,4 +233,3 @@ final class PasscodeStoreReadPathTests: XCTestCase {
 		XCTAssertEqual(f.store.read(eoa: account), newKey)
 	}
 }
-#endif

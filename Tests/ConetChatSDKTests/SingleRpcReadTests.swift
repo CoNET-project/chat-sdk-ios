@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -273,4 +272,3 @@ final class SingleRpcReadTests: XCTestCase {
 		XCTAssertEqual(AddressPGPChain.configuration?.chainId, 224422)
 	}
 }
-#endif

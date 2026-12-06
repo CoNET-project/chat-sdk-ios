@@ -1,7 +1,6 @@
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// The passcode lock found while a PGP command is in flight. The lock is made by
 /// `BeamioPasscodeSession.shared.lockAll` after the command has passed its gate, while its chain read is held in the test transport.
@@ -231,4 +230,3 @@ final class InFlightLockTests: XCTestCase {
 		XCTAssertEqual(unlocked.code, "ok", "without a lock the record is written and read back")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -123,4 +122,3 @@ final class SchedulerIdentityPendingBoundTests: XCTestCase {
 		XCTAssertEqual(runAt.count, 2)
 	}
 }
-#endif

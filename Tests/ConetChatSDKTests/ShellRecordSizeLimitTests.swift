@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -34,4 +33,3 @@ final class ShellRecordSizeLimitTests: XCTestCase {
 		XCTAssertEqual(answer?["code"] as? String, "bad_request", "v171 section 191: a request over the limit is a bad_request")
 	}
 }
-#endif

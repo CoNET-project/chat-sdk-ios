@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -69,4 +68,3 @@ final class PGPDecryptNativeTests: XCTestCase {
 		               .failure(.rejected("no_pgp_key")))
 	}
 }
-#endif

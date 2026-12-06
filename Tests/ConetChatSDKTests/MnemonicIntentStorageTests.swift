@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -442,4 +441,3 @@ final class MnemonicIntentStorageTests: XCTestCase {
 		XCTAssertEqual(bad["error"] as? String, "bad_request", "a call without a reqId is the envelope bad_request")
 	}
 }
-#endif

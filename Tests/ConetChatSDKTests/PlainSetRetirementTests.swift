@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -651,4 +650,3 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertEqual(NSDictionary(dictionary: cipherOut["cipher"] as? [String: Any] ?? [:]), NSDictionary(dictionary: theEnvelope))
 	}
 }
-#endif

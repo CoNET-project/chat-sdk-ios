@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -308,4 +307,3 @@ private final class CountingDefaults: BeamioDefaultsStoring {
 	func set(_ value: Any?, forKey key: String) { inner.set(value, forKey: key) }
 	func removeObject(forKey key: String) { inner.removeObject(forKey: key) }
 }
-#endif

@@ -2,7 +2,6 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// `chatRouteRegister` checks before the vault and the signature: the gate state, the
 /// native lock, the capability, and the request shape. Synthetic values only. The vector rows are run in
@@ -292,4 +291,3 @@ final class ChatRouteRegisterStageTests: XCTestCase {
 		XCTAssertEqual(ack?["reason"] as? String, "passcode_not_provided")
 	}
 }
-#endif

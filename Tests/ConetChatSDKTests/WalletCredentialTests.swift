@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -253,8 +252,6 @@ final class WalletCredentialTests: XCTestCase {
 		XCTAssertEqual((opened["result"] as? [String: Any])?["mnemonic"] as? String, phrase)
 	}
 }
-#endif
-#if BEAMIO_TEST_HOOKS
 // Test build only: this file's Keychain calls are answered from the test store (BeamioTestKeychainStore), never the real Keychain.
 fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
 	BeamioTestKeychainStore.copyMatching(query, result)
@@ -262,4 +259,3 @@ fileprivate func SecItemCopyMatching(_ query: CFDictionary, _ result: UnsafeMuta
 fileprivate func SecItemDelete(_ query: CFDictionary) -> OSStatus {
 	BeamioTestKeychainStore.delete(query)
 }
-#endif

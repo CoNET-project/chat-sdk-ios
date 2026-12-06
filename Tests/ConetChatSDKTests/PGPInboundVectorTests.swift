@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -135,4 +134,3 @@ final class PGPInboundVectorTests: XCTestCase {
 		}
 	}
 }
-#endif

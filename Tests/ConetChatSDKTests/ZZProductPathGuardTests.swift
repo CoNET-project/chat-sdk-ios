@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -51,4 +50,3 @@ final class ZZProductPathGuardTests: XCTestCase {
 		)
 	}
 }
-#endif

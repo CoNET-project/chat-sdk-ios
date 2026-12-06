@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -437,4 +436,3 @@ final class OrphanCipherVersionTests: XCTestCase {
 		assertUnknownPointerBlocks("pointer, damaged version")
 	}
 }
-#endif

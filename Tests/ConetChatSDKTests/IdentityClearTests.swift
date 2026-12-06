@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -355,4 +354,3 @@ final class IdentityClearTests: XCTestCase {
 		XCTAssertEqual(signAttempts, before, "no ack is re-signed with the new identity")
 	}
 }
-#endif

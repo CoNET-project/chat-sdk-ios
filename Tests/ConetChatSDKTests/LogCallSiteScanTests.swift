@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 
 /// SC-05 (static): no logging call of the SDK carries a passcode, a phrase, a derived key or an envelope. Every call of `NSLog`, `os_log`, `Logger`, `print`, `debugPrint`, `dump`,
@@ -48,4 +47,3 @@ final class LogCallSiteScanTests: XCTestCase {
 		XCTAssertTrue(hits.isEmpty, "SC-05: a logging call carries a secret-named value at \(hits)")
 	}
 }
-#endif

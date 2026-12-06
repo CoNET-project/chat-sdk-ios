@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -122,9 +121,7 @@ final class InboxStoreRulesTests: XCTestCase {
 		XCTAssertEqual(try! Data(contentsOf: fileURL), before)
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension InboxStoreRulesTests {
 	/// the armor of an unconfirmed message stays with no time expiry (a week-old armor is still replayed).
 	func testArmorDoesNotExpireByTime() {
@@ -135,9 +132,7 @@ extension InboxStoreRulesTests {
 		XCTAssertEqual(BeamioConetChatInboxStore.list().count, 1, "an unconfirmed message keeps its armor")
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension InboxStoreRulesTests {
 	/// (d): the time of one arrival on an inbox of 5000 records (500 of them unconfirmed, with armor of about 2 KB), measured on the
 	/// inbox IO queue as the module runs it. The numbers are printed for the receipt. A loose bound only: a regression signal, not a target.
@@ -178,9 +173,7 @@ extension InboxStoreRulesTests {
 		XCTAssertLessThan(ms, 10_000, "a loose bound: an arrival must not take seconds")
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 extension InboxStoreRulesTests {
 	/// (review B3, superseded): above the limit, a record the mailbox acked goes with its armor, whether or not the page has confirmed it.
 	func testAServerAckedRecordIsEvictedWithItsArmorAboveTheLimit() {
@@ -225,4 +218,3 @@ extension InboxStoreRulesTests {
 		XCTAssertEqual(admitted?.stored, true)
 	}
 }
-#endif

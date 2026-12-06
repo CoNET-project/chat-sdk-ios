@@ -1,7 +1,6 @@
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// 0.1.12: the `accountCreateRegister` command has its own gate (`registerEnabled`, open in every non-test build). The first-identity registration keeps the QA-only
 /// gate (`enabled`). The two must never share one flag again, or opening the command would start first-identity in a production build.
@@ -39,4 +38,3 @@ final class AccountCreateRegisterGateTests: XCTestCase {
 		XCTAssertTrue(BeamioNewAccountFeature.registerEnabled)
 	}
 }
-#endif

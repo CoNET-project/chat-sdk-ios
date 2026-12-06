@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -203,4 +202,3 @@ final class VoiceMailboxGuardTests: XCTestCase {
 		XCTAssertTrue(text[start.lowerBound...].prefix(2500).contains("BeamioVoiceMailboxGuard.refusesCommand(command)"), "the shared signed entry is guarded")
 	}
 }
-#endif

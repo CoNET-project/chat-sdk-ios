@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -272,4 +271,3 @@ final class AccountCleanupCommandTests: XCTestCase {
 		XCTAssertTrue(store.contains("\(new)|keep"))
 	}
 }
-#endif

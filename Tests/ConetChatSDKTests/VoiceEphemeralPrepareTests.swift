@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -172,9 +171,7 @@ final class VoiceEphemeralPrepareTests: XCTestCase {
 		XCTAssertEqual(BeamioVoiceEphemeral.decryptInner(sid: sidA, armor: message), .failure(.unknownSid))
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// `BeamioVoiceEphemeral.fingerprint(armor:)`: the OpenPGP v4 fingerprint, 40 lower-case hex, the primary key. The positive sample is a synthetic public
 /// key that X-19 generated for this test (the private half was thrown away), with the fingerprint X-19 reported for it.
 final class PGPFingerprintTests: XCTestCase {
@@ -247,4 +244,3 @@ FKYM2HPt8ufiCXvrwa5/AQ==
 		XCTAssertEqual(expected.count, 40)
 	}
 }
-#endif

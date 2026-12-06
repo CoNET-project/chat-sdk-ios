@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -124,4 +123,3 @@ final class PgpReadStripTests: XCTestCase {
 		XCTAssertEqual((answer["result"] as? [String: Any])?["sub"] as? String, "record_unreadable")
 	}
 }
-#endif

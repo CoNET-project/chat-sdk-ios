@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -185,4 +184,3 @@ final class KeystoreReplicaV2VectorTests: XCTestCase {
 		}
 	}
 }
-#endif

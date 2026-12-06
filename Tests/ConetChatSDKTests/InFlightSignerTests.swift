@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -307,4 +306,3 @@ final class InFlightSignerTests: XCTestCase {
 		XCTAssertNil(BeamioConetChatModule.protocolValues(account: account), "another account gets no history master")
 	}
 }
-#endif

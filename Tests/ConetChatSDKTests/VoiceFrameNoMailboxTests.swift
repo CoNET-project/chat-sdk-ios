@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -78,4 +77,3 @@ final class VoiceFrameNoMailboxTests: XCTestCase {
 		XCTAssertTrue(built.isEmpty, "no voice_uplink command is built in \(built)")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -127,4 +126,3 @@ final class ShellRecordV171Tests: XCTestCase {
 		}
 	}
 }
-#endif

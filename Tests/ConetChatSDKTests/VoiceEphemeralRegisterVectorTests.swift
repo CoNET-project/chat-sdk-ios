@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -339,4 +338,3 @@ final class VoiceEphemeralRegisterVectorTests: XCTestCase {
 		return regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -93,4 +92,3 @@ final class E911DiagnosticTests: XCTestCase {
 		trace("27.nativeJudgement", "\(BeamioShellRecord.nativeJudgement())")
 	}
 }
-#endif

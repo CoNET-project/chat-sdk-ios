@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 @testable import ConetChatSDK
 
@@ -27,4 +26,3 @@ enum AdmittedCreationDevice {
 		savedKeyStore = nil
 	}
 }
-#endif

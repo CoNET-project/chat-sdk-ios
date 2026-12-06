@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -313,4 +312,3 @@ final class StorageDerivedLockTests: XCTestCase {
 		XCTAssertEqual(result?["notReadyReason"] as? String, "g1_uninitialized")
 	}
 }
-#endif

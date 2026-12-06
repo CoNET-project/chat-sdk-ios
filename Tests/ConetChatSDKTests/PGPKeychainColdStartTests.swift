@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 #if os(iOS)
 import XCTest
 @testable import ConetChatSDK
@@ -76,5 +75,4 @@ final class PGPKeychainColdStartTests: XCTestCase {
 		BeamioChatWalletKeychainStore.standard.delete(eoa: bob)
 	}
 }
-#endif
 #endif

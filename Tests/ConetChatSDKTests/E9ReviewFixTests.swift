@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -163,4 +162,3 @@ final class E9ReviewFixTests: XCTestCase {
 		XCTAssertFalse(inv.readFailed)
 	}
 }
-#endif

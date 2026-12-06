@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -126,4 +125,3 @@ final class InitNodesRequiredTests: XCTestCase {
 		XCTAssertNotEqual(answer?["error"] as? String, "bad_request")
 	}
 }
-#endif

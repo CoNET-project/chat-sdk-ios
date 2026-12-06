@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 @testable import ConetChatSDK
 
@@ -17,4 +16,3 @@ enum ClearPendingIsolation {
 		saved = nil
 	}
 }
-#endif

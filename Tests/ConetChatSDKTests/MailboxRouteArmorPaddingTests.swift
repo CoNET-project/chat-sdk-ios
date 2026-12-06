@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -258,4 +257,3 @@ final class MailboxRouteArmorPaddingTests: XCTestCase {
 		XCTAssertTrue(isMalformedRejection(read(routeField: route.unpadded, userField: userUnpadded)), "user segment is not restored")
 	}
 }
-#endif

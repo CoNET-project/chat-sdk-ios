@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -111,4 +110,3 @@ final class HomeNoPagePGPScheduleTests: XCTestCase {
 		XCTAssertEqual(seen, ["run-0", "newer"])
 	}
 }
-#endif

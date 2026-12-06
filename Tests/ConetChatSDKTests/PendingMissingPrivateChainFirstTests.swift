@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -71,4 +70,3 @@ final class PendingMissingPrivateChainFirstTests: XCTestCase {
 		XCTAssertEqual(world.posts.count, 1)
 	}
 }
-#endif

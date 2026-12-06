@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -201,4 +200,3 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 		XCTAssertTrue(BeamioNativeKeySnapshot.isKnown)
 	}
 }
-#endif

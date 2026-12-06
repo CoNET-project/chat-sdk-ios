@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -42,4 +41,3 @@ final class ListenStorageLockTests: XCTestCase {
 		XCTAssertFalse(BeamioConetChatSignBroker.currentSignerEoa().isEmpty, "a stale run must not drop the signer")
 	}
 }
-#endif

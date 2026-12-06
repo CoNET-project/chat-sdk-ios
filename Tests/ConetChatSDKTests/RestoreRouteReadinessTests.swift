@@ -2,7 +2,6 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 final class RestoreRouteReadinessTests: XCTestCase {
 	private let account = "0x1111111111111111111111111111111111111111"
 	private let route = OwnRouteCheckTests.route458
@@ -674,4 +673,3 @@ final class RestoreRouteReadinessTests: XCTestCase {
 	}
 
 }
-#endif

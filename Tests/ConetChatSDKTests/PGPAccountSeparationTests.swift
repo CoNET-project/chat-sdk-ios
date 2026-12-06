@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -482,4 +481,3 @@ final class PGPAccountSeparationTests: XCTestCase {
 		XCTAssertEqual(a, "walletKey:" + alice.lowercased())
 	}
 }
-#endif

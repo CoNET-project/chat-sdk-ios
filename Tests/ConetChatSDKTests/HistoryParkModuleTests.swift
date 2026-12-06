@@ -87,7 +87,6 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertNil(result["failureClass"], "a non-decryptable backup has no failureClass on the bridge")
 	}
 
-#if BEAMIO_TEST_HOOKS
 	/// Driving test (r5 section 2 and 1): an interrupted clear (clear_pending) parks the history read on CLEAR, not not_ready. A drain after the clear is
 	/// completed judges it again (it is no longer waiting on CLEAR).
 	func testAnInterruptedClearParksTheHistoryReadOnClear() {
@@ -110,7 +109,6 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(answers.first?["error"] as? String, "no_key", "F2: the replay after the clear judges the gate again (no key at G0), it is not parked on SESSION")
 		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
 	}
-#endif
 
 
 	/// Counts the replays of one parked request (its serve runs once per drain).

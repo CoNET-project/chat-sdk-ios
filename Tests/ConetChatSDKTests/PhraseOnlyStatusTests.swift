@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -97,4 +96,3 @@ final class PhraseOnlyStatusTests: XCTestCase {
 		tearDown(); setUp()
 	}
 }
-#endif

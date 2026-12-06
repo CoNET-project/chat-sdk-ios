@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 #if canImport(IOKit)
 import IOKit
@@ -47,4 +46,3 @@ func skipIfConsoleLocked() throws {
 		throw XCTSkip(ConsoleLock.skipMessage)
 	}
 }
-#endif

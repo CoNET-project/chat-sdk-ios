@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -99,9 +98,7 @@ private extension Result where Failure == BeamioVoiceEphemeral.Failure {
 	var isFailureUnknown: Bool { if case .failure(.unknownChannel) = self { return true } else { return false } }
 	var isUnknown: Bool { isFailureUnknown }
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// Project owner's alternative A (2026-11-21): the shipped `voiceEphemeralSeal` fails closed, and the public call-end hook.
 final class VoiceEphemeralAlternativeATests: XCTestCase {
 	private let sid = String(repeating: "d4", count: 16)
@@ -173,4 +170,3 @@ final class VoiceEphemeralAlternativeATests: XCTestCase {
 		BeamioVoiceEphemeral.clearCall(sids: [])
 	}
 }
-#endif

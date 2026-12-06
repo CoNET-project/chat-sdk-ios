@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -82,4 +81,3 @@ final class PGPReplacementClass4Tests: XCTestCase {
 		XCTAssertNotEqual(ack?["error"] as? String, "not_supported", "the class-4 rule does not apply")
 	}
 }
-#endif

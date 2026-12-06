@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -139,4 +138,3 @@ final class SiRosterFileMigrationTests: XCTestCase {
 		XCTAssertGreaterThan(BeamioInboxFile.testProtectionSetCount, again, "and sets it at each read, idempotently")
 	}
 }
-#endif

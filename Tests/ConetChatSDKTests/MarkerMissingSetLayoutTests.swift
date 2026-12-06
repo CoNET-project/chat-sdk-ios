@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -477,4 +476,3 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 		XCTAssertEqual(items, before, "judging the snapshot does not change a single Keychain item")
 	}
 }
-#endif

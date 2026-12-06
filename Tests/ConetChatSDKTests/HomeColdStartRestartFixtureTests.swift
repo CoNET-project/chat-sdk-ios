@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -55,4 +54,3 @@ final class HomeColdStartRestartFixtureTests: XCTestCase {
 		XCTAssertEqual(world.posts.count, 0)
 	}
 }
-#endif

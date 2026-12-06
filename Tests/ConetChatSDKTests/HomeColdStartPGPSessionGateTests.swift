@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -31,4 +30,3 @@ final class HomeColdStartPGPSessionGateTests: XCTestCase {
 		XCTAssertTrue(session.history === first, "the attach does not replace or destroy the store that the no-page start built")
 	}
 }
-#endif

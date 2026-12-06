@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -953,4 +952,3 @@ final class IdentityGuardVectorTests: XCTestCase {
 		print("\(id): not applicable to native (\(reason)); the page's runner executes it")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -65,4 +64,3 @@ final class ExistingAccountNoRegisteredEventTests: XCTestCase {
 		XCTAssertEqual(world.posts.count, 1)
 	}
 }
-#endif

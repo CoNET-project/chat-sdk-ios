@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -160,4 +159,3 @@ final class IdentityPublicVectorTests: XCTestCase {
 		}
 	}
 }
-#endif

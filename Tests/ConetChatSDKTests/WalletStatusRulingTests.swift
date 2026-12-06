@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -137,4 +136,3 @@ final class WalletStatusRulingTests: XCTestCase {
 		}.first ?? nil
 	}
 }
-#endif

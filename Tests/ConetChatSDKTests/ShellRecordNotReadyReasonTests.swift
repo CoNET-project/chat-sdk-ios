@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -90,4 +89,3 @@ final class ShellRecordNotReadyReasonTests: XCTestCase {
 		XCTAssertEqual(BeamioShellRecord.applyPersistenceLimit(BeamioShellRecord.notReadyAnswer(reason: "g1_uninitialized", retryable: true, reqId: 61))["code"] as? String, "not_ready")
 	}
 }
-#endif

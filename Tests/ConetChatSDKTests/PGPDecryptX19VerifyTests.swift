@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -193,4 +192,3 @@ final class PGPDecryptX19VerifyTests: XCTestCase {
 		XCTAssertEqual(BeamioNativeWallet.pgpDecrypt(eoa: account, message: msg), .success(Data("hello".utf8)))
 	}
 }
-#endif

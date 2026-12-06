@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -36,4 +35,3 @@ final class FirstIdentityReleaseEnabledTests: XCTestCase {
 		XCTAssertTrue(body.contains("pendingFirstIdentityTerminal"), "a terminal state is retained until the account sink reconnects")
 	}
 }
-#endif

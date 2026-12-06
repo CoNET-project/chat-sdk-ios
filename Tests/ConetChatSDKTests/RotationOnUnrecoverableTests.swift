@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -118,4 +117,3 @@ final class RotationOnUnrecoverableTests: XCTestCase {
 		XCTAssertEqual(world.record?.publicKeyArmor, FirstIdentityWorld.publicA)
 	}
 }
-#endif

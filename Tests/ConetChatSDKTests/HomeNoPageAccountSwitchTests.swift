@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -175,4 +174,3 @@ final class HomeNoPageAccountSwitchTests: XCTestCase {
 		XCTAssertEqual(AddressPGPChain.configuration?.rpcURL.absoluteString, "https://rpc.invalid")
 	}
 }
-#endif

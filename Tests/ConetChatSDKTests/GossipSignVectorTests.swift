@@ -2,7 +2,6 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// gossip-sign-vectors.v1.json: 36 cases. The 23 cases without a request run through
 /// `BeamioGossipSign.sign`; the 9 request-shaped cases (R-1 to R-9) run through the `gossipSign` command, as the page sends them. A signature must match the vector byte
@@ -178,4 +177,3 @@ final class GossipSignVectorTests: XCTestCase {
 		}
 	}
 }
-#endif

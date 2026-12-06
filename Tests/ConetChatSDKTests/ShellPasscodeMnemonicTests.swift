@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -151,4 +150,3 @@ final class ShellPasscodeMnemonicTests: XCTestCase {
 		XCTAssertNil(answer?["accountKey"], "this answer carries no accountKey")
 	}
 }
-#endif

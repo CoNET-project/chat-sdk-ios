@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -474,4 +473,3 @@ final class AccountCleanupTests: XCTestCase {
 		XCTAssertFalse(records.contains(third), "the other account's record went although the first account's key lookup failed")
 	}
 }
-#endif

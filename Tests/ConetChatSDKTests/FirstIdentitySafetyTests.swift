@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 import Security
 @testable import ConetChatSDK
@@ -325,4 +324,3 @@ final class FirstIdentitySafetyTests: XCTestCase {
 		XCTAssertNil(memory.values[prefix + "pendingPgpMetaJson"])
 	}
 }
-#endif

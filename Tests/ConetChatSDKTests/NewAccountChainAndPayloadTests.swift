@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -422,4 +421,3 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		XCTAssertNil(events.first?["result"])
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -339,9 +338,7 @@ extension ClearIdentityKeyDeletionTests {
 		BeamioNativeClearPending.clear()
 		BeamioNativeWallet.keyStore = production
 		defer {
-			#if BEAMIO_TEST_HOOKS
 			BeamioChatWalletKeychainStore.clearFailStepForTests = nil
-			#endif
 			_ = production.clearWalletItems(eoa: account)
 			BeamioNativeWallet.keyStore = store
 			BeamioNativeClearPending.clear()
@@ -350,17 +347,13 @@ extension ClearIdentityKeyDeletionTests {
 		_ = production.writeItem(.key, eoa: account, value: keyData)
 		_ = production.writeItem(.mnemonic, eoa: account, value: Data("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".utf8))
 		BeamioNativeAccountPointer.set(account)
-		#if BEAMIO_TEST_HOOKS
 		BeamioChatWalletKeychainStore.clearFailStepForTests = "blobKey"
-		#endif
 		let failed = clearIdentity(1330)
 		XCTAssertEqual(failed?["ok"] as? Bool, false)
 		XCTAssertEqual(failed?["error"] as? String, "clear_incomplete", "a failed wallet step is clear_incomplete")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
 		XCTAssertTrue(BeamioNativeClearPending.isSet(), "clear_pending stays")
-		#if BEAMIO_TEST_HOOKS
 		BeamioChatWalletKeychainStore.clearFailStepForTests = nil
-		#endif
 		let redone = clearIdentity(1331)
 		XCTAssertEqual(redone?["ok"] as? Bool, true, "the redo completes the clear")
 		XCTAssertEqual(production.itemState(.mnemonic, eoa: account), .absent, "the mnemonic record is removed")
@@ -938,7 +931,6 @@ extension ClearIdentityKeyDeletionTests {
 		}
 	}
 }
-#endif
 
 
 extension ClearIdentityKeyDeletionTests {

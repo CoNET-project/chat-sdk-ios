@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 import CryptoKit
 @testable import ConetChatSDK
@@ -201,9 +200,7 @@ final class ShellRecordReadAnswerShapeTests: XCTestCase {
 		XCTAssertEqual(result(eleventh)["retryable"] as? Bool, false)
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// interface spec v165 section 185 and v166 section 186: the shellRecordWrite answer shape and the refusal of a PGP private key (the four SWP cases).
 final class ShellRecordWritePgpRefusalTests: XCTestCase {
 	private final class Store: BeamioShellRecord.ShellRecordStore {
@@ -289,9 +286,7 @@ final class ShellRecordWritePgpRefusalTests: XCTestCase {
 		}
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// The v2 vector files are authoritative (v168 section 188): every case is read from the file, its `state` is set up, shellRecordRead is asked, and the ack the
 /// SDK sends is compared with the case's `expect` (reqId removed). Nothing of the expected shape is written by the test.
 final class ShellRecordReadV2VectorDrivenTests: XCTestCase {
@@ -406,4 +401,3 @@ final class ShellRecordReadV2VectorDrivenTests: XCTestCase {
 		try run("unreadable-cause.v3", cases: 5)
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -154,4 +153,3 @@ final class SendNoFallbackTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1, "the record is still there, the session is gone")
 	}
 }
-#endif

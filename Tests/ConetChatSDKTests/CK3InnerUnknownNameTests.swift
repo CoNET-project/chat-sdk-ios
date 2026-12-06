@@ -91,7 +91,6 @@ final class CK3InnerUnknownNameTests: XCTestCase {
 		}
 	}
 
-	#if BEAMIO_TEST_HOOKS
 	/// G1 (a record, the session not ready) and G2 (the session ready for the record's account). The gate would answer `not_ready` or
 	/// `no_key`, so an `unknown_command` answer shows that the name check comes first (step 3).
 	func testEachNameIsUnknownCommandOnceBeforeTheGateAtG1AndG2() {
@@ -108,5 +107,4 @@ final class CK3InnerUnknownNameTests: XCTestCase {
 			assertUnknownOnce(name, reqId: 3000 + index, state: "G2")
 		}
 	}
-	#endif
 }

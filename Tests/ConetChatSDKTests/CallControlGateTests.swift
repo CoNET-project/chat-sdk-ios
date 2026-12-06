@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -89,4 +88,3 @@ final class CallControlGateTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatCallControl.admit(plaintext: stripped, signer: recovered), .drop("no_inner_from"))
 	}
 }
-#endif

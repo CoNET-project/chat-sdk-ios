@@ -5,7 +5,6 @@ import XCTest
 import X19
 #endif
 
-#if BEAMIO_TEST_HOOKS
 
 /// The P-IMP-PGP commands with the chain read (spec,; group C cases C-01, C-02, C-03, C-06 to C-09) through the
 /// bridge entry point. The chain is a mock (AddressPGPChain.transport) built from the restore acceptance vectors: the
@@ -520,4 +519,3 @@ final class PGPRestoreChainTests: XCTestCase {
 		}
 	}
 }
-#endif

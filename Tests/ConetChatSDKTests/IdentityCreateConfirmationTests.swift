@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -187,4 +186,3 @@ final class IdentityCreateConfirmationTests: XCTestCase {
 		XCTAssertNil(BeamioChatPgpKeychain.loadPending(eoa: account))
 	}
 }
-#endif

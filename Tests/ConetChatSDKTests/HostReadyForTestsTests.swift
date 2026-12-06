@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -96,9 +95,7 @@ final class HostReadyForTestsTests: XCTestCase {
 		_ = await BeamioOpenPgpHost.shared.awaitHostReadyForTests(timeoutSeconds: 90)
 	}
 }
-#endif
 
-#if BEAMIO_TEST_HOOKS
 /// The host failure class, the diagnostic line and the prewarm (project owner's requirement): a retry only for a boot timeout (-1) or a stuck page (-7).
 final class HostFailureClassTests: XCTestCase {
 	private func error(_ domain: String, _ code: Int) -> NSError { NSError(domain: domain, code: code, userInfo: [NSLocalizedDescriptionKey: "x"]) }
@@ -161,4 +158,3 @@ final class HostFailureClassTests: XCTestCase {
 		XCTAssertTrue(ready.ready, "host not ready: \(ready.reason)")
 	}
 }
-#endif

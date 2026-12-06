@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -143,4 +142,3 @@ final class ListenDecryptTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatInboxStore.list().count, 0, "a failed decrypt stores nothing")
 	}
 }
-#endif

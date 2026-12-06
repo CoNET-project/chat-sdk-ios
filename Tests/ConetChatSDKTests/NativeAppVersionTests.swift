@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -82,4 +81,3 @@ final class NativeAppVersionTests: XCTestCase {
 		XCTAssertTrue(before.suffix(300).contains("#if BEAMIO_TEST_HOOKS"), "the override is inside the test hooks")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -46,4 +45,3 @@ final class OpenPgpHostBootTests: XCTestCase {
 		XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, "the warm-up returns without waiting for the boot")
 	}
 }
-#endif

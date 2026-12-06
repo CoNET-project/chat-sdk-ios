@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -224,4 +223,3 @@ final class NativeCombinationTests: XCTestCase {
 		XCTAssertEqual(store.writes, 0, "init stores nothing")
 	}
 }
-#endif

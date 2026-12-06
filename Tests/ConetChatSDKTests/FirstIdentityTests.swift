@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -301,4 +300,3 @@ final class FirstIdentityTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPIdentityCreate.prepare(eoa: account, idempotencyKey: "p2"), .failed("pending_exists"))
 	}
 }
-#endif

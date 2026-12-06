@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -352,4 +351,3 @@ final class ShellEstablishedUnreadableTests: XCTestCase {
 		XCTAssertFalse(BeamioShellRecord.isSessionUnreadable, "re-judged and cleared once the keychain names the account")
 	}
 }
-#endif

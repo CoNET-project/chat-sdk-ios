@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -208,4 +207,3 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		XCTAssertEqual(after.passcode, #"{"ok":true,"reqId":9612,"result":{"hasKey":true,"locked":false,"nativeLocked":true,"set":false,"walletState":"present"},"type":"ack"}"#, "G1: nativeLocked is true (v45 s50, e8553cd)")
 	}
 }
-#endif

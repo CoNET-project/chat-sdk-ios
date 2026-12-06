@@ -21,9 +21,7 @@ final class ResidueProbeTests: XCTestCase {
 	}
 
 	override func tearDown() {
-		#if BEAMIO_TEST_HOOKS
 		BeamioResidueProbe.overrideForTests = nil
-		#endif
 		BeamioChatWalletTestMemory.items = savedItems
 		BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard
 		BeamioNativeAccountPointer.clear()
@@ -61,9 +59,7 @@ final class ResidueProbeTests: XCTestCase {
 
 	/// The probe fails (refused, incomplete or erroring): not_ready/unreadable, never no_key.
 	func testAFailedProbeAnswersNotReadyUnreadable() {
-		#if BEAMIO_TEST_HOOKS
 		BeamioResidueProbe.overrideForTests = { .failed }
-		#endif
 		let result = walletStatusResult()
 		XCTAssertEqual(result["status"] as? String, "not_ready")
 		XCTAssertEqual(result["notReadyReason"] as? String, "unreadable")

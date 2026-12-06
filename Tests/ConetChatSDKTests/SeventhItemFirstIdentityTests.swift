@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -60,4 +59,3 @@ final class SeventhItemFirstIdentityTests: XCTestCase {
 		XCTAssertNil(world.record, "no key is written from a read the chain no longer confirms")
 	}
 }
-#endif

@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import CryptoKit
 import XCTest
 @testable import ConetChatSDK
@@ -134,4 +133,3 @@ final class InboundAckVectorTests: XCTestCase {
 		XCTAssertTrue(differing.isEmpty, differing.joined(separator: "\n"))
 	}
 }
-#endif

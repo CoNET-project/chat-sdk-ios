@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -145,4 +144,3 @@ final class UpgradeKeyPreservationByteTests: XCTestCase {
 		XCTAssertEqual(addressOf(before.map { [UInt8]($0) } ?? []), eoa)
 	}
 }
-#endif

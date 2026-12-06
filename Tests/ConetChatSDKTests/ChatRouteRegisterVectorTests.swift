@@ -2,7 +2,6 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// chat-route-register-vectors.v1.json: the native request negatives NR-01 to NR-16 against the checks
 /// before the vault and the signature. Not run here, and reported as such: NR-11 and NR-12 (the key fingerprint against
@@ -56,4 +55,3 @@ final class ChatRouteRegisterVectorTests: XCTestCase {
 		XCTAssertEqual(notRun, ["NR-11", "NR-12"], "the vault stage is not implemented: these two are not run")
 	}
 }
-#endif

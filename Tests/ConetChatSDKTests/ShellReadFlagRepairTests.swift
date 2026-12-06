@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import Foundation
 import XCTest
 @testable import ConetChatSDK
@@ -132,4 +131,3 @@ final class ShellReadFlagRepairTests: XCTestCase {
 		XCTAssertEqual(page.writes, 0)
 	}
 }
-#endif

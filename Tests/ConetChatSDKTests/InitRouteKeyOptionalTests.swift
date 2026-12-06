@@ -1,7 +1,6 @@
 import XCTest
 @testable import ConetChatSDK
 
-#if BEAMIO_TEST_HOOKS
 
 /// The route public key of `init` may be omitted. When present, it must be a PGP public
 /// armor, the same rule as `pgpPublicKeyArmored`. Checked on the outcome of the identity payload rules, which `init`
@@ -57,4 +56,3 @@ final class InitRouteKeyOptionalTests: XCTestCase {
 		XCTAssertEqual(result["ok"] as? Bool, true)
 	}
 }
-#endif

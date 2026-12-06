@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -587,4 +586,3 @@ final class DeliveryReceiptTests: XCTestCase {
 		wait(for: [freed], timeout: 10)
 	}
 }
-#endif

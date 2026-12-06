@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -204,4 +203,3 @@ final class E9103VectorTests: XCTestCase {
 		XCTAssertGreaterThanOrEqual(outcomes.filter { $0.contains(" PASS ") }.count, 7)
 	}
 }
-#endif

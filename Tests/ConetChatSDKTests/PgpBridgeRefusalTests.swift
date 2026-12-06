@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -133,4 +132,3 @@ final class PgpBridgeRefusalTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.identityForbiddenField(in: ["eoa": "0x3958", "note": hex]), "note")
 	}
 }
-#endif

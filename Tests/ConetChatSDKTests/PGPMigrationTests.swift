@@ -1,4 +1,3 @@
-#if BEAMIO_TEST_HOOKS
 import XCTest
 @testable import ConetChatSDK
 
@@ -180,4 +179,3 @@ final class PGPMigrationTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPMigration.phase(eoa: first.eoa), .complete)
 	}
 }
-#endif
