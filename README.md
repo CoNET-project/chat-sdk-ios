@@ -141,15 +141,6 @@ MIT — see [LICENSE](./LICENSE).
 
 Lessons learned across the TypeScript, iOS and Android SDKs (symptom, root cause, rule, how to verify) are kept in one place, in the TypeScript SDK repository: [CoNET-project/chat-sdk docs/knowledge-base](https://github.com/CoNET-project/chat-sdk/tree/main/docs/knowledge-base). iOS specifics: [platform-ios.md](https://github.com/CoNET-project/chat-sdk/blob/main/docs/knowledge-base/platform-ios.md).
 
-## Test isolation guard
-
-A test build (`BEAMIO_TEST_HOOKS=1`) never reads or writes the product's files under `Application Support`: the inbox, call-signal, owner and roster files and the local chat
-library live in `$TMPDIR/beamio-conetchat-test-<pid>`, and the page-copy store in `$TMPDIR/beamio-shell-record-test-<pid>-<uuid>`. `ZZProductPathGuardTests` checks, after the
-run, that the known product files (`ConetChat/{inbox_v1.json,call_signals_v1.json,owner_v1.txt,si_roster_v1.json}`, `ConetChat/local-v1/*`, `beamio-shell-record/*`) have the
-same modification time and size as at the first use of a test path helper. **Run it only while no other process writes those directories** (another test run on the same
-machine, or the app itself): such a write is reported as a change although it is not this process's. Test directories of processes that no longer exist are removed at the
-next run; the current process removes its own at exit.
-
 ## Passcode write marker (cleanup of an old account)
 
 `BeamioPasscodeWriteMarker` is an in-process counter per account, set around every write or delete of a passcode record or staging copy (`BeamioPasscodeKeychainRecords.writeRecord/deleteRecord`
@@ -190,19 +181,11 @@ generation advance are serialized (or the write sites check the owner) and it is
   the assertions before it run either way; the skip reason `console locked: completeFileProtection write refused` is logged for each skipped test.
 - **The guard never prints a real value.** It compares the SDK's keys in the real defaults domain only in memory, as a digest; the Keychain accounts are compared as a short digest too. A log line or a failure message names the service or the key and says
   whether it changed (`added`, `removed`, `modified`), and never outputs a value or an account name.
-- **`createKey` in a test build (semantics).** `BeamioTestKeychainStore.createRandomKey` always answers nil, whatever the in-memory items are (nil or not): the creation of a Secure Enclave key **fails**, in a test build, on every machine. `BeamioPasscodeKeychainHardware.createKey` then takes
-  its Keychain fallback (`SecItemAdd`, answered from the in-memory items, which the first write creates if they are nil), so `createKey` **succeeds by the fallback** and nothing is written to the real Keychain. No test expects a Secure Enclave key to exist. Who depends on what:
-  - Direct calls of the real `BeamioPasscodeKeychainHardware.createKey` (test tag prefixes): `BeamioPasscodeFlowTests.swift:220` (class `BeamioPasscodeKeychainTests`, asserts it is true) and `AccountCleanupTests.swift:382` (the marker test; it ignores the result and only reads the marker).
-  - `PwaWalletSyncPasscodeStoreTests.swift` has **no direct call** of `createKey`: it depends on it **indirectly**, through the vault and the store (`BeamioPasscodeSession.writeDeviceRecord`, BeamioPasscodeSession.swift:444, creates H with the real hardware class and qa tag prefixes before wrapping the key), so those tests need the fallback to succeed.
-  - `BeamioPasscodeFlowTests.swift:79` and `:255` call `createKey` on **test doubles** (`MemoryHardware`, `BeamioPasscodeFlowHardware`), not on the production class; they depend on the double's side effect (the double now holds a key for the account), which the later wrap and unwrap of the test need.
 - **Not covered by any test: the Secure Enclave path.** The ACL (`SecAccessControlCreateWithFlags` with `.privateKeyUsage`), the `seTag` (`com.beamio.passcode.h.se.<eoa>`), `createSecureEnclaveKey` and `seKey` (the lookup and the ECIES wrap and unwrap through the key) are never exercised, because the stand-in always fails the SE creation. "`createKey` is true" proves only that the fallback works.
   **Pre-enable item (device):** before the account cleanup is enabled, run on a real device (or a signed build) the creation of H through the Secure Enclave, its `seTag` lookup, its wrap and unwrap, and `deleteKey` (which removes both the SE key and the fallback item), and check that the cleanup's delete-and-confirm of the pair works on both kinds of H.
 - **What "the guard passed" does not prove.** The guard compares facts keyed by path (for the Keychain: the service and a 32-bit digest of the account name, with the item's modification date; for the defaults: the key, with a digest of the value; for files: path, modification time and size). It reports
   an item that is added, removed or modified. **It does not report a swap**: if an item A is deleted and an item B is added whose fact is identical (the same service and account digest and the same modification date, for example a delete and a re-add of the same account within the date's resolution, or two accounts whose short digests collide),
   nothing differs and the guard stays silent. This is a miss (a false negative), never a false alarm, so "the guard passed" does **not** mean the Keychain items are identical; it means no addition, removal or modification was visible. A value of a Keychain item is never read or compared.
-- **`createKey` in a test build.** The Secure Enclave key creation fails by design (the stand-in always answers nil, whatever the in-memory items are), and `createKey` then succeeds by its in-memory Keychain fallback; nothing reaches the real Keychain. The tests that rely on that success are listed under the `createKey` item above
-  (`BeamioPasscodeFlowTests.swift` around lines 211–220 and `PwaWalletSyncPasscodeStoreTests.swift`); none expects a Secure Enclave key to exist.
-
 
 ## Account cleanup command (`accountCleanupOld`, registered 2026-11-21)
 
@@ -247,5 +230,3 @@ on the first read, as `{code: "error", sub: "not_ready_persistent", notReadyReas
 `ambiguous_accounts`, `g1_uninitialized` and an `unreadable` reason with a transient cause (`device_locked`, retryable true) answer `not_ready` and become `not_ready_persistent` only from the 11th
 answer of the same reason in one process. The two earlier vector files (`shell-record-read-answer-shape.v1.json`, `unreadable-cause.v2.json`) stay in the test resources unchanged; the tests run
 the v3 files.
-
-QA diagnostics (compiled only for a `BEAMIO_QA_BUILD`): one line per `shellRecordRead` answer and one per `nativeMnemonicPreread` answer, with an integer reqId and closed word sets only.
