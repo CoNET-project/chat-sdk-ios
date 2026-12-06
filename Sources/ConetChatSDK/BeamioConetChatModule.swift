@@ -5424,20 +5424,46 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// Offer-only gate after the outer envelope verifies. Non-offer frames pass through.
+	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
+	/// `BeamioConetChatModule` 4582–4593). Failure → whole frame dropped (no store / no reply).
 	/// Internal for the tests (negctl: strip the verifyOffer call → forged-inner-sig cases must fail).
 	static func admitsVerifiedVoiceInbound(
 		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
 	) -> Bool {
-		guard let signal = BeamioConetChatCallSignal.classify(plaintext), signal.kind == "offer" else {
+		guard let signal = BeamioConetChatCallSignal.classify(plaintext) else { return true }
+		guard let body = BeamioConetChatCallSignal.signalObject(plaintext) else { return false }
+		switch signal.kind {
+		case "offer":
+			guard let claimed = body["from"] as? String,
+			      claimed.caseInsensitiveCompare(recoveredFrom) == .orderedSame,
+			      BeamioVoiceV4.verifyOffer(body, recipient: recipientEoa, nowMs: nowMs)
+			else { return false }
 			return true
+		case "accept":
+			guard (body["from"] as? String) == recoveredFrom,
+			      BeamioVoiceV4.acceptShape(body, localEoa: recipientEoa, nowMs: nowMs)
+			else { return false }
+			return true
+		case "reject", "ringing", "timeout", "end":
+			guard BeamioVoiceV4CallStage.isPreconnect(callId: signal.callId, sessionId: signal.sessionId),
+			      BeamioVoiceV4.preconnectControlValid(
+			      	body, authenticatedFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
+			      )
+			else { return false }
+			return true
+		default:
+			return false
 		}
-		guard let offer = BeamioConetChatCallSignal.signalObject(plaintext),
-		      let claimed = offer["from"] as? String,
-		      claimed.caseInsensitiveCompare(recoveredFrom) == .orderedSame,
-		      BeamioVoiceV4.verifyOffer(offer, recipient: recipientEoa, nowMs: nowMs)
-		else { return false }
-		return true
+	}
+
+	/// Host marks the call active so post-connect chat controls are refused.
+	public static func voiceV4MarkActive(callId: String, sessionId: String) {
+		BeamioVoiceV4CallStage.markActive(callId: callId, sessionId: sessionId)
+	}
+
+	/// Host marks the call ended so later chat controls for the same ids are refused.
+	public static func voiceV4MarkEnded(callId: String, sessionId: String) {
+		BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
 	}
 
 	/// A verified frame: the call signal first, then the store, then the display, then the ack (to). Each step is checked

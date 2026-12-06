@@ -327,6 +327,74 @@ public enum BeamioVoiceV4 {
         if type == "voice_call_timeout_v1" { return string(object,"reason") == "timeout" }
         return true
     }
+
+    /// Syntax gate only (Android `VoiceV4Wire.acceptShape`). Host still runs `verifyReceivedAccept`.
+    public static func acceptShape(_ accept: [String: Any], localEoa: String, nowMs: Int64) -> Bool {
+        guard withinSize(accept), keys(accept, acceptKeys), number(accept, "proto") == 4,
+              string(accept, "type") == "voice_call_accept_v1",
+              let call = string(accept, "callId"), hex(call, count: 32),
+              let session = string(accept, "sessionId"), hex(session, count: 32),
+              address(string(accept, "from")),
+              let to = string(accept, "to"), to == localEoa, address(localEoa),
+              let created = number(accept, "createdAt"),
+              let expires = number(accept, "expiresAt"),
+              created <= nowMs + 300_000, nowMs <= expires, expires >= created,
+              signature(string(accept, "sig"))
+        else { return false }
+        for role in ["ev", "eV"] {
+            guard let channel = accept[role] as? [String: Any] else { return false }
+            let fields = Set(channel.keys)
+            guard fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"]),
+                  let sid = string(channel, "sid"), hex(sid, count: 32),
+                  address(string(channel, "temp")),
+                  base64(string(channel, "key")), base64(string(channel, "wk")),
+                  let auth = channel["auth"] as? [String: Any], keys(auth, ["from", "validUntil", "sig"])
+            else { return false }
+        }
+        for role in ["cv", "cV", "ev", "eV"] {
+            guard let pay = accept[role + "_pay"] as? [String: Any], keys(pay, payKeys),
+                  string(pay, "role") == role, address(string(pay, "temp")),
+                  number(pay, "notAfter") != nil, number(pay, "maxBytes") != nil,
+                  number(pay, "maxSeconds") != nil, signature(string(pay, "sig"))
+            else { return false }
+        }
+        return true
+    }
+
+    /// Pre-connection control gate (Android `VoiceV4PreconnectGuard.valid`). No inner signature recover.
+    public static func preconnectControlValid(
+        _ signal: [String: Any], authenticatedFrom: String, localEoa: String, nowMs: Int64
+    ) -> Bool {
+        guard let type = string(signal, "type") else { return false }
+        var expected = controlKeys
+        switch type {
+        case "voice_call_ringing_v1", "voice_end_v1":
+            break
+        case "voice_call_reject_v1", "voice_call_timeout_v1":
+            expected.insert("reason")
+        default:
+            return false
+        }
+        guard keys(signal, expected), number(signal, "proto") == 4,
+              let call = string(signal, "callId"), hex(call, count: 32),
+              let session = string(signal, "sessionId"), hex(session, count: 32),
+              string(signal, "from") == authenticatedFrom, address(authenticatedFrom),
+              string(signal, "to") == localEoa, address(localEoa),
+              let created = number(signal, "createdAt"),
+              let expires = number(signal, "expiresAt"),
+              number(signal, "timestamp") != nil,
+              created <= nowMs + 300_000, expires >= created, nowMs <= expires
+        else { return false }
+        switch type {
+        case "voice_call_reject_v1":
+            return ["declined", "busy"].contains(string(signal, "reason") ?? "")
+        case "voice_call_timeout_v1":
+            return string(signal, "reason") == "timeout"
+        default:
+            return true
+        }
+    }
+
     private static func structuralChannels(_ object: [String: Any], _ roles: [String]) -> Bool {
         roles.allSatisfy { role in
             guard let channel = object[role] as? [String: Any], let sid = string(channel,"sid"),
