@@ -6,6 +6,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	private var savedPointer = ""
 	private var legacy: BeamioChatWalletKeychainStore!
 	private var records: BeamioPasscodeKeychainRecords!
+	private var recordService = ""
 	private var hardware: BeamioPasscodeKeychainHardware!
 	private var session: BeamioPasscodeSession!
 	private var savedVault: BeamioPasscodeVault?
@@ -20,7 +21,8 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		savedPointer = BeamioNativeAccountPointer.get()
 		let suffix = UUID().uuidString.lowercased()
 		legacy = BeamioChatWalletKeychainStore(service: "com.beamio.qa.j74-sync.\(suffix)")
-		records = BeamioPasscodeKeychainRecords(service: "com.beamio.qa.j74-record.\(suffix)")
+		recordService = "com.beamio.qa.j74-record.\(suffix)"
+		records = BeamioPasscodeKeychainRecords(service: recordService)
 		copyService = "com.beamio.qa.j74-record.\(suffix).retained"
 		hardware = BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.j74.h.\(suffix).",
 		                                         fallbackService: "com.beamio.qa.j74.h-fallback.\(suffix)")
@@ -43,6 +45,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 
 	override func tearDown() {
 		if !eoa.isEmpty {
+			PasscodeLayerPreset.delete(service: recordService, account: eoa)
 			_ = store?.deleteItem(.mnemonic, eoa: eoa)
 			_ = store?.deleteItem(.intent, eoa: eoa)
 			_ = store?.deleteItem(.commit, eoa: eoa)
@@ -70,7 +73,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	/// D74续6 c2: beginSupersede does not copy the passcode record. The original bytes stay.
 	func testRetainedCopyEqualsTheOriginalBytes() throws {
 		let original = try passcodeBytes(0x63)
-		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
 		XCTAssertTrue(session.beginSupersede(eoa: eoa))
 		XCTAssertEqual(retainedCopies(), [], "no retained copy is written")
 		XCTAssertEqual(records.readRecord(eoa: eoa), original, "beginning the supersede does not delete or change the old record")
@@ -81,7 +84,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	/// D74续6 c2: repeated supersede marks still write no copy.
 	func testIdenticalBytesReuseTheExistingCopy() throws {
 		let original = try passcodeBytes(0x64)
-		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
 		XCTAssertTrue(session.beginSupersede(eoa: eoa))
 		session.endSupersede(eoa: eoa, committed: false)
 		XCTAssertTrue(session.beginSupersede(eoa: eoa))
@@ -93,7 +96,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	/// D74续6 c2: a copy-refusing adapter is not consulted. The sync succeeds and the old bytes stay.
 	func testFailedCopyWriteKeepsTheOldRecordAndRefusesTheSync() throws {
 		let original = try passcodeBytes(0x65)
-		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
 		session.vault = nil
 		XCTAssertTrue(session.beginSupersede(eoa: eoa))
 		XCTAssertEqual(records.readRecord(eoa: eoa), original)
@@ -108,7 +111,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	/// D74续6 c2: a committed sync leaves the old passcode record in place and writes no retained copy.
 	func testRetainedCopySurvivesACommittedSync() throws {
 		let original = try passcodeBytes(0x66)
-		XCTAssertTrue(records.writeRecord(eoa: eoa, original))
+		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
 		session.vault = nil
 		let body: [String: Any] = ["type": "pwaWalletSync", "reqId": 7403, "seq": 3, "eoa": eoa, "phrase": phrase, "trustedOrigin": true]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
