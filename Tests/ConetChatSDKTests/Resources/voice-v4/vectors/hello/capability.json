@@ -1,5 +1,5 @@
 {
-  "source": "Astra §3; iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02",
+  "source": "Astra §3; iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02; D74续6 drop wallet.passcode.v1",
   "sourceBaseline": {
     "ios": {
       "commit": "76e03b486aab5e7e66c4c28fa331170a24285c27",
@@ -27,7 +27,6 @@
     "layout.cache.v1",
     "identity.kpresent.v1",
     "identity.native-keys.v1",
-    "wallet.passcode.v1",
     "receipt.delivery.v1",
     "identity.first.status.v1",
     "voiceCallV4",
@@ -53,13 +52,11 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
         "wallet.credential.v1"
       ],
-      "releaseCount": 21,
       "qa": [
         "identity.provision",
         "signing.local",
@@ -77,14 +74,14 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
         "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
-      "qaCount": 22,
+      "releaseCount": 20,
+      "qaCount": 21,
       "nativeApp": {
         "platform": "ios",
         "version": "1.5.8",
@@ -112,7 +109,6 @@
         "identity.first.status.v1",
         "voiceCallV4"
       ],
-      "releaseCount": 18,
       "qa": [
         "identity.provision",
         "signing.local",
@@ -134,6 +130,7 @@
         "voiceCallV4",
         "wallet.credential.v1"
       ],
+      "releaseCount": 18,
       "qaCount": 19,
       "nativeApp": {
         "platform": "android",
@@ -165,7 +162,6 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -199,7 +195,6 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -297,7 +292,6 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -330,7 +324,6 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -424,9 +417,9 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
-        "identity.first.status.v1"
+        "identity.first.status.v1",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -484,10 +477,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "expect": "old_shell"
     },
@@ -510,10 +503,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -570,10 +563,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
-        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
+        "wallet.credential.v1",
         "voiceCallV4"
       ],
       "nativeApp": {

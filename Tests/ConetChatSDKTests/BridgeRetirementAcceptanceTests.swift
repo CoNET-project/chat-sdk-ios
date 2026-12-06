@@ -106,10 +106,12 @@ final class BridgeRetirementAcceptanceTests: XCTestCase {
 
 	func testPasscodeStatusReportsHasKey() {
 		let without = send(["type": "passcodeStatus", "reqId": 42])
-		XCTAssertEqual((without?["result"] as? [String: Any])?["hasKey"] as? Bool, false)
+		XCTAssertEqual(without?["ok"] as? Bool, false)
+		XCTAssertEqual(without?["error"] as? String, "unknown_command")
 		store.keys[eoa] = keyBytes
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: false)
 		let with = send(["type": "passcodeStatus", "reqId": 43])
-		XCTAssertEqual((with?["result"] as? [String: Any])?["hasKey"] as? Bool, true)
+		XCTAssertEqual(with?["ok"] as? Bool, false)
+		XCTAssertEqual(with?["error"] as? String, "unknown_command")
 	}
 }

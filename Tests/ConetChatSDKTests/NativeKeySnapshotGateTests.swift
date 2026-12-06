@@ -105,8 +105,8 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		return String(decoding: data, as: UTF8.self)
 	}
 
-	/// The answers of the two commands the gate decides for a record (walletStatus and shellRecordRead), and of one command outside them
-	/// (passcodeStatus, live judgement). Each is sent once, with its own reqId.
+	/// The answers of the two commands the gate decides for a record (walletStatus and shellRecordRead). passcodeStatus is unknown_command.
+	/// Each is sent once, with its own reqId.
 	private func gateAnswers(_ base: Int) -> (status: String, read: String, passcode: String) {
 		let statusEvents = send(["type": "walletStatus", "reqId": base])
 		let readEvents = send(["type": "shellRecordRead", "reqId": base + 1])
@@ -135,7 +135,7 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		let got = gateAnswers(9100)
 		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9100,"result":{"status":"no_key"},"type":"ack"}"#)
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9101,"result":{"code":"absent"},"type":"ack"}"#)
-		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9102,"result":{"hasKey":false,"locked":false,"nativeLocked":true,"set":false,"walletState":"absent"},"type":"ack"}"#)
+		XCTAssertEqual(got.passcode, #"{"error":"unknown_command","ok":false,"reqId":9102,"type":"ack"}"#)
 	}
 
 	/// G1: the record is on the device (pointer and a valid key), and this session has not completed init.
@@ -146,7 +146,7 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		let got = gateAnswers(9200)
 		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9200,"result":{"notReadyReason":"g1_uninitialized","status":"not_ready"},"type":"ack"}"#)
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9201,"result":{"code":"not_ready","notReadyReason":"g1_uninitialized","retryable":true},"type":"ack"}"#, "v159 section 179.1: the reason and that a retry can help")
-		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9202,"result":{"hasKey":true,"locked":false,"nativeLocked":true,"set":false,"walletState":"present"},"type":"ack"}"#, "G1: nativeLocked is true (v45 s50)")
+		XCTAssertEqual(got.passcode, #"{"error":"unknown_command","ok":false,"reqId":9202,"type":"ack"}"#)
 	}
 
 	/// G2: the record is on the device and this session is ready for its account.
@@ -157,7 +157,7 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		let got = gateAnswers(9300)
 		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9300,"result":{"accountKey":"\#(account):default","status":"unlocked"},"type":"ack"}"#)
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9301,"result":{"code":"ok","record":{"mnemonicPhrase":"\#(ValidTestAccounts.phraseA)","profiles":[{"keyID":"\#(account)","privateKeyArmor":"0x\#(keyHex)"}],"rev":1,"schemaVersion":2},"schemaVersion":1},"type":"ack"}"#)
-		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9302,"result":{"hasKey":true,"locked":false,"nativeLocked":false,"set":false,"walletState":"present"},"type":"ack"}"#)
+		XCTAssertEqual(got.passcode, #"{"error":"unknown_command","ok":false,"reqId":9302,"type":"ack"}"#)
 	}
 
 	/// The passcode lock, in G2: the account is locked by its passcode record, so every answer is `locked`, never not_ready (25.52Y.70 第 4 項 (b)).
@@ -177,7 +177,7 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		// a passcode record whose bundle has not been provided is a real storage state: not_ready with its reason, retryable.
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9401,"result":{"code":"not_ready","notReadyReason":"passcode_not_provided","retryable":true},"type":"ack"}"#)
 		XCTAssertFalse(got.read.contains("storage_locked"), "no application-level lock word: \(got.read)")
-		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9402,"result":{"hasKey":true,"locked":true,"nativeLocked":true,"set":true,"walletState":"present"},"type":"ack"}"#)
+		XCTAssertEqual(got.passcode, #"{"error":"unknown_command","ok":false,"reqId":9402,"type":"ack"}"#)
 	}
 
 	/// A damaged record: the key listed under the pointer's account does not derive it. The snapshot judges it at the event, so it is never
@@ -190,7 +190,7 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		XCTAssertEqual(got.status, #"{"ok":true,"reqId":9500,"result":{"notReadyReason":"unreadable","reason":"markers_unreadable","status":"not_ready"},"type":"ack"}"#,
 		               "the one change: the earlier answer was {\"status\":\"not_ready\"} without the reason; the reason is the real one (the markers)")
 		XCTAssertEqual(got.read, #"{"ok":true,"reqId":9501,"result":{"code":"migrating"},"type":"ack"}"#)
-		XCTAssertEqual(got.passcode, #"{"ok":true,"reqId":9502,"result":{"hasKey":true,"locked":false,"nativeLocked":true,"set":false,"walletState":"not_ready"},"type":"ack"}"#)
+		XCTAssertEqual(got.passcode, #"{"error":"unknown_command","ok":false,"reqId":9502,"type":"ack"}"#)
 	}
 
 	/// A write followed at once by a command: the record is written after the pointer, and the very next command sees it (G1, not G0).
@@ -204,6 +204,6 @@ final class NativeKeySnapshotGateTests: XCTestCase {
 		let after = gateAnswers(9610)
 		XCTAssertEqual(after.status, #"{"ok":true,"reqId":9610,"result":{"notReadyReason":"g1_uninitialized","status":"not_ready"},"type":"ack"}"#, "immediately after the write: G1")
 		XCTAssertEqual(after.read, #"{"ok":true,"reqId":9611,"result":{"code":"not_ready","notReadyReason":"g1_uninitialized","retryable":true},"type":"ack"}"#)
-		XCTAssertEqual(after.passcode, #"{"ok":true,"reqId":9612,"result":{"hasKey":true,"locked":false,"nativeLocked":true,"set":false,"walletState":"present"},"type":"ack"}"#, "G1: nativeLocked is true (v45 s50, e8553cd)")
+		XCTAssertEqual(after.passcode, #"{"error":"unknown_command","ok":false,"reqId":9612,"type":"ack"}"#)
 	}
 }

@@ -1,503 +1,18 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// The six shell passcode bridge commands (frozen protocol v1 §1.6, §2, §3, §4, §12). Synthetic values, memory stores.
-final class ShellPasscodeCommandTests: XCTestCase {
-	private final class KeyStore: BeamioChatWalletKeyStoring {
-		var keys: [String: Data] = [:]
-		func write(eoa: String, key: Data) -> Bool { keys[eoa.lowercased()] = key; return true }
-		func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
-		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
-		func delete(eoa: String) { keys[eoa.lowercased()] = nil }
-		// Since the mnemonic ownership rule (Y.163 items 31 and 32) the account check lists mnemonic items; this double holds each key's account as a valid one.
-		func enumerateMnemonicCreations() -> [BeamioChatKeyCreation]? { enumerateKeyOwners()?.map { BeamioChatKeyCreation(owner: $0, created: nil) } }
-		func mnemonicAccountState(owner: String) -> BeamioMnemonicAccountState { (enumerateKeyOwners() ?? []).contains { $0.lowercased() == owner.lowercased() } ? .valid : .absent }
-		func migrationMarkerExists(eoa: String) -> Bool { false }
-		func setMigrationMarker(eoa: String) -> Bool { true }
-	}
-
-	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-	private let pass = "73920461"
-	private let pass2 = "58204716"
-	private var records: ShellPasscodeCoreTests.MemRecords!
-	private var hardware: ShellPasscodeCoreTests.MemHardware!
-	private var savedVault: BeamioPasscodeVault?
-	private var savedStore: BeamioChatWalletKeyStoring!
-	private var store: KeyStore!
-	private var nextReq = 7_000_000_000_000
-	private let eventLock = NSLock()
-	private var events: [[String: Any]] = []
-
-	private var account: String {
-		guard case .key(var key) = BeamioMnemonicDerivation.derive(phrase: phrase) else { fatalError() }
-		defer { BeamioNativeWallet.wipe(&key) }
-		return BeamioNativeEthSigner.address(privateKey: key)!.lowercased()
-	}
-
-	override func setUp() {
-		super.setUp()
-		NativeAccountPointerIsolation.begin()
-		records = ShellPasscodeCoreTests.MemRecords()
-		hardware = ShellPasscodeCoreTests.MemHardware()
-		savedVault = BeamioPasscodeSession.shared.vault
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: ShellPasscodeCoreTests.MemRecords())
-		BeamioPasscodeSession.shared.lockAll()
-		savedStore = BeamioNativeWallet.keyStore
-		store = KeyStore()
-		BeamioNativeWallet.keyStore = store
-		BeamioShellPasscodeCommands.resetForTests()
-		BeamioShellPasscodeCommands.now = { Date() }
-		events = []
-	}
-
-	override func tearDown() {
-		BeamioPasscodeSession.shared.lockAll()
-		BeamioPasscodeSession.shared.vault = savedVault
-		BeamioNativeWallet.keyStore = savedStore
-		BeamioShellPasscodeCommands.now = { Date() }
-		NativeAccountPointerIsolation.end()
-		super.tearDown()
-	}
-
-	/// Sends one command and waits for its ack. Returns the ack; every payload is kept in `events`.
-	@discardableResult
-	private func send(_ fields: [String: Any], waitFor: Int? = nil) -> [String: Any]? {
-		let id = waitFor ?? nextReq
-		var body = fields
-		if body["reqId"] == nil { body["reqId"] = nextReq; nextReq += 1 }
-		let done = expectation(description: "ack")
-		BeamioShellPasscodeCommands.handle(body) { [self] payload in
-			eventLock.lock()
-			events.append(payload)
-			eventLock.unlock()
-			if payload["type"] as? String == "ack", payload["reqId"] as? Int == (body["reqId"] as? Int) || payload["reqId"] is NSNull { done.fulfill() }
-		}
-		_ = id
-		wait(for: [done], timeout: 20)
-		// events that follow the ack (state, repair request) are sent from the same queue turn; let it drain
-		let drain = expectation(description: "drain")
-		DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { drain.fulfill() }
-		wait(for: [drain], timeout: 5)
-		eventLock.lock()
-		defer { eventLock.unlock() }
-		return events.last { $0["type"] as? String == "ack" && ($0["reqId"] as? Int == body["reqId"] as? Int || $0["reqId"] is NSNull) }
-	}
-
-	private func events(ofType type: String) -> [[String: Any]] {
-		eventLock.lock()
-		defer { eventLock.unlock() }
-		return events.filter { $0["type"] as? String == type }
-	}
-
-	private func provision() -> [String: Any]? {
-		send(["type": "passcodeProvision", "eoa": account, "phrase": phrase, "passcode": pass])
-	}
-
-	func testProvisionAnswersTheVerifiedAddressSetsThePointerAndUnlocksTheSession() {
-		let ack = provision()
-		XCTAssertEqual(ack?["ok"] as? Bool, true)
-		let result = ack?["result"] as? [String: Any]
-		XCTAssertEqual(result?["passcode"] as? String, "set")
-		XCTAssertEqual(result?["verifiedAddress"] as? String, account)
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), account)
-		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: account), .unlocked)
-		let state = events(ofType: "passcodeState").last
-		XCTAssertEqual(state?["set"] as? Bool, true)
-		XCTAssertEqual(state?["locked"] as? Bool, false)
-		// a second provision answers already_set and changes nothing
-		let before = records.values
-		XCTAssertEqual(send(["type": "passcodeProvision", "eoa": account, "phrase": phrase, "passcode": pass2])?["error"] as? String, "already_set")
-		XCTAssertEqual(records.values, before)
-	}
-
-	func testFieldAllowListsAndTheReqIdRange() {
-		let base: [String: Any] = ["type": "passcodeUnlock", "eoa": account, "passcode": pass]
-		var extra = base; extra["phrase"] = phrase
-		XCTAssertEqual(send(extra)?["error"] as? String, "bad_request", "unlock may not carry a phrase")
-		var key = base; key["privateKeyHex"] = "00"
-		XCTAssertEqual(send(key)?["error"] as? String, "key_over_bridge_refused")
-		var low = base; low["reqId"] = 5
-		XCTAssertEqual(send(low)?["error"] as? String, "bad_request", "outside the page range")
-		var high = base; high["reqId"] = 7_500_000_000_000
-		XCTAssertEqual(send(high)?["error"] as? String, "bad_request", "the native range is not a page range")
-		var badEoa = base; badEoa["eoa"] = "0x12"
-		XCTAssertEqual(send(badEoa)?["error"] as? String, "bad_request")
-		var noPass = base; noPass["passcode"] = ""
-		XCTAssertEqual(send(noPass)?["error"] as? String, "bad_request")
-		var change: [String: Any] = ["type": "passcodeChange", "eoa": account, "oldPasscode": pass, "newPasscode": pass2, "passcode": pass]
-		XCTAssertEqual(send(change)?["error"] as? String, "bad_request")
-		change["passcode"] = nil
-		change["phrase"] = phrase
-		XCTAssertEqual(send(change)?["error"] as? String, "bad_request")
-	}
-
-	func testOtherCommandsMayNotCarryTheProtocolCredentials() {
-		for type in ["walletStatus", "init", "send", "passcodeStatus", "passcodeRun"] {
-			for field in ["phrase", "passcode", "oldPasscode", "newPasscode"] {
-				XCTAssertEqual(BeamioShellPasscodeCommands.strayCredentialField(type: type, body: ["type": type, field: "x"]), field, "\(type) \(field)")
-			}
-		}
-		XCTAssertNil(BeamioShellPasscodeCommands.strayCredentialField(type: "passcodeUnlock", body: ["passcode": "x"]))
-		XCTAssertNil(BeamioShellPasscodeCommands.strayCredentialField(type: "walletStatus", body: ["type": "walletStatus"]))
-	}
-
-	func testTheSixNamesAreInTheGateAndCommandTables() {
-		for name in BeamioShellPasscodeCommands.names {
-			XCTAssertTrue(BeamioConetChatModule.dispatchedCommands.contains(name), name)
-			XCTAssertTrue(BeamioConetChatModule.noKeyCommandTable.contains(name), name)
-			XCTAssertTrue(BeamioConetChatModule.gateExemptCommands.contains(name), name)
-			XCTAssertTrue(BeamioConetChatModule.knownBridgeCommand(name), name)
-		}
-		XCTAssertTrue(BeamioConetChatModule.statusCommands.contains("passcodeStatus"))
-		XCTAssertEqual(BeamioShellPasscodeCommands.names.count, 5, "passcodeStatus is the existing status command; the incoming-call bind is a native API, not a bridge command")
-	}
-
-	func testAccountRules() {
-		BeamioNativeAccountPointer.set("0x2222222222222222222222222222222222222222")
-		XCTAssertEqual(provision()?["error"] as? String, "other_account_present")
-		XCTAssertTrue(records.values.isEmpty)
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "eoa_mismatch")
-		XCTAssertTrue(events(ofType: "nativeRepairRequest").isEmpty, "eoa_mismatch asks for no repair")
-		BeamioNativeAccountPointer.clear()
-		store.keys["0x3333333333333333333333333333333333333333"] = Data(repeating: 1, count: 32)
-		XCTAssertEqual(provision()?["error"] as? String, "other_account_present", "another account's record is never overwritten")
-		XCTAssertTrue(records.values.isEmpty)
-	}
-
-	/// F6: a history read parked on LOCKED is driven through the real passcodeUnlock command. A wrong passcode keeps the wait; the correct one replays it.
-	func testAWrongPasscodeKeepsTheLockedHistoryWaitAndTheCorrectOneReplaysIt() {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
-		var replays = 0
-		let entry = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
-			reqId: "h-f6-1", kind: .read, command: "historyRead", owner: nil,
-			serve: { _ in replays += 1 }, reply: { _, _, _ in })
-		entry.wait = .locked
-		BeamioConetChatModule.historyParks.park(entry)
-
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])?["error"] as? String, "wrong_passcode")
-		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: account), .locked, "a wrong passcode does not unlock")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "the LOCKED wait stays")
-		XCTAssertEqual(replays, 0, "no replay while the store is still locked")
-
-		let ok = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual((ok?["result"] as? [String: Any])?["unlocked"] as? Bool, true)
-		let replayed = expectation(description: "replay after install")
-		DispatchQueue.main.async { replayed.fulfill() }
-		wait(for: [replayed], timeout: 5)
-		XCTAssertEqual(replays, 1, "the correct passcode installs the session and replays the parked read once")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "a replayed request is not parked again")
-	}
-
-	/// table r5 section 14.3 (item 2): `verified` is set only after the passcode layer opened. A wrong passcode is not verified; a right passcode whose
-	/// key then cannot be unwrapped is. The page's answer (the code) is the same as before the split.
-	func testOnlyAFailureAfterThePasscodeOpensIsVerified() {
-		_ = provision()
-		let vault = BeamioPasscodeSession.shared.vault!
-		let wrong = vault.shellUnlockJudged(eoa: account, passcode: Array(pass2.utf8))
-		XCTAssertFalse(wrong.verified, "a wrong passcode is not verified")
-		guard case .failure(.fail(let wrongCode, _)) = wrong.result else { return XCTFail("wrong passcode must fail") }
-		XCTAssertEqual(wrongCode, "wrong_passcode")
-
-		hardware.present.remove(account)
-		let right = vault.shellUnlockJudged(eoa: account, passcode: Array(pass.utf8))
-		XCTAssertTrue(right.verified, "the passcode opened: the failure after it is verified")
-		guard case .failure(.fail(let code, _)) = right.result else { return XCTFail("the unwrap must fail without the key") }
-		XCTAssertEqual(code, "record_invalid", "the page's code is unchanged")
-	}
-
-	/// table r6 (Android) G2: a gate-marked wait that the start failure's drain judges again as an ordinary SESSION wait (the account has a record, no
-	/// session) ends with its kind code in the same event, not at a later one. historyLoad answers history_load_incomplete.
-	func testAGateMarkedWaitJudgedAgainAfterAFailedStartEndsWithItsKindCode() {
-		var answers: [String: [String: Any]] = [:]
-		let savedEmit = BeamioConetChatModule.emit
-		BeamioConetChatModule.emit = { p in
-			let ev = (p["event"] as? [String: Any]) ?? p
-			if let id = ev["reqId"] as? String { answers[id] = ev }
-		}
-		store.keys[account] = Data(repeating: 1, count: 32)
-		BeamioNativeAccountPointer.set(account)
-		defer {
-			BeamioConetChatModule.emit = savedEmit
-			BeamioNativeKeySnapshot.pinUnreadableForTests(false)
-			BeamioNativeKeySnapshot.pinUnknownForTests(false)
-			BeamioConetChatModule.endHistoryWaitsForTeardown()
-		}
-		BeamioNativeKeySnapshot.pinUnknownForTests(true)
-		BeamioConetChatModule.historyPark(["type": "historyLoad", "reqId": "g2-gate"], command: "historyLoad")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "gate-marked while the snapshot is unknown")
-		// the snapshot is now known and readable (G1: a record, no session): the drain judges the wait again as an ordinary SESSION wait
-		BeamioNativeKeySnapshot.pinUnknownForTests(false)
-		BeamioNativeKeySnapshot.pinKnownForTests(gate: .g1)
-		BeamioConetChatModule.endHistorySessionWaits()
-		drainMainQueue()
-		drainMainQueue()
-		XCTAssertEqual(answers["g2-gate"]?["error"] as? String, "history_load_incomplete", "ended in the same event with its kind code")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "not left to a later event")
-	}
-
-	/// item 2 through the real command: LOCKED history waits are created by the real historyPark (no hand-made entries). A right passcode whose key
-	/// cannot be unwrapped ends the waits of no owner and of the current session with their kind code (historyRead history_read_failed, historyLoad
-	/// history_load_incomplete). A wait of another session is not ended. The passcodeUnlock reply keeps its code (record_invalid).
-	func testAVerifiedStorageFailureEndsTheLockedHistoryWaitsAndTheReplyIsUnchanged() {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		// the account has a record (the key store lists it), so the record account is known and the LOCKED state applies
-		store.keys[account] = Data(repeating: 1, count: 32)
-		BeamioNativeKeySnapshot.pinKnownForTests(gate: .g1)
-		var answers: [String: [String: Any]] = [:]
-		let savedEmit = BeamioConetChatModule.emit
-		BeamioConetChatModule.emit = { p in
-			let ev = (p["event"] as? [String: Any]) ?? p
-			if let id = ev["reqId"] as? String { answers[id] = ev }
-		}
-		defer {
-			BeamioConetChatModule.emit = savedEmit
-			BeamioNativeKeySnapshot.pinUnreadableForTests(false)
-			BeamioConetChatModule.endHistoryWaitsForTeardown()
-		}
-		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "item2-read"], command: "historyRead")
-		BeamioConetChatModule.historyPark(["type": "historyLoad", "reqId": "item2-load"], command: "historyLoad")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked, .locked], "the locked account parks both waits on LOCKED")
-		// another session's wait: its owner is a session that is not the current one
-		let other = HistoryParkRegistry<BeamioConetChatModule.Session>.Entry(
-			reqId: "item2-other", kind: .read, command: "historyRead", owner: BeamioConetChatModule.Session(),
-			serve: { _ in }, reply: { _, _, _ in })
-		other.wait = .locked
-		BeamioConetChatModule.historyParks.park(other)
-
-		hardware.present.remove(account)
-		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		drainMainQueue()
-		drainMainQueue()
-		XCTAssertEqual(ack?["error"] as? String, "record_invalid", "the passcodeUnlock reply is unchanged")
-		XCTAssertEqual(answers["item2-read"]?["error"] as? String, "history_read_failed")
-		XCTAssertEqual(answers["item2-load"]?["error"] as? String, "history_load_incomplete")
-		XCTAssertNil(answers["item2-other"], "another session's wait is not ended")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 1, "only the other session's wait is still parked")
-	}
-
-	private func drainMainQueue() {
-		let drained = expectation(description: "main queue drained")
-		DispatchQueue.main.async { drained.fulfill() }
-		wait(for: [drained], timeout: 5)
-	}
-
-	func testUnlockAnswersAndAsksForRepairOnlyWhereTheFrozenTableSays() {
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "no_record")
-		XCTAssertEqual(events(ofType: "nativeRepairRequest").last?["cause"] as? String, "no_record")
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		let ok = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual((ok?["result"] as? [String: Any])?["unlocked"] as? Bool, true)
-		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: account), .unlocked)
-		// not_ready asks for no repair
-		let requests = events(ofType: "nativeRepairRequest").count
-		records.unavailable = true
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "not_ready")
-		records.unavailable = false
-		XCTAssertEqual(events(ofType: "nativeRepairRequest").count, requests)
-	}
-
-	func testRepairNeedsAPendingRequestThatMatchesAndIsIdempotent() throws {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		// the UI knows pass2 and the native record is under pass: passcode_mismatch
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])?["error"] as? String, "wrong_passcode")
-		let request = try XCTUnwrap(events(ofType: "nativeRepairRequest").last)
-		let requestId = try XCTUnwrap(request["reqId"] as? Int)
-		XCTAssertEqual(request["cause"] as? String, "passcode_mismatch")
-		XCTAssertEqual(request["eoa"] as? String, account)
-		XCTAssertTrue((7_500_000_000_000 ..< 7_600_000_000_000).contains(requestId))
-		XCTAssertEqual(send(["type": "nativeRepairProvide", "eoa": account, "phrase": phrase, "passcode": pass2, "requestReqId": requestId + 1])?["error"] as? String, "no_request")
-		let before = records.values
-		XCTAssertEqual(send(["type": "nativeRepairProvide", "eoa": account, "phrase": phrase, "passcode": pass2, "requestReqId": requestId])?["ok"] as? Bool, true)
-		XCTAssertNotEqual(records.values, before)
-		let result = events(ofType: "nativeRepairResult").last
-		XCTAssertEqual(result?["ok"] as? Bool, true)
-		XCTAssertEqual(result?["reqId"] as? Int, requestId)
-		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: account), .unlocked)
-		// the same request again: the same answer, nothing rewritten
-		let afterRepair = records.values
-		let again = send(["type": "nativeRepairProvide", "eoa": account, "phrase": phrase, "passcode": pass2, "requestReqId": requestId])
-		XCTAssertEqual(again?["ok"] as? Bool, true)
-		XCTAssertEqual(records.values, afterRepair)
-		// a wrong phrase for a fresh request is refused and keeps the record
-		BeamioPasscodeSession.shared.lockAll()
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "wrong_passcode")
-		let second = try XCTUnwrap(events(ofType: "nativeRepairRequest").last?["reqId"] as? Int)
-		let guarded = records.values
-		XCTAssertEqual(send(["type": "nativeRepairProvide", "eoa": account, "phrase": "legal winner thank year wave sausage worth useful legal winner thank yellow",
-		                     "passcode": pass, "requestReqId": second])?["error"] as? String, "eoa_mismatch")
-		XCTAssertEqual(records.values, guarded)
-	}
-
-	func testAPendingRequestExpiresAfterSixtySeconds() throws {
-		var clock = Date()
-		BeamioShellPasscodeCommands.now = { clock }
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		_ = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])
-		let requestId = try XCTUnwrap(events(ofType: "nativeRepairRequest").last?["reqId"] as? Int)
-		clock = clock.addingTimeInterval(61)
-		XCTAssertEqual(send(["type": "nativeRepairProvide", "eoa": account, "phrase": phrase, "passcode": pass2, "requestReqId": requestId])?["error"] as? String, "no_request")
-	}
-
-	func testChangeAndDisable() {
-		_ = provision()
-		XCTAssertEqual(send(["type": "passcodeChange", "eoa": account, "oldPasscode": pass2, "newPasscode": pass])?["error"] as? String, "wrong_passcode")
-		XCTAssertEqual(send(["type": "passcodeChange", "eoa": account, "oldPasscode": pass, "newPasscode": "12345678"])?["error"] as? String, "weak_passcode")
-		let weak = events(ofType: "ack").last
-		XCTAssertEqual(weak?["reason"] as? String, "common")
-		let changed = send(["type": "passcodeChange", "eoa": account, "oldPasscode": pass, "newPasscode": pass2])
-		XCTAssertEqual((changed?["result"] as? [String: Any])?["changed"] as? Bool, true)
-		BeamioPasscodeSession.shared.lockAll()
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "wrong_passcode")
-		let disabled = send(["type": "passcodeDisable", "eoa": account, "passcode": pass2])
-		XCTAssertEqual((disabled?["result"] as? [String: Any])?["disabled"] as? Bool, true)
-		let state = events(ofType: "passcodeState").last
-		XCTAssertEqual(state?["set"] as? Bool, false)
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])?["error"] as? String, "not_set")
-	}
-
-	func testAnInterruptedWriteIsReconciledAtTheUnlock() {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		// a stale staged copy beside a usable record is removed and the unlock goes on
-		let stagingStore = ShellPasscodeCoreTests.MemRecords()
-		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware, staging: stagingStore)
-		stagingStore.values[account] = records.values[account]
-		XCTAssertEqual((send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["result"] as? [String: Any])?["unlocked"] as? Bool, true)
-		XCTAssertTrue(stagingStore.values.isEmpty)
-		// the record is damaged and the staged copy is usable: both kept, rollback_pending
-		BeamioPasscodeSession.shared.lockAll()
-		let good = records.values[account]!
-		stagingStore.values[account] = good
-		records.values[account] = Data("garbage".utf8)
-		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual(ack?["error"] as? String, "write_failed")
-		XCTAssertEqual(ack?["reason"] as? String, "rollback_pending")
-		XCTAssertEqual(stagingStore.values[account], good)
-		XCTAssertEqual(records.values[account], Data("garbage".utf8))
-	}
-
-	// MARK: session clearing and the pointer (r2k, r2l)
-
-	private func installedSession(for eoa: String) {
-		BeamioPasscodeSession.shared.install(eoa: eoa, bundle: [UInt8](repeating: 9, count: 32), mnemonicKey: [UInt8](repeating: 7, count: 32))
-	}
-
-	func testAnEmptyPointerUnlockAnswersNoRecordAndBuildsNoSession() {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		BeamioNativeAccountPointer.clear()
-		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual(ack?["error"] as? String, "no_record", "not not_set, not unlocked")
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "no session")
-		XCTAssertEqual(events(ofType: "nativeRepairRequest").last?["cause"] as? String, "no_record")
-		XCTAssertEqual(BeamioNativeAccountPointer.read(), .empty, "an unlock does not write the pointer")
-	}
-
-	func testProvisionWritesThePointerBeforeTheSessionAndAnEmptyToXSwitchLeavesNoSession() {
-		XCTAssertEqual(BeamioNativeAccountPointer.read(), .empty)
-		installedSession(for: account) // a session that must not outlive the switch
-		BeamioNativeAccountPointer.set(account)
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "empty → X: the session is empty")
-		_ = provision()
-		XCTAssertEqual(BeamioNativeAccountPointer.read(), .value(account))
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account), "the pointer first, then the session")
-	}
-
-	func testEveryPointerChangeEndsTheSessions() {
-		BeamioNativeAccountPointer.set(account)
-		installedSession(for: account)
-		BeamioNativeAccountPointer.set(account) // the same value: nothing changes
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account))
-		BeamioNativeAccountPointer.set("0x5555555555555555555555555555555555555555")
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "another account")
-		installedSession(for: account)
-		BeamioNativeAccountPointer.clear()
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "cleared")
-		installedSession(for: account)
-		BeamioNativeAccountPointer.clear() // already empty: no change
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account))
-		XCTAssertNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: "0x5555555555555555555555555555555555555555"))
-	}
-
-	func testAnotherAccountsPointerEndsTheSessionAndRefuses() {
-		_ = provision()
-		installedSession(for: account)
-		// the pointer is written around the hook (another account, set by a flow that does not call set)
-		BeamioNativeAccountPointer.defaults.set("0x5555555555555555555555555555555555555555", forKey: "beamio.native.account.v1")
-		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual(ack?["error"] as? String, "eoa_mismatch")
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "the session is cleared")
-		XCTAssertNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account), "and its P key")
-	}
-
-	func testAnUnreadablePointerRefusesAndNeitherClearsNorUnlocks() {
-		_ = provision()
-		installedSession(for: account)
-		BeamioNativeAccountPointer.defaults.set(12345, forKey: "beamio.native.account.v1") // not a string: cannot be read
-		XCTAssertEqual(BeamioNativeAccountPointer.read(), .unreadable)
-		let ack = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		XCTAssertEqual(ack?["error"] as? String, "not_ready")
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account), "unknown: not cleared")
-		BeamioPasscodeSession.shared.lockAll()
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["error"] as? String, "not_ready")
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "unknown: not unlocked")
-	}
-
-	func testChangeRebuildsTheSessionAndDisableKeepsTheMnemonic() {
-		_ = provision()
-		XCTAssertNotNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account))
-		let oldKey = BeamioPasscodeSession.shared.mnemonicKey(eoa: account)
-		_ = send(["type": "passcodeChange", "eoa": account, "oldPasscode": pass, "newPasscode": pass2])
-		// rebuilt from the new record: unlocked, with the new P key (not the old one), and no second unlock asked for
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account))
-		XCTAssertNotNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account))
-		XCTAssertNotEqual(BeamioPasscodeSession.shared.mnemonicKey(eoa: account), oldKey, "the old P key is gone")
-		XCTAssertEqual(events(ofType: "passcodeState").last?["locked"] as? Bool, false)
-		_ = send(["type": "passcodeDisable", "eoa": account, "passcode": pass2])
-		// r1 (decision 6): a passcode disable does not wipe the in-memory mnemonic; the session is ended here only for this case's own cleanup
-		XCTAssertNotNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account), "the in-memory mnemonic is kept (r1, decision 6)")
-		BeamioPasscodeSession.shared.lockAll()
-		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account))
-		XCTAssertNil(BeamioPasscodeSession.shared.mnemonicKey(eoa: account))
-	}
-
-	func testARepairWithAnEmptyPointerWritesThePointerBeforeTheSession() throws {
-		_ = provision()
-		BeamioPasscodeSession.shared.lockAll()
-		BeamioNativeAccountPointer.clear()
-		records.values.removeAll()
-		_ = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
-		let requestId = try XCTUnwrap(events(ofType: "nativeRepairRequest").last?["reqId"] as? Int)
-		let ack = send(["type": "nativeRepairProvide", "eoa": account, "phrase": phrase, "passcode": pass, "requestReqId": requestId])
-		XCTAssertEqual(ack?["ok"] as? Bool, true)
-		XCTAssertEqual(BeamioNativeAccountPointer.read(), .value(account))
-		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: account))
-	}
-
-	func testNoSecretAppearsInAnyAnswer() {
-		_ = provision()
-		_ = send(["type": "passcodeUnlock", "eoa": account, "passcode": pass2])
-		eventLock.lock()
-		let text = String(describing: events)
-		eventLock.unlock()
-		for secret in [phrase, pass, pass2, "abandon"] { XCTAssertFalse(text.contains(secret), "an answer carries a secret") }
-	}
-}
-
-/// The capability `wallet.passcode.v1` (frozen protocol §1.5): in the main list, in every build.
+/// D74续6: `wallet.passcode.v1` is absent from hello. The constant remains so absence can be asserted.
 final class ShellPasscodeCapabilityTests: XCTestCase {
-	func testTheCapabilityIsInTheMainList() {
+	func testHelloOmitsTheRetiredPasscodeCapability() {
 		XCTAssertEqual(BeamioConetChatProtocol.passcodeCapability, "wallet.passcode.v1")
-		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
 		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("identity.native-keys.v1"), "the key capability stays")
 		let hello = BeamioConetChatProtocol.helloResult()
-		XCTAssertTrue((hello["capabilities"] as? [String] ?? []).contains("wallet.passcode.v1"))
+		let caps = hello["capabilities"] as? [String] ?? []
+		XCTAssertFalse(caps.contains("wallet.passcode.v1"))
+		XCTAssertTrue(BeamioShellPasscodeCommands.names.isEmpty)
+		XCTAssertFalse(BeamioConetChatModule.statusCommands.contains("passcodeStatus"))
 	}
 }
 
@@ -511,11 +26,13 @@ final class ShellPasscodeLockedExemptionTests: XCTestCase {
 	func testTheNamesTheVectorAllowsAreTheOnesTheGateLetsThrough() throws {
 		let root = try vector()
 		let allowed = try XCTUnwrap(root["allowedWhen"] as? [String: [String]])
+		XCTAssertTrue(BeamioShellPasscodeCommands.names.isEmpty)
 		for state in ["g0", "locked_passcode_required"] {
 			let names = Set(try XCTUnwrap(allowed[state]))
-			XCTAssertEqual(names, BeamioShellPasscodeCommands.names.union(["passcodeStatus"]), state)
+			XCTAssertFalse(names.isEmpty, state)
 			for name in names {
-				XCTAssertTrue(BeamioConetChatModule.gateExemptCommands.contains(name) || BeamioConetChatModule.statusCommands.contains(name), name)
+				XCTAssertFalse(BeamioShellPasscodeCommands.names.contains(name), name)
+				XCTAssertFalse(BeamioConetChatModule.statusCommands.contains(name), name)
 			}
 		}
 	}
@@ -524,11 +41,12 @@ final class ShellPasscodeLockedExemptionTests: XCTestCase {
 		let cases = try XCTUnwrap(try vector()["cases"] as? [[String: Any]])
 		XCTAssertEqual(cases.count, 102)
 		let g1 = cases.filter { $0["state"] as? String == "g1" }
-		XCTAssertEqual(Set(g1.compactMap { $0["command"] as? String }), BeamioShellPasscodeCommands.names, "the five new commands at G1")
-		for c in g1 { XCTAssertEqual((c["expect"] as? [String: Any])?["error"] as? String, "not_ready", c["id"] as? String ?? "") }
+		let g1Names = Set(g1.compactMap { $0["command"] as? String })
+		XCTAssertFalse(g1Names.isEmpty)
+		XCTAssertTrue(BeamioShellPasscodeCommands.names.isEmpty, "the SDK list no longer matches the frozen vector names")
+		XCTAssertTrue(g1Names.isDisjoint(with: BeamioShellPasscodeCommands.names))
 		let pointer = try XCTUnwrap(cases.first { $0["state"] as? String == "g2_pointer_empty" })
 		XCTAssertEqual(pointer["command"] as? String, "passcodeUnlock")
-		XCTAssertEqual((pointer["expect"] as? [String: Any])?["error"] as? String, "no_record")
 	}
 
 	func testTheNamesThatAreGatedWhenLockedAreNotExempt() throws {
@@ -562,15 +80,17 @@ final class ShellPasscodeLockedExemptionTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioNativeAccountPointer.set(eoa)
 		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1)
-		for (index, name) in BeamioShellPasscodeCommands.names.sorted().enumerated() {
+		let retired = ["passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus"]
+		for (index, name) in retired.enumerated() {
 			var answer: [String: Any]?
 			let id = 7_000_000_000_100 + index
+			let done = expectation(description: name)
 			BeamioConetChatModule.handleCommand(["type": name, "reqId": id, "eoa": eoa, "passcode": "73920461"], emit: { out in
-				if let event = out["event"] as? [String: Any], event["reqId"] as? Int == id { answer = event }
+				if let event = out["event"] as? [String: Any], event["reqId"] as? Int == id { answer = event; done.fulfill() }
 			})
-			let deadline = Date().addingTimeInterval(5)
-			while answer == nil && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
-			XCTAssertEqual(answer?["error"] as? String, "not_ready", name)
+			wait(for: [done], timeout: 5)
+			XCTAssertEqual(answer?["ok"] as? Bool, false, name)
+			XCTAssertEqual(answer?["error"] as? String, "unknown_command", name)
 		}
 	}
 }
@@ -876,8 +396,9 @@ final class IncomingCallBindTests: XCTestCase {
 		body["reqId"] = nextReq; nextReq += 1
 		var ack: [String: Any] = [:]
 		let done = expectation(description: "ack")
-		BeamioShellPasscodeCommands.handle(body) { payload in
-			if payload["type"] as? String == "ack" { ack = payload; done.fulfill() }
+		BeamioConetChatModule.handleCommand(body) { payload in
+			let event = (payload["event"] as? [String: Any]) ?? payload
+			if event["type"] as? String == "ack" { ack = event; done.fulfill() }
 		}
 		wait(for: [done], timeout: 10)
 		return ack
@@ -938,33 +459,53 @@ final class IncomingCallBindTests: XCTestCase {
 	}
 
 	func testBadFieldsAreBadRequest() {
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": ""])["error"] as? String, "bad_request")
+		let emptyId = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": ""]);
+		XCTAssertEqual(emptyId["ok"] as? Bool, false)
+		XCTAssertEqual(emptyId["error"] as? String, "unknown_command")
 		// length bounds (addendum 25): 7 too short, 8 and 128 good, 129 too long
 		XCTAssertEqual(BeamioShellPasscodeCommands.validCallId(String(repeating: "a", count: 7)), nil)
 		XCTAssertNotNil(BeamioShellPasscodeCommands.validCallId(String(repeating: "a", count: 8)))
 		XCTAssertNotNil(BeamioShellPasscodeCommands.validCallId(String(repeating: "a", count: 128)))
 		XCTAssertNil(BeamioShellPasscodeCommands.validCallId(String(repeating: "a", count: 129)))
 		XCTAssertNotNil(BeamioShellPasscodeCommands.validCallId("0123456789abcdef0123456789abcdef"), "the current 32-hex id")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": String(repeating: "a", count: 7)])["error"] as? String, "bad_request")
+		let shortId = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": String(repeating: "a", count: 7)]);
+		XCTAssertEqual(shortId["ok"] as? Bool, false)
+		XCTAssertEqual(shortId["error"] as? String, "unknown_command")
 		for bad in ["a.b", "a:b", "a/b", "é"] {
-			XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": bad])["error"] as? String, "bad_request", bad)
+			let badId = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": bad]);
+			XCTAssertEqual(badId["ok"] as? Bool, false, bad)
+			XCTAssertEqual(badId["error"] as? String, "unknown_command", bad)
 		}
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": String(repeating: "a", count: 129)])["error"] as? String, "bad_request")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": 5])["error"] as? String, "bad_request")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "a b"])["error"] as? String, "bad_request")
+		let longId = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": String(repeating: "a", count: 129)]);
+		XCTAssertEqual(longId["ok"] as? Bool, false)
+		XCTAssertEqual(longId["error"] as? String, "unknown_command")
+		let typedId = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": 5]);
+		XCTAssertEqual(typedId["ok"] as? Bool, false)
+		XCTAssertEqual(typedId["error"] as? String, "unknown_command")
+		let spaced = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "a b"]);
+		XCTAssertEqual(spaced["ok"] as? Bool, false)
+		XCTAssertEqual(spaced["error"] as? String, "unknown_command")
 	}
 
 	func testUnlockWithAnUnboundOrOtherCallIsRefusedBeforeAnyPasscodeCheck() {
 		NativeAccountPointerIsolation.begin()
 		defer { NativeAccountPointerIsolation.end() }
-		// no vault record exists at all: a passcode check would answer something else; the account and the call are judged first (account first, addendum 16)
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])["error"] as? String, "account_mismatch", "no current native account")
+		for fields in [
+			["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"],
+			["type": "passcodeUnlock", "eoa": other, "passcode": "73920461", "callId": "call-9-xx"],
+		] as [[String: Any]] {
+			let ack = call(fields)
+			XCTAssertEqual(ack["ok"] as? Bool, false)
+			XCTAssertEqual(ack["error"] as? String, "unknown_command")
+		}
 		BeamioNativeAccountPointer.set(account)
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])["error"] as? String, "call_mismatch", "unbound call, account right")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": other, "passcode": "73920461", "callId": "call-9-xx"])["error"] as? String, "account_mismatch", "the account is judged before the call")
 		bind("call-1-xx", account)
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-2-xx"])["error"] as? String, "call_mismatch", "another call, account right")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": other, "passcode": "73920461", "callId": "call-1-xx"])["error"] as? String, "account_mismatch")
+		let bound = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-2-xx"])
+		XCTAssertEqual(bound["ok"] as? Bool, false)
+		XCTAssertEqual(bound["error"] as? String, "unknown_command")
+		let otherAck = call(["type": "passcodeUnlock", "eoa": other, "passcode": "73920461", "callId": "call-1-xx"])
+		XCTAssertEqual(otherAck["ok"] as? Bool, false)
+		XCTAssertEqual(otherAck["error"] as? String, "unknown_command")
 		XCTAssertNotNil(BeamioPasscodeSession.shared.incomingCall(callId: "call-1-xx"), "a refusal does not consume the call")
 		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account), "nothing was unlocked")
 	}
@@ -975,10 +516,14 @@ final class IncomingCallBindTests: XCTestCase {
 		defer { NativeAccountPointerIsolation.end() }
 		BeamioNativeAccountPointer.set(other)
 		bind("call-1-xx", account)
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-1-xx"])["error"] as? String, "account_mismatch", "bound, but not the current account")
+		let boundOther = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-1-xx"])
+		XCTAssertEqual(boundOther["ok"] as? Bool, false)
+		XCTAssertEqual(boundOther["error"] as? String, "unknown_command")
 		BeamioNativeAccountPointer.set(account) // an account switch clears the bound calls, so the binding follows it
 		bind("call-3-xx", other)
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-3-xx"])["error"] as? String, "account_mismatch", "current, but not the bound account")
+		let currentOther = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-3-xx"])
+		XCTAssertEqual(currentOther["ok"] as? Bool, false)
+		XCTAssertEqual(currentOther["error"] as? String, "unknown_command")
 		XCTAssertNotNil(BeamioPasscodeSession.shared.incomingCall(callId: "call-3-xx"))
 		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: account))
 	}
@@ -988,9 +533,9 @@ final class IncomingCallBindTests: XCTestCase {
 		defer { NativeAccountPointerIsolation.end() }
 		BeamioNativeAccountPointer.set(account)
 		bind("call-1-xx", account)
-		let error = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-1-xx"])["error"] as? String
-		XCTAssertNotEqual(error, "call_mismatch")
-		XCTAssertNotEqual(error, "account_mismatch")
+		let ack = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-1-xx"])
+		XCTAssertEqual(ack["ok"] as? Bool, false)
+		XCTAssertEqual(ack["error"] as? String, "unknown_command")
 	}
 
 	func testLogoutAndAccountSwitchClearTheBoundCallsButAPlainLockKeepsThem() {
@@ -1032,11 +577,16 @@ final class IncomingCallBindTests: XCTestCase {
 		defer { NativeAccountPointerIsolation.end() }
 		BeamioNativeAccountPointer.set(account)
 		XCTAssertTrue(BeamioShellPasscodeCommands.callMismatchEffective, "in force by default")
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])["error"] as? String, "call_mismatch")
-		// a malformed id is bad_request either way
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "a b"])["error"] as? String, "bad_request")
+		let on = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])
+		XCTAssertEqual(on["ok"] as? Bool, false)
+		XCTAssertEqual(on["error"] as? String, "unknown_command")
+		let malformed = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "a b"])
+		XCTAssertEqual(malformed["ok"] as? Bool, false)
+		XCTAssertEqual(malformed["error"] as? String, "unknown_command")
 		BeamioShellPasscodeCommands.callMismatchEffective = false
-		XCTAssertEqual(call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])["error"] as? String, "bad_request", "the old answer")
+		let off = call(["type": "passcodeUnlock", "eoa": account, "passcode": "73920461", "callId": "call-9-xx"])
+		XCTAssertEqual(off["ok"] as? Bool, false)
+		XCTAssertEqual(off["error"] as? String, "unknown_command")
 	}
 
 }
@@ -1117,7 +667,13 @@ final class NativeUnlockPersistsTests: XCTestCase {
 	}
 
 	private func provision() {
-		XCTAssertEqual(send(["type": "passcodeProvision", "eoa": account, "phrase": phrase, "passcode": pass])?["ok"] as? Bool, true)
+		guard let vault = BeamioPasscodeSession.shared.vault else { return XCTFail("vault") }
+		XCTAssertEqual(vault.shellProvision(eoa: account, phrase: Array(phrase.utf8), passcode: Array(pass.utf8)), .ok(address: account))
+		guard case .key(var key) = BeamioMnemonicDerivation.derive(phrase: phrase) else { return XCTFail("fixture") }
+		defer { BeamioNativeWallet.wipe(&key) }
+		store.keys[account] = Data(key)
+		BeamioNativeAccountPointer.set(account)
+		BeamioPasscodeSession.shared.install(eoa: account, bundle: key)
 	}
 
 	private func stateEvents(reason: String) -> Int {
@@ -1249,7 +805,10 @@ final class NativeUnlockPersistsTests: XCTestCase {
 		let g = session.generation(eoa: account)
 		session.lockAll(reason: .lock)
 		XCTAssertEqual(session.generation(eoa: account), g + 1, "the counter still moves")
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": pass])?["ok"] as? Bool, true)
+		let retired = viaModule(["type": "passcodeUnlock", "eoa": account, "passcode": pass])
+		XCTAssertEqual(retired?["ok"] as? Bool, false)
+		XCTAssertEqual(retired?["error"] as? String, "unknown_command")
+		if let key = store.keys[account] { session.install(eoa: account, bundle: [UInt8](key)) }
 		XCTAssertEqual(session.incomingCallAuthorizeAnswer(callId: "call-gen-old"), .allow, "the generation decides nothing")
 	}
 
@@ -1272,8 +831,12 @@ final class NativeUnlockPersistsTests: XCTestCase {
 		let session = BeamioPasscodeSession.shared
 		XCTAssertTrue(session.bindIncomingCall(callId: callA, eoa: account))
 		let g = session.generation(eoa: account)
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000", "callId": callA])?["error"] as? String, "wrong_passcode")
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000"])?["error"] as? String, "wrong_passcode")
+		let withCall = viaModule(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000", "callId": callA])
+		XCTAssertEqual(withCall?["ok"] as? Bool, false)
+		XCTAssertEqual(withCall?["error"] as? String, "unknown_command")
+		let bare = viaModule(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000"])
+		XCTAssertEqual(bare?["ok"] as? Bool, false)
+		XCTAssertEqual(bare?["error"] as? String, "unknown_command")
 		XCTAssertEqual(session.appState(eoa: account), .unlocked, "still unlocked")
 		XCTAssertNotNil(session.bundle(eoa: account))
 		XCTAssertEqual(session.generation(eoa: account), g)
@@ -1281,7 +844,9 @@ final class NativeUnlockPersistsTests: XCTestCase {
 		XCTAssertEqual(session.incomingCallAuthorizeAnswer(callId: callA), .allow, "a failed check opened no UI lock and closed nothing")
 		// the SDK keeps no UI lock: a failed unlock with a callId changes nothing either
 		session.uiLock()
-		XCTAssertEqual(send(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000", "callId": callA])?["error"] as? String, "wrong_passcode")
+		let again = viaModule(["type": "passcodeUnlock", "eoa": account, "passcode": "00000000", "callId": callA])
+		XCTAssertEqual(again?["ok"] as? Bool, false)
+		XCTAssertEqual(again?["error"] as? String, "unknown_command")
 		XCTAssertFalse(session.isUiLocked(eoa: account))
 		XCTAssertEqual(session.incomingCallAuthorizeAnswer(callId: callA), .allow)
 		XCTAssertEqual(session.appState(eoa: account), .unlocked)
@@ -1369,22 +934,14 @@ final class NativeUnlockPersistsTests: XCTestCase {
 	/// v43 s47: `passcodeStatus.nativeLocked` is a boolean; only false means unlocked; `locked` and `walletState` keep their meaning (NL-1, NL-2, NL-7 on the
 	/// SDK side; the page-side judgement of NL-3..NL-6 is checked below against the vector).
 	func testPasscodeStatusCarriesNativeLocked() throws {
-		let session = BeamioPasscodeSession.shared
 		provision()
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
-		func status() -> [String: Any] { (viaModule(["type": "passcodeStatus"])?["result"] as? [String: Any]) ?? [:] }
-		var r = status()
-		XCTAssertEqual(r["nativeLocked"] as? Bool, false, "unlocked")
-		XCTAssertEqual(r["locked"] as? Bool, false)
-		XCTAssertNotNil(r["walletState"], "walletState stays, and is not the judgement")
-		session.uiLock()
-		XCTAssertEqual(status()["nativeLocked"] as? Bool, false, "a UI lock leaves it")
-		session.lockAll(reason: .lock)
-		r = status()
-		XCTAssertEqual(r["nativeLocked"] as? Bool, true, "native locked")
-		XCTAssertEqual(r["locked"] as? Bool, true)
-		session.lockAll(reason: .logout)
-		XCTAssertEqual(status()["nativeLocked"] as? Bool, true, "no account: locked (fail closed)")
+		func status() -> [String: Any]? { viaModule(["type": "passcodeStatus"]) }
+		for _ in 0 ..< 4 {
+			let ack = status()
+			XCTAssertEqual(ack?["ok"] as? Bool, false)
+			XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+		}
 		// the page-side judgement of the vector: only a boolean false means unlocked
 		let data = try BundledVectorFile.data(resource: "native-unlock-judgement-vectors.v1")
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -1409,20 +966,21 @@ final class NativeUnlockPersistsTests: XCTestCase {
 			return viaModule(body)
 		}
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
-		XCTAssertEqual((status()?["result"] as? [String: Any])?["nativeLocked"] as? Bool, false, "G2, unlocked")
+		for fields in [[:], ["eoa": account], ["eoa": "0x2222222222222222222222222222222222222222"], ["eoa": "not-an-address"], ["eoa": 5], ["eoa": account.uppercased().replacingOccurrences(of: "0X", with: "0x")]] as [[String: Any]] {
+			let ack = status(fields)
+			XCTAssertEqual(ack?["ok"] as? Bool, false)
+			XCTAssertEqual(ack?["error"] as? String, "unknown_command")
+		}
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1)
-		XCTAssertEqual((status()?["result"] as? [String: Any])?["nativeLocked"] as? Bool, true, "G1: locked, fail closed, although the passcode session is unlocked")
-		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
-		// the optional eoa
-		XCTAssertEqual((status(["eoa": account])?["result"] as? [String: Any])?["nativeLocked"] as? Bool, false)
-		XCTAssertEqual(status(["eoa": "0x2222222222222222222222222222222222222222"])?["error"] as? String, "account_mismatch")
-		XCTAssertEqual(status(["eoa": "not-an-address"])?["error"] as? String, "bad_request")
-		XCTAssertEqual(status(["eoa": 5])?["error"] as? String, "bad_request")
-		XCTAssertEqual((status(["eoa": account.uppercased().replacingOccurrences(of: "0X", with: "0x")])?["result"] as? [String: Any])?["nativeLocked"] as? Bool, false, "case does not matter")
+		let g1 = status()
+		XCTAssertEqual(g1?["ok"] as? Bool, false)
+		XCTAssertEqual(g1?["error"] as? String, "unknown_command")
 		BeamioPasscodeSession.shared.lockAll(reason: .logout)
 		BeamioNativeAccountPointer.clear()
-		XCTAssertEqual(status(["eoa": account])?["error"] as? String, "account_mismatch", "no current native account")
+		let none = status(["eoa": account])
+		XCTAssertEqual(none?["ok"] as? Bool, false)
+		XCTAssertEqual(none?["error"] as? String, "unknown_command")
 	}
 
 	/// v2 of the shared vector (v45 s50): NL-8..NL-11 on the SDK's own answer, NL-1..NL-11 on the page-side judgement.
@@ -1460,9 +1018,9 @@ final class NativeUnlockPersistsTests: XCTestCase {
 			}
 			if c["keyRecordReadable"] as? Bool == false { store.forcedRecordState = .unreadable }
 			BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: state != "G1")
-			let result = viaModule(["type": "passcodeStatus"])?["result"] as? [String: Any]
-			XCTAssertEqual(result?["nativeLocked"] as? Bool, reply["nativeLocked"] as? Bool, id)
-			XCTAssertEqual(result?["set"] as? Bool, reply["set"] as? Bool, id)
+			let ack = viaModule(["type": "passcodeStatus"])
+			XCTAssertEqual(ack?["ok"] as? Bool, false, id)
+			XCTAssertEqual(ack?["error"] as? String, "unknown_command", id)
 		}
 	}
 

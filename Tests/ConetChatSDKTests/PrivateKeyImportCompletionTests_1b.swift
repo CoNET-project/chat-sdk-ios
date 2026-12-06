@@ -94,11 +94,10 @@ final class PrivateKeyImportCompletionTestsIndependent: XCTestCase {
 			XCTAssertEqual(store.keys[eoa]?.count, 32, "\(id): the derived key is written and read back")
 
 			// After the import the device holds the record, and this session has not completed init: G1.
-			// NO_PASSCODE: set false, locked false, and the record is present (device-level, hasKey true).
-			let status = send(["type": "passcodeStatus", "reqId": 1])?["result"] as? [String: Any]
-			XCTAssertEqual(status?["set"] as? Bool, false, "\(id): NO_PASSCODE, set")
-			XCTAssertEqual(status?["locked"] as? Bool, false, "\(id): NO_PASSCODE, locked")
-			XCTAssertEqual(status?["hasKey"] as? Bool, true, "\(id): the native record is present")
+			// passcodeStatus is a retired bridge name.
+			let status = send(["type": "passcodeStatus", "reqId": 1])
+			XCTAssertEqual(status?["ok"] as? Bool, false, id)
+			XCTAssertEqual(status?["error"] as? String, "unknown_command", id)
 			// Before init the wallet and the chat answer `not_ready`, not `no_key` (the record exists).
 			XCTAssertEqual(send(["type": "walletAddress", "reqId": 2])?["error"] as? String, "not_ready", "\(id): G1 before init")
 

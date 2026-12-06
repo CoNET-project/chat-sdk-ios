@@ -292,8 +292,11 @@ final class DeliveryReceiptTests: XCTestCase {
 	func testDR21_theCapabilityIsDeclaredAndItsPartsHold() throws {
 		let caps = BeamioConetChatProtocol.capabilities
 		XCTAssertEqual(caps.filter { $0 == "receipt.delivery.v1" }.count, 1)
-		XCTAssertEqual(caps.firstIndex(of: "receipt.delivery.v1"), caps.firstIndex(of: "wallet.passcode.v1")! + 1)
-		XCTAssertTrue((BeamioConetChatProtocol.helloResult()["capabilities"] as? [String] ?? []).contains("receipt.delivery.v1"))
+		XCTAssertFalse(caps.contains("wallet.passcode.v1"))
+		XCTAssertEqual(caps.firstIndex(of: "receipt.delivery.v1"), caps.firstIndex(of: "identity.native-keys.v1")! + 1)
+		let helloCaps = BeamioConetChatProtocol.helloResult()["capabilities"] as? [String] ?? []
+		XCTAssertFalse(helloCaps.contains("wallet.passcode.v1"))
+		XCTAssertTrue(helloCaps.contains("receipt.delivery.v1"))
 		// the promised parts: answer and eoa check, whitelist, dedupe, in-flight limit, queue limit, clear (each also has its own DR case)
 		XCTAssertEqual(setRoutes(eoa: nil, routes: [])?["error"] as? String, "bad_request")
 		XCTAssertNil(BeamioConetChatModule.receiptEligibleSendId(plaintext: message(sendId: "S", extra: ["type": "x"])))

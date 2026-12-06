@@ -173,36 +173,34 @@ final class NativeWalletStateTests: XCTestCase {
 
 	// MARK: passcodeStatus wiring (AD-16)
 
-	/// `passcodeStatus` keeps its three fields and adds `walletState`, with no key material.
+	/// `passcodeStatus` is a retired bridge name.
 	func testPasscodeStatusAddsTheWalletStateAndNoMaterial() {
-		// a valid account (its key and the mnemonic that derives it): a key alone is no account since Y.163 items 31 and 32, and its walletState is absent
 		let store = MemoryNativeKeyStore()
 		let eoa = ValidTestAccounts.install(store).eoa
 		BeamioNativeWallet.keyStore = store
 		BeamioNativeAccountPointer.set(eoa)
-		let result = passcodeStatus()
-		XCTAssertEqual(Set(result.keys), ["set", "locked", "hasKey", "walletState", "nativeLocked"])
-		XCTAssertEqual(result["walletState"] as? String, "present")
-		XCTAssertEqual(result["hasKey"] as? Bool, true)
+		let ack = passcodeAck()
+		XCTAssertEqual(ack["ok"] as? Bool, false)
+		XCTAssertEqual(ack["error"] as? String, "unknown_command")
 	}
 
-	/// No pointer and no key: absent, and hasKey is false.
+	/// No pointer and no key: the retired name is still unknown_command.
 	func testPasscodeStatusWithNoKeyIsAbsent() {
 		BeamioNativeWallet.keyStore = MemoryNativeKeyStore()
-		let result = passcodeStatus()
-		XCTAssertEqual(result["walletState"] as? String, "absent")
-		XCTAssertEqual(result["hasKey"] as? Bool, false)
+		let ack = passcodeAck()
+		XCTAssertEqual(ack["ok"] as? Bool, false)
+		XCTAssertEqual(ack["error"] as? String, "unknown_command")
 	}
 
-	private func passcodeStatus() -> [String: Any] {
-		var result: [String: Any] = [:]
+	private func passcodeAck() -> [String: Any] {
+		var ack: [String: Any] = [:]
 		let done = expectation(description: "passcodeStatus ack")
 		BeamioConetChatModule.chatModuleCommand(["type": "passcodeStatus", "reqId": 7], emit: { event in
 			guard let inner = event["event"] as? [String: Any], inner["type"] as? String == "ack" else { return }
-			result = inner["result"] as? [String: Any] ?? [:]
+			ack = inner
 			done.fulfill()
 		})
 		wait(for: [done], timeout: 5)
-		return result
+		return ack
 	}
 }

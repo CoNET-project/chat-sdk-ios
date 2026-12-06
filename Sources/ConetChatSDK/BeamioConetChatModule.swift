@@ -206,12 +206,11 @@ public enum BeamioConetChatModule {
 		"historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
 		"historyReportLayout", "historyVerifyImport", "identityPublic", "init", "issueGroupRoster", "issueGroupTombstone",
 		"mailboxCommand", "nativeAccountCreateOpen", "nativeRecoveryOpen", "nodesResponse", "ownMailboxCommand",
-		"passcodeRun", "passcodeStatus", "pause", "pgpDecryptInbound", "pgpMigrate", "provisionIdentity", "queryNativeWake",
+		"passcodeRun", "pause", "pgpDecryptInbound", "pgpMigrate", "provisionIdentity", "queryNativeWake",
 		"queryPresence", "resume", "send", "sendGroup", "setNodes", "setRoutes", "shellRecordRead", "shellRecordWrite", "voiceFrame",
 		"voiceListen", "voiceUnlisten", "walletAddress", "walletStatus", "walletTransferStatus",
 		"walletTransferSwitched", "chatRouteRegister",
 		"voiceEphemeralRegister", "voiceEphemeralSeal", "voiceEphemeralPrepare", "voiceEphemeralForget",
-		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide",
 		"nativeIdentityCheck", "accountCleanupOld", "accountCreateRegister",
 	]
 
@@ -223,13 +222,12 @@ public enum BeamioConetChatModule {
 		"historyImportBatch", "historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
 		"historyReportLayout", "historySign", "historyVerifyImport", "identityPublic", "init", "issueGroupRoster",
 		"issueGroupTombstone", "mailboxCommand", "nativeAccountCreateOpen", "nativeRecoveryOpen", "nodesResponse",
-		"ownMailboxCommand", "passcodeRun", "passcodeStatus", "pause", "pgpDecryptInbound", "pgpIdentityCreate",
+		"ownMailboxCommand", "passcodeRun", "pause", "pgpDecryptInbound", "pgpIdentityCreate",
 		"pgpMigrate", "pgpRestore", "pgpRestoreEvaluate", "provisionIdentity", "queryNativeWake", "queryPresence",
 		"resume", "send", "sendGroup", "setNodes", "setRoutes", "shellRecordRead", "shellRecordWrite", "voiceFrame",
 		"voiceListen", "voiceUnlisten", "walletAddress", "walletSendTransaction", "walletSignMessage", "walletSignTypedData",
 		"walletSignUserOp", "walletStatus", "walletTransfer", "walletTransferStatus", "walletTransferSwitched",
 		"voiceEphemeralRegister", "voiceEphemeralSeal", "voiceEphemeralPrepare", "voiceEphemeralForget",
-		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide",
 		"nativeIdentityCheck",
 	]
 
@@ -291,8 +289,6 @@ public enum BeamioConetChatModule {
 	/// `pgpMigrate` judges its own gate, after the key-field refusal (R-02 is answered at G0 too).
 	static let gateExemptCommands: Set<String> = [
 		"hello", "pause", "resume", "destroy", "nativeRecoveryOpen", "nativeAccountCreateOpen", "pgpMigrate",
-		// the shell passcode commands (frozen protocol §12): reachable at G0 and while locked.
-		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide",
 		// the record commands are judged in BeamioShellRecord, for both channels: not_ready at G1, and at G0 the imported
 		// copy decides. Other commands keep the gate of.
 		"shellRecordRead", "shellRecordWrite",
@@ -315,7 +311,7 @@ public enum BeamioConetChatModule {
 		"historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign", "walletAddress", "walletSignTypedData",
 		"walletSignMessage", "walletSendTransaction", "walletTransfer", "walletSignUserOp", "pgpRestoreEvaluate", "pgpRestore", "pgpIdentityCreate",
 	]
-	static let statusCommands: Set<String> = ["walletStatus", "passcodeStatus"]
+	static let statusCommands: Set<String> = ["walletStatus"]
 	/// The native deletions. They need the session (G2) like `historyOpenConversation`, and a refused origin is not processed.
 	static let historyDeleteCommands: Set<String> = ["historyDeleteMessage", "historyDeleteConversation"]
 	/// The history reads that a storage-derived Locked answers as a business result: ok, `source` not_ready, no data.
@@ -853,19 +849,6 @@ public enum BeamioConetChatModule {
 			emitEvent(syncAnswer)
 			return
 		}
-		// The shell passcode commands (frozen protocol §12) are answered on their own route: no gate, no key-state refusal, and the account lock
-		// does not stop them (they are the way to unlock, to set and to repair). Their own field set and reqId range are checked inside.
-		if BeamioShellPasscodeCommands.names.contains(type) {
-			// Reachable at G0 and while locked only. At G1 (a session start in progress, the account not established) the five commands answer not_ready;
-			// passcodeStatus keeps its read-only answer at G1 (frozen protocol §12; vector G1-NK-S2).
-			if nativeGate() == .g1 {
-				let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) ?? NSNull()
-				emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready"))
-				return
-			}
-			BeamioShellPasscodeCommands.handle(body) { emitEvent($0) }
-			return
-		}
 		// 25.52Y.70, Y.75, Y.83 and Y.88 (takeover): with the snapshot unknown or a storage-derived lock, each command is answered by its class.
 		// E5.1-1: a PHRASE_ONLY residue (pointer set, key record absent, phrase readable) answers the family commands not_ready, once. walletStatus keeps its
 		// own answer (locked with phrase_only in a ready session, G1 form otherwise).
@@ -906,11 +889,6 @@ public enum BeamioConetChatModule {
 		// parameters, then execution. A missing or invalid reqId is answered bad_request with reqId null (T-179); the integer 0 is valid.
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			answer(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
-			return
-		}
-		if let stray = BeamioShellPasscodeCommands.strayCredentialField(type: type, body: body) {
-			// only the six passcode commands may carry phrase / passcode / oldPasscode / newPasscode (frozen protocol §1.6). Names only.
-			answer(["type": "ack", "reqId": echo, "ok": false, "error": "key_over_bridge_refused", "field": stray])
 			return
 		}
 		if let hit = credentialFieldHit(type: type, body: body) {
@@ -1143,8 +1121,6 @@ public enum BeamioConetChatModule {
 			accountCleanupOld(body)
 		case "accountCreateRegister":
 			accountCreateRegister(body)
-		case "passcodeStatus":
-			passcodeStatus(body)
 		case "passcodeRun":
 			passcodeRun(body)
 		case "provisionIdentity":
@@ -2948,7 +2924,7 @@ public enum BeamioConetChatModule {
 	])
 
 	/// Y.88 A (takeover): the lifecycle and status commands keep their answer under an unknown snapshot or a storage-derived lock.
-	static let lifecycleAndStatusNames: Set<String> = ["hello", "pause", "resume", "destroy", "passcodeStatus"]
+	static let lifecycleAndStatusNames: Set<String> = ["hello", "pause", "resume", "destroy"]
 
 	/// Y.88 B, C and E, with 25.52Y.83 (takeover): these names answer not_ready once under a storage-derived lock. Under an unknown snapshot
 	/// every known name that is not in class A answers not_ready once. The page opens (B), the families and identityPublic (C), and the names
@@ -3742,8 +3718,6 @@ public enum BeamioConetChatModule {
 		ack(body["reqId"] as? Int ?? -1, ok: false, error: "not_supported")
 	}
 
-	/// `passcodeStatus`: `set`, `locked` and `hasKey`, and `walletState` (additive). No record: the three are false.
-	/// `hasKey` is device-level: false in G0, true in G1 and G2. `set` and `locked` follow the record's account.
 	/// The public addresses of the keys held: lower case, unique, sorted. nil when any key is unreadable or the enumeration fails (fail closed).
 	private static func accountSelectEntries() -> [String]? {
 		// Y.163 第 31、32、34(3) 項: the accounts are the valid mnemonics. An invalid or unreadable mnemonic, or a failed listing, is nil.
@@ -3761,57 +3735,7 @@ public enum BeamioConetChatModule {
 		return pointer.isEmpty || pointer == eoa ? eoa : nil
 	}
 
-	private static func passcodeStatus(_ body: [String: Any]) {
-		let reqId = body["reqId"] as? Int ?? -1
-		// method Y: the account of a v3 envelope is present and locked until the page sends the passcode with its envelope; a restart locks it again.
-		if let cipher = cipherAccountOfDevice() {
-			if let asked = body["eoa"] {
-				guard let text = asked as? String, let normalized = BeamioShellPasscodeCommands.normalizedEoa(text) else {
-					ack(reqId, ok: false, error: "bad_request")
-					return
-				}
-				guard normalized == cipher else {
-					ack(reqId, ok: false, error: "account_mismatch")
-					return
-				}
-			}
-			let unlocked = BeamioCipherUnlock.isUnlocked(eoa: cipher)
-			ack(reqId, ok: true, result: ["set": true, "locked": !unlocked, "hasKey": true, "walletState": BeamioNativeWalletStateResolver.current().state.rawValue,
-			                              "nativeLocked": !unlocked])
-			return
-		}
-		let account = recordAccount() ?? ""
-		// v45 s50: an optional `eoa` names the account the page asks about; another account than the current native one is `account_mismatch`
-		// (a value that is not an address is `bad_request`).
-		if let asked = body["eoa"] {
-			guard let text = asked as? String, let normalized = BeamioShellPasscodeCommands.normalizedEoa(text) else {
-				ack(reqId, ok: false, error: "bad_request")
-				return
-			}
-			guard normalized == account.lowercased() else {
-				ack(reqId, ok: false, error: "account_mismatch")
-				return
-			}
-		}
-		let state = account.isEmpty ? BeamioPasscodeAppState.noPasscode : BeamioPasscodeSession.shared.appState(eoa: account)
-		guard state != .unknown else {
-			ack(reqId, ok: false, error: "unavailable")
-			return
-		}
-		// (additive): the state of the native store, from the pointer and the enumeration. The state only, never material.
-		let walletState = BeamioNativeWalletStateResolver.current().state.rawValue
-		// v43 s47: `nativeLocked` is the one field the page reads for "the native session is unlocked" (only `false` means unlocked). `locked` keeps its
-		// meaning. A locked passcode session is locked; an unlocked one is not; no passcode set is unlocked only when the key record is readable.
-		let nativeLocked: Bool
-		switch state {
-		case .unlocked: nativeLocked = nativeGate() == .g1
-		// v45 s50: while the session start is not complete (G1) it is locked, fail closed; the readable record decides only outside G1
-		case .noPasscode: nativeLocked = account.isEmpty || nativeGate() == .g1 || BeamioNativeWallet.keyStore.keyRecordState(eoa: account) != .present
-		default: nativeLocked = true
-		}
-		ack(reqId, ok: true, result: ["set": state != .noPasscode, "locked": state == .locked, "hasKey": !account.isEmpty, "walletState": walletState,
-		                              "nativeLocked": nativeLocked])
-	}
+	// passcodeStatus retired (Peter J246 / D74续6): bridge answers unknown_command.
 
 	/// `passcodeRun {mode, copy}`: the shell's overlay runs the flow. The answer is the result code only.
 	/// The cleanup environment of the command. The product's own; a test replaces it with an in-memory one.

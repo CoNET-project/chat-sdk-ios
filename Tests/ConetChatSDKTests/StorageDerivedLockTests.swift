@@ -194,7 +194,7 @@ final class StorageDerivedLockTests: XCTestCase {
 		XCTAssertEqual(store.items, itemsBefore, "the commit mark is kept")
 	}
 
-	/// Y.88 class A (storage lock): hello and passcodeStatus keep their normal answers.
+	/// Y.88 class A (storage lock): hello keeps its answer. passcodeStatus is unknown_command.
 	func testClassAKeepsItsAnswersUnderTheStorageLock() {
 		let store = MarkStore()
 		store.keys[account] = keyData
@@ -204,7 +204,7 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		XCTAssertEqual(BeamioNativeKeySnapshot.current()?.storageLock, .markerMissing)
 		XCTAssertEqual(answer(send(["type": "hello", "reqId": 9940]), 9940).contains("not_ready"), false, "hello is answered before the gate")
-		XCTAssertFalse(answer(send(["type": "passcodeStatus", "reqId": 9941]), 9941).contains("\"error\":\"not_ready\""))
+		XCTAssertEqual(answer(send(["type": "passcodeStatus", "reqId": 9941]), 9941), #"{"error":"unknown_command","ok":false,"reqId":9941,"type":"ack"}"#)
 	}
 
 	/// Y.88 class D (storage lock): a history read answers ok with source not_ready and no data (25.52DL).

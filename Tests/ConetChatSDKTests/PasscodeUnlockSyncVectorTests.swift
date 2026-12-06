@@ -116,7 +116,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		XCTAssertEqual(currentCipherEoa(), syn.eoa, "MS-01: the record is still the v3 envelope")
 		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 		assertSigns(syn.eoa, "MS-01")
-		XCTAssertEqual(result(command("passcodeStatus"))["nativeLocked"] as? Bool, false, "MS-01: passcodeStatus.nativeLocked is false")
+		let ms01Status = command("passcodeStatus")
+		XCTAssertEqual(ms01Status["ok"] as? Bool, false, "MS-01")
+		XCTAssertEqual(ms01Status["error"] as? String, "unknown_command", "MS-01")
 	}
 
 	/// MS-02 (r1, decision 1): after MS-01 the page sends the plaintext phrase of A: the UI holds no passcode, so the plaintext is saved and made current; the envelope stays.
@@ -286,8 +288,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		XCTAssertEqual(result(preread)["code"] as? String, "ok")
 		let stored = result(preread)["cipher"] as? [String: Any]
 		XCTAssertEqual(stored.map { NSDictionary(dictionary: $0) }, NSDictionary(dictionary: env), "MS-10: the same envelope")
-		let status = result(command("passcodeStatus"))
-		XCTAssertEqual(status["nativeLocked"] as? Bool, true)
+		let status = command("passcodeStatus")
+		XCTAssertEqual(status["ok"] as? Bool, false, "MS-10")
+		XCTAssertEqual(status["error"] as? String, "unknown_command", "MS-10")
 		let wallet = result(command("walletStatus"))
 		XCTAssertEqual(wallet["status"] as? String, "not_ready")
 		XCTAssertEqual(wallet["notReadyReason"] as? String, "passcode_not_provided")
@@ -302,9 +305,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let wallet = result(command("walletStatus"))
 		XCTAssertEqual(wallet["status"] as? String, "not_ready")
 		XCTAssertEqual(wallet["notReadyReason"] as? String, "passcode_not_provided")
-		let status = result(command("passcodeStatus"))
-		XCTAssertEqual(status["hasKey"] as? Bool, true)
-		XCTAssertEqual(status["nativeLocked"] as? Bool, true)
+		let status = command("passcodeStatus")
+		XCTAssertEqual(status["ok"] as? Bool, false, "MS-11")
+		XCTAssertEqual(status["error"] as? String, "unknown_command", "MS-11")
 		let address = command("walletAddress")
 		XCTAssertEqual(address["ok"] as? Bool, false)
 		XCTAssertNotEqual(address["error"] as? String, "no_key", "MS-11: never no_key for a present envelope")

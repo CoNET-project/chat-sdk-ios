@@ -158,7 +158,7 @@ final class NoKeyRejectVectorTests: XCTestCase {
 	// MARK: - The gate does not refuse a native-key account
 
 	/// The gate is for accounts with no record only. With a key for the account, `walletStatus` answers its state and the
-	/// account key (eoa + ":default", D5), and `passcodeStatus` reports `hasKey: true`.
+	/// account key (eoa + ":default", D5). `passcodeStatus` is a retired bridge name.
 	func testWithANativeKeyTheExemptStatusQueriesAnswer() {
 		store.keys[accountWithKey] = Data(repeating: 0x11, count: 32)
 		BeamioConetChatSignBroker.setSignerEoa(accountWithKey)
@@ -166,8 +166,9 @@ final class NoKeyRejectVectorTests: XCTestCase {
 		let status = dispatch(["type": "walletStatus", "reqId": 6001]).first?["result"] as? [String: Any]
 		XCTAssertEqual(status?["status"] as? String, "unlocked")
 		XCTAssertEqual(status?["accountKey"] as? String, accountWithKey + ":default")
-		let passcode = dispatch(["type": "passcodeStatus", "reqId": 6002]).first?["result"] as? [String: Any]
-		XCTAssertEqual(passcode?["hasKey"] as? Bool, true)
+		let passcode = dispatch(["type": "passcodeStatus", "reqId": 6002]).first
+		XCTAssertEqual(passcode?["ok"] as? Bool, false)
+		XCTAssertEqual(passcode?["error"] as? String, "unknown_command")
 	}
 
 	/// With the account's key present the gate is open: an unlisted name gets `unknown_command`, as before (the no-key

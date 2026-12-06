@@ -283,10 +283,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	func testPasscodeStatusReportsNoRecordAsAllFalse() {
 		enter(.coldStart)
-		let result = dispatch(["type": "passcodeStatus", "reqId": 5002]).first?["result"] as? [String: Any]
-		XCTAssertEqual(result?["set"] as? Bool, false)
-		XCTAssertEqual(result?["locked"] as? Bool, false)
-		XCTAssertEqual(result?["hasKey"] as? Bool, false)
+		let ack = dispatch(["type": "passcodeStatus", "reqId": 5002]).first
+		XCTAssertEqual(ack?["ok"] as? Bool, false)
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
 	}
 
 	/// A private key in an identity command is refused as `key_over_bridge_refused` before the gate, in every state (step 2). `send` is not
@@ -339,16 +338,21 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	/// The allowed names of the vector are not gated in the no-key state: no `no_key` answer.
 	func testTheAllowedNamesAreNotGatedInTheNoKeyState() throws {
-		let allowed = try vectorUnwrap { try vectorRoot()["allowedUnderNoKey"] as? [String] }
-		XCTAssertEqual(Set(allowed), ["destroy", "hello", "nativeAccountCreateOpen", "nativeMnemonicPreread", "nativeRecoveryOpen", "passcodeStatus", "pause", "resume", "walletStatus"])
+		let loaded = try vectorUnwrap { try vectorRoot()["allowedUnderNoKey"] as? [String] }
+		let allowed = Set(loaded).subtracting(["passcodeStatus"])
+		XCTAssertEqual(allowed, ["destroy", "hello", "nativeAccountCreateOpen", "nativeMnemonicPreread", "nativeRecoveryOpen", "pause", "resume", "walletStatus"])
 		// The recovery page is registered: without a host, nativeRecoveryOpen answers not_supported.
 		BeamioNativeRecovery.onRecoveryRequired = { _ in true }
 		defer { BeamioNativeRecovery.onRecoveryRequired = nil }
 		enter(.coldStart)
-		for (index, name) in allowed.enumerated() {
+		for (index, name) in allowed.sorted().enumerated() {
 			let events = dispatch(["type": name, "reqId": 8000 + index])
 			XCTAssertFalse(events.contains { ($0["error"] as? String) == "no_key" }, "\(name): an allowed name is not refused with no_key")
+			XCTAssertFalse(events.contains { ($0["error"] as? String) == "unknown_command" }, "\(name) is still a command")
 		}
+		let retired = dispatch(["type": "passcodeStatus", "reqId": 8099]).first
+		XCTAssertEqual(retired?["ok"] as? Bool, false)
+		XCTAssertEqual(retired?["error"] as? String, "unknown_command")
 		// The loop above opened the page once; close it first, since a second open while one is pending is not_available.
 		BeamioNativeRecovery.finish(.cancelled)
 		// nativeRecoveryOpen acknowledges (.2) and carries no data.

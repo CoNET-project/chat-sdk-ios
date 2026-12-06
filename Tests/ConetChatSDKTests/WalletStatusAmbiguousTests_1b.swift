@@ -80,7 +80,8 @@ final class WalletStatusAmbiguousTestsIndependent: SecurityFakeTestCase {
 
 	func testPasscodeStatusWalletStateIsNotReadyWithSeveralKeys() {
 		useTwoAccounts()
-		let result = ack("passcodeStatus")["result"] as? [String: Any] ?? [:]
-		XCTAssertEqual(result["walletState"] as? String, "not_ready")
+		let status = ack("passcodeStatus")
+		XCTAssertEqual(status["ok"] as? Bool, false)
+		XCTAssertEqual(status["error"] as? String, "unknown_command")
 	}
 }

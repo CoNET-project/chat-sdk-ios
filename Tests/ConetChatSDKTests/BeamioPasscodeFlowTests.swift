@@ -303,14 +303,14 @@ final class BeamioPasscodeBridgeTests: XCTestCase {
 			}
 		})
 		wait(for: [done], timeout: 5)
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["set"] as? Bool, false)
+		XCTAssertEqual(ack?["ok"] as? Bool, false)
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
 	}
 
 	func testStatusOfAnAccountWithoutAPasscode() {
 		let ack = runBridge(["type": "passcodeStatus", "reqId": 1])
-		XCTAssertEqual(ack?["ok"] as? Bool, true)
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["set"] as? Bool, false)
-		XCTAssertEqual((ack?["result"] as? [String: Any])?["locked"] as? Bool, false, "NO_PASSCODE: locked is false (P-STATUS)")
+		XCTAssertEqual(ack?["ok"] as? Bool, false)
+		XCTAssertEqual(ack?["error"] as? String, "unknown_command")
 	}
 
 	func testRunReturnsTheCodeOfThePresenterAndTheBackoffSeconds() {

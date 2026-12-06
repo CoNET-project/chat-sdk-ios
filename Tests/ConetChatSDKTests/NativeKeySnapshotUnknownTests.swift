@@ -103,7 +103,7 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 		XCTAssertFalse(BeamioNativeKeySnapshot.isKnown)
 	}
 
-	/// Y.88 class A (unknown snapshot): hello and passcodeStatus keep their normal answers; they are not not_ready.
+	/// Y.88 class A (unknown snapshot): hello keeps its answer. passcodeStatus is unknown_command.
 	func testClassALifecycleAndStatusKeepTheirAnswersWhileUnknown() {
 		BeamioNativeWallet.keyStore = CountingStore(account: account, key: keyData)
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
@@ -112,7 +112,7 @@ final class NativeKeySnapshotUnknownTests: XCTestCase {
 		let hello = send(["type": "hello", "reqId": 9720])
 		XCTAssertEqual(hello.filter { $0["type"] as? String == "ack" && $0["reqId"] as? Int == 9720 }.first?["ok"] as? Bool, true, "hello answers ok")
 		let status = send(["type": "passcodeStatus", "reqId": 9721])
-		XCTAssertNotEqual(answer(status, 9721), #"{"error":"not_ready","ok":false,"reqId":9721,"type":"ack"}"#, "passcodeStatus is not not_ready")
+		XCTAssertEqual(answer(status, 9721), #"{"error":"unknown_command","ok":false,"reqId":9721,"type":"ack"}"#)
 	}
 
 	/// Whole-history read keeps the PWA array shape under an unknown snapshot.

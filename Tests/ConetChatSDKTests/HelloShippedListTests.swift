@@ -23,7 +23,6 @@ final class HelloShippedListTests: XCTestCase {
 		"layout.cache.v1",
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
-		"wallet.passcode.v1",
 		"receipt.delivery.v1",
 		"identity.first.status.v1",
 		"voiceCallV4",
@@ -36,12 +35,15 @@ final class HelloShippedListTests: XCTestCase {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
-		XCTAssertEqual(Self.shippedIosList.count, 21)
+		XCTAssertEqual(Self.shippedIosList.count, 20)
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
+		XCTAssertFalse(Self.shippedIosList.contains(BeamioConetChatProtocol.passcodeCapability))
 		#else
 		XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(Self.shippedIosList.count)), Self.shippedIosList)
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatProtocol.passcodeCapability))
 		#endif
 	}
 
@@ -53,7 +55,14 @@ final class HelloShippedListTests: XCTestCase {
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
-		XCTAssertEqual(ios["capabilities"] as? [String], Array(Self.shippedIosList.prefix(18)), "the chat daemon vector stays at its own baseline")
+		// Parent chat-daemon baseline (frozen SHA above) still lists wallet.passcode.v1; shipped iOS hello no longer does (D74续6).
+		let chatDaemonIosBaseline: [String] = [
+			"identity.provision", "signing.local", "lifecycle.daemon", "inbound.deferAck", "inbound.generation.v1",
+			"history.v2", "call.control", "voice.delegated", "presence.query", "mailbox.command", "send.mailboxWrap",
+			"history.local.v1", "history.page.v1", "layout.cache.v1", "identity.kpresent.v1", "identity.native-keys.v1",
+			"wallet.passcode.v1", "receipt.delivery.v1",
+		]
+		XCTAssertEqual(ios["capabilities"] as? [String], chatDaemonIosBaseline, "the chat daemon vector stays at its own baseline")
 	}
 
 	/// Pins the frozen hello capability vector: iOS release must omit local-first and match releaseCount (D79 negctl3).

@@ -36,10 +36,8 @@ public enum BeamioConetChatProtocol {
 		// 25.52Y.93 第 2 条, 25.52Y.121 第 1 条: the native key pair is declared together, kpresent first, in every build (Release included).
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
-		// The shell passcode protocol (PROTOCOL-shell-passcode-v1, frozen SHA-256 adb8b71a…, §1.5): declared in every build.
-		// A build without it fails closed on the page (a release blocker), . Declared only because the
-		// six commands (BeamioShellPasscodeCommands) are implemented and tested.
-		BeamioConetChatProtocol.passcodeCapability,
+		// wallet.passcode.v1 retired (Peter J246 / D74续6): passcode set/unlock/change/disable/status run in PWA only;
+		// SDK accepts pwaWalletSync (phrase or v3 cipher+passcode). Six bridge commands answer unknown_command.
 		// Native delivery receipts: declared only because setRoutes validation and answers, the eoa check,
 		// the whitelist, the (from, sendId) and armorHash dedupe, the two in-flight places, the 128 / 10-minute queue, the locks and the clear
 		// are all implemented and tested (DeliveryReceiptTests, DR-01..18). Never remove one of them without removing this name.
@@ -53,7 +51,7 @@ public enum BeamioConetChatProtocol {
 		BeamioWindowWallet.walletCredentialCapability,
 	]
 
-	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.
+	/// Retired capability name (Peter J246 / D74续6). Kept as a string constant so tests can assert it is absent from hello.
 	public static let passcodeCapability = "wallet.passcode.v1"
 
 	/// The capability of the native delivery receipt. The page sends `setRoutes` and skips its own receipt only when hello declares it.
