@@ -49,7 +49,7 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 	private var savedHost: (() -> Bool)?
 	private var transportCalls = 0
 	private var hostCalls = 0
-	private var store = NativeAccountCreateTests.CreateKeyStore()
+	private var store = NativeAccountCreateKeyStore()
 	private var events: [[String: Any]] = []
 
 	override func setUp() {
@@ -68,7 +68,7 @@ final class BeamioAccountBindingMockTests: XCTestCase {
 		BeamioAccountBindingLookup.localState = { _ in (present: false, unreadable: false) }
 		BeamioAccountBindingLookup.deviceK = { false }
 		BeamioAccountBindingLookup.transport = BeamioAccountBindingLookup.defaultTransport
-		store = NativeAccountCreateTests.CreateKeyStore()
+		store = NativeAccountCreateKeyStore()
 		BeamioNativeWallet.keyStore = store
 		BeamioNativeAccountPointer.clear()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)

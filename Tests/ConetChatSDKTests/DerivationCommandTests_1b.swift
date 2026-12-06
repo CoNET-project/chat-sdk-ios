@@ -104,6 +104,25 @@ final class DerivationCommandTestsIndependent: XCTestCase {
 		XCTAssertEqual(events.first?["error"] as? String, "unknown_channel")
 	}
 
+	func testEphemeralSignRefusesMalformedInputs() {
+		// the channel key is made and registered natively by the product command (no test seam)
+		XCTAssertEqual(dispatch(["type": "voiceEphemeralRegister", "reqId": 9003, "sid": sid,
+		                         "expiresAt": Int(Date().timeIntervalSince1970) + 600]).first?["ok"] as? Bool, true)
+		let base: [String: Any] = ["type": "ephemeralSign", "reqId": 9004, "sid": sid, "wk": wk,
+		                           "relayKeyId": "SYN-PGPKEYID-A-0001", "timestamp": 1762992000]
+		var uppercaseSid = base
+		uppercaseSid["sid"] = sid.uppercased()
+		var shortWk = base
+		shortWk["wk"] = "AAAA"
+		var payKind = base
+		payKind["kind"] = "voicePay"
+		var textTime = base
+		textTime["timestamp"] = "1762992000"
+		for body in [uppercaseSid, shortWk, payKind, textTime] {
+			XCTAssertEqual(dispatch(body).first?["error"] as? String, "bad_request")
+		}
+	}
+
 	func testHistorySignStaysRefusedOnTheBridge() {
 		let events = dispatch(["type": "historySign", "reqId": 9006])
 		XCTAssertEqual(events.first?["error"] as? String, "not_supported")

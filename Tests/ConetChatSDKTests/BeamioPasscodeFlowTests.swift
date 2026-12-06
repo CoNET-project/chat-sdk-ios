@@ -249,7 +249,7 @@ final class BeamioPasscodeBridgeTests: XCTestCase {
 	/// `passcodeRun` is a wallet command: the account needs a native record first. The passcode flow itself is
 	/// not touched; the record is only checked for presence here.
 	private func withNativeRecord() {
-		let store = ChatLocalWalletBoundaryTests.MemoryWalletKeyStore()
+		let store = ChatLocalMemoryWalletKeyStore()
 		store.keys[eoa] = Data(repeating: 0x11, count: 32)
 		BeamioNativeWallet.keyStore = store
 		// passcodeRun is answered in G2 only: the session has completed init for the record account.

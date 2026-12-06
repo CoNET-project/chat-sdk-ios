@@ -427,7 +427,7 @@ final class PgpMigrationImportTests: XCTestCase {
 	func testTheResultEventCarriesOnlyTheCodeAndTheFingerprintPrefix() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = seeded()
-		let keyStore = NativeAccountCreateTests.CreateKeyStore()
+		let keyStore = NativeAccountCreateKeyStore()
 		keyStore.keys[eoa] = Data(repeating: 0x11, count: 32)
 		BeamioNativeWallet.keyStore = keyStore
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)

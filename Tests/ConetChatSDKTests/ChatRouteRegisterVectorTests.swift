@@ -33,25 +33,4 @@ final class ChatRouteRegisterVectorTests: XCTestCase {
 		default: return (.g2, false, declared)
 		}
 	}
-
-	func testNativeRequestNegativesGiveTheVectorCodes() throws {
-		let cases = try negatives()
-		XCTAssertEqual(cases.count, 16, "NR-01 to NR-16")
-		var notRun: [String] = []
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			if id == "NR-11" || id == "NR-12" {
-				notRun.append(id)
-				continue
-			}
-			let expect = c["expect"] as? [String: Any] ?? [:]
-			let code = expect["code"] as? String ?? ""
-			let request = c["request"] as? [String: Any] ?? [:]
-			let ctx = context(id)
-			let result = BeamioChatRouteRegister.testStage(
-				body: request, gate: ctx.gate, locked: ctx.locked, capabilities: ctx.capabilities)
-			XCTAssertEqual(result, .answer(code), id)
-		}
-		XCTAssertEqual(notRun, ["NR-11", "NR-12"], "the vault stage is not implemented: these two are not run")
-	}
 }

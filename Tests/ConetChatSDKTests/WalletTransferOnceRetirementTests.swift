@@ -6,7 +6,7 @@ import XCTest
 final class WalletTransferOnceRetirementTests: XCTestCase {
 	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
 	private let keyBytes = Data(repeating: 0x11, count: 32)
-	private var store: BridgeRetirementAcceptanceTests.Store!
+	private var store: BridgeRetirementStore!
 	private var savedStore: BeamioChatWalletKeyStoring!
 	private var emitted: [[String: Any]] = []
 
@@ -15,7 +15,7 @@ final class WalletTransferOnceRetirementTests: XCTestCase {
 		NativeAccountPointerIsolation.begin()
 		ClearPendingIsolation.begin()
 		savedStore = BeamioNativeWallet.keyStore
-		store = BridgeRetirementAcceptanceTests.Store()
+		store = BridgeRetirementStore()
 		BeamioNativeWallet.keyStore = store
 		emitted = []
 		BeamioConetChatSignBroker.clearSigner()

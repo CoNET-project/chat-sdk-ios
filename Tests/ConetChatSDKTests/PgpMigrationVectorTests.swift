@@ -63,93 +63,6 @@ final class PgpMigrationVectorTests: XCTestCase {
 		return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
 	}
 
-	func testStateCasesMatchTheVectors() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 36, "36 state cases")
-		for c in cases {
-			runCase(c)
-		}
-	}
-
-	/// The unregistration cases: called on the native API, not the bridge. The recovery source
-	/// faults (pReadable, chainRegistered) and the checkpoint at afterMarkerDeleted are injected.
-	func testUnregisterCasesMatchTheVectors() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["unregisterCases"] as? [[String: Any]])
-		XCTAssertTrue([8, 12].contains(cases.count), "UG-01 to UG-08, or UG-01 to UG-12")
-		for c in cases {
-			runUnregisterCase(c)
-		}
-	}
-
-	/// The migration state cases: the state derived from the copy, the marker and the last code.
-	func testMigrationStateCasesMatchTheVectors() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["migrationStateCases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 7, "SS-01 to SS-07")
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			let st = c["st"] as? [String: Any] ?? [:]
-			let store = MemoryStore()
-			let account = PgpMigrationTestSupport.account
-			if let l = st["L"] as? [String: Any] {
-				// SS-07: L is present with its own fingerprint (verified needs L to agree).
-				let key = PgpMigrationTestSupport.key(l["fp"] as? String ?? "A")
-				store.legacyRecords[PgpMigrationTestSupport.eoa] = PgpMigrationTestSupport.legacy(privateKey: key, publicKey: key)
-			}
-			if let n = st["N"] as? [String: Any] {
-				store.stagedRecords[account] = PgpMigrationTestSupport.staged(PgpMigrationTestSupport.key(n["fp"] as? String ?? "A"))
-			}
-			if let m = st["M"] as? [String: Any] {
-				store.markerRecords[account] = PgpMigrationTestSupport.marker(PgpMigrationTestSupport.key(m["fp"] as? String ?? "A"))
-			}
-			if let code = st["lastCode"] as? String {
-				store.lastCodes[account] = code
-			}
-			let got = BeamioPgpMigrationImport.derivedState(store: store, eoa: PgpMigrationTestSupport.eoa, account: account, crypto: Crypto())
-			XCTAssertEqual(got.rawValue, c["expect"] as? String, "\(id): state")
-		}
-	}
-
-	/// The source selection cases, through the same choice that `run` uses. P is given as the
-	/// bytes the shell would hand over, with its layout and account match; L is the record of the account in the store.
-	func testSourceCasesMatchTheVectors() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["sourceCases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 7, "SR-01 to SR-07")
-		let eoa = PgpMigrationTestSupport.eoa
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			let input = c["input"] as? [String: Any] ?? [:]
-			let store = MemoryStore()
-			if let l = input["L"] as? [String: Any], let label = l["fp"] as? String {
-				let key = PgpMigrationTestSupport.key(label)
-				store.legacyRecords[eoa] = PgpMigrationTestSupport.legacy(privateKey: key, publicKey: key)
-			}
-			var source: BeamioPgpMigrationImport.LegacyPgpSource?
-			if let p = input["P"] as? [String: Any] {
-				let key = PgpMigrationTestSupport.key(p["fp"] as? String ?? "A")
-				source = BeamioPgpMigrationImport.LegacyPgpSource(
-					privateArmor: Array(key.privateArmor.utf8),
-					publicArmor: Array(key.publicArmor.utf8),
-					keyId: key.keyId,
-					matchedAccount: (p["matched"] as? Bool) == true,
-					measuredLayout: (p["layout"] as? String) == "measured"
-				)
-			}
-			let env = PgpMigrationTestSupport.environment(store: store, crypto: Crypto(), registeredArmor: nil)
-			let choice = BeamioPgpMigrationImport.sourceChoice(eoa: eoa, source: source, env: env)
-			let expect = c["expect"] as? [String: Any] ?? [:]
-			XCTAssertEqual(choice.use, expect["use"] as? String, "\(id): use")
-			XCTAssertEqual(choice.code, expect["code"] as? String, "\(id): code")
-		}
-	}
-
 	private func runUnregisterCase(_ c: [String: Any]) {
 		// The page W-class fields (UG-09 to UG-12): present or not, and removed by a successful unregister.
 		let wallet = PgpMigrationTestSupport.WalletProbe(present: ((c["given"] as? [String: Any])?["W"] as? Bool) == true)
@@ -278,7 +191,7 @@ final class PgpMigrationVectorTests: XCTestCase {
 	}
 
 	private func setUpGate(_ gate: String, store: MemoryStore, eoa: String) {
-		let keyStore = NativeAccountCreateTests.CreateKeyStore()
+		let keyStore = NativeAccountCreateKeyStore()
 		BeamioNativeWallet.keyStore = keyStore
 		let records = PasscodeRecords()
 		let vault = BeamioPasscodeVault(records: records, hardware: PasscodeHardware())

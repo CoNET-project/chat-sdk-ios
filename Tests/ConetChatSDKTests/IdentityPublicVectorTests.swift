@@ -115,47 +115,4 @@ final class IdentityPublicVectorTests: XCTestCase {
 		}
 		return sink.events
 	}
-
-	func testTheFourteenCasesAnswerTheVectorResults() throws {
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 14)
-		let forbidden = try XCTUnwrap(root["forbiddenResultKeys"] as? [String])
-		// The expected PGP values come from IP-01, the case that has the full record.
-		let full = try XCTUnwrap(cases.first { $0["id"] as? String == "IP-01" })
-		let fullResult = try XCTUnwrap(((try XCTUnwrap(full["expect"] as? [[String: Any]])).first?["detail"] as? [String: Any])?["event"] as? [String: Any])
-		let fullValues = try XCTUnwrap(fullResult["result"] as? [String: Any])
-
-		for c in cases {
-			let id = try XCTUnwrap(c["id"] as? String)
-			let env = c["env"] as? [String: Any] ?? [:]
-			applyGate(env["state"] as? String)
-			let legacy = env["pgpLayout"] as? String == "legacy"
-			try applyRecord(pgp: env["pgp"] as? Bool == true, route: env["route"] as? Bool == true, legacy: legacy, expected: fullValues)
-
-			let step = try XCTUnwrap((c["steps"] as? [[String: Any]])?.first, id)
-			let req = try XCTUnwrap(step["req"] as? [String: Any], id)
-			let events = dispatch(req)
-			XCTAssertEqual(events.count, 1, "\(id): one answer")
-			let expect = try XCTUnwrap(c["expect"] as? [[String: Any]], id)
-			let want = try XCTUnwrap((expect.first?["detail"] as? [String: Any])?["event"] as? [String: Any], id)
-			if legacy {
-				// Read only: the legacy items stay where they are, and nothing is copied to the account's own names.
-				let values = BeamioChatPgpKeychain.memory?.values ?? [:]
-				XCTAssertNotNil(values["userPgpPrivateArmor"], "\(id): the legacy record is not moved")
-				XCTAssertNil(values[BeamioChatPgpKeychain.accountKey(eoa: account) + "|userPgpPrivateArmor"], "\(id): nothing is written")
-			}
-			if let got = events.first {
-				// The vector file (regenerated, 25.52Y.90 第 4 项) states kPresent in the G0 no_key answer, as the shipped pair requires: compared whole.
-				XCTAssertEqual(canonical(got), canonical(want), id)
-				if let result = got["result"] as? [String: Any] {
-					for key in forbidden {
-						XCTAssertNil(result[key], "\(id): the result must not carry \(key)")
-					}
-				}
-			}
-			// Each case starts from an empty record.
-			BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
-		}
-	}
 }

@@ -82,6 +82,20 @@ final class StorageLockedVectorTestsIndependent: XCTestCase {
 		XCTAssertTrue(failures.isEmpty, "storage-derived Locked answers that differ from the vector: \(failures.joined(separator: "; "))")
 	}
 
+	/// T-133-C4: the native C4 function answers `not_ready` with no signature while the record is unreadable. `pgp_locked` is for the
+	/// passcode lock only.
+	func testTheC4FunctionAnswersNotReadyWhenTheRecordIsUnreadable() throws {
+		let section = try vectorUnwrap { try vectorRoot()["storageLocked"] as? [String: Any] }
+		let nativeOnly = try XCTUnwrap(section["nativeOnly"] as? [[String: Any]])
+		XCTAssertEqual(nativeOnly.count, 1, "one native-only row")
+		let savedStore = BeamioNativeWallet.keyStore
+		BeamioNativeWallet.keyStore = UnreadableStore()
+		defer { BeamioNativeWallet.keyStore = savedStore }
+		let result = BeamioNativeWallet.pgpSign(eoa: account, purposeId: "chatEnvelope", sigType: 0x00, data: Data([1]))
+		if case .success = result { XCTFail("C4 signed with an unreadable record") }
+		XCTAssertEqual(result.failureRefusalCode, "not_ready", "T-133-C4: the refusal is not_ready, not pgp_locked")
+	}
+
 	/// `walletStatus` answers `not_ready` with no accountKey, and never `unlocked`.
 	func testWalletStatusAnswersNotReadyWithoutAnAccountKey() {
 		let restore = arrangeStorageLocked()

@@ -2680,8 +2680,8 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "pgp-bridge-command-vectors.v1.json",
-			sha256: "40ac9784730ddbdda5ed5cce96269973f833db90acd6c9073e890367a77280d6",
-			provenance: "chat-sdk-android @ 6b48bb05:spec/pgp-bridge-command-vectors.v1.json",
+			sha256: "70f237b88d201d84243c086287086b71e0f0392531fccd84d8fc70293a0cd23b",
+			provenance: "chat-sdk-android @ d98acb9c:spec/pgp-bridge-command-vectors.v1.json",
 			text: #"""
 {
   "file": "pgp-bridge-command-vectors.v1.pub5.json",
@@ -3507,7 +3507,6 @@ enum EmbeddedVectors {
             "reqId": "c3-c-09",
             "code": "pgp_backup_undecryptable",
             "state": "failed",
-            "failureClass": "decrypt_failed",
             "uiKey": "chat.restore_failed.body"
           }
         ]
@@ -8376,12 +8375,12 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "native-account-create-vectors.v1.json",
-			sha256: "d6fbdce3c71f50a2d71718a008942f0b6358a0cd21488dc03e7c515c238f8dea",
-			provenance: "chat-sdk-android @ 6b48bb05:spec/native-account-create-vectors.v1.json",
+			sha256: "68788d872bb324af100318849326bfdaa5e0393fa96ce8e069594c9f5511c668",
+			provenance: "chat-sdk-android @ 6012a48f:spec/native-account-create-vectors.v1.json",
 			text: #"""
 {
   "meta": {
-    "spec": "v1.1- §25.50（测试 T-249、T-250）；补充 §25.46.9 所指的 native-account-create-vectors",
+    "spec": "v1.1-r3ap §25.50（测试 T-249、T-250）；补充 §25.46.9 所指的 native-account-create-vectors",
     "generator": "gen-native-account-create-vectors.mjs",
     "synthetic": true,
     "containsCredentials": false,
@@ -10269,11 +10268,11 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "identity-native-keys-vectors.v1.json",
-			sha256: "8820813496e715125e3690e19a5d9f9610bad7125f9377cf8fcdb33b850733b2",
-			provenance: "chat-sdk-android @ 6b48bb05:spec/identity-native-keys-vectors.v1.json",
+			sha256: "7aa7b4dbd93d0d42b594ab18f1d70e85a7d4b9dbba484bd7d6aba4e3851864b9",
+			provenance: "chat-sdk-android @ eb387f9f:spec/identity-native-keys-vectors.v1.json",
 			text: #"""
 {
-  "spec": "spec v1.1- §25.19.2、§25.19.3（identity.native-keys.v1），第十八批：字段位置、I-3、I-4",
+  "spec": "spec v1.1-r3b §25.19.2、§25.19.3（identity.native-keys.v1），第十八批：字段位置、I-3、I-4",
   "status": "能力位 identity.native-keys.v1 仍未声明。两端都通过全部用例并实现就绪回报后，才可加入 hello（12.3）。",
   "note": "合成数据。请求校验与响应形状；就绪语义取决于原生存储，见 readyVariants。",
   "fieldPlacement": {

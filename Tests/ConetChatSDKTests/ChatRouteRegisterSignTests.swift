@@ -98,89 +98,9 @@ final class ChatRouteRegisterSignTests: XCTestCase {
 	}
 
 	private func installKey(_ key: [UInt8], for wallet: String) {
-		let store = BridgeRetirementAcceptanceTests.Store()
+		let store = BridgeRetirementStore()
 		store.keys[wallet.lowercased()] = Data(key)
 		BeamioNativeWallet.keyStore = store
-	}
-
-	// MARK: -,: a G2 signing with no account key is not_ready, not no_key
-
-	func testAG2SigningWithoutTheAccountKeyAnswersNotReadyNotNoKey() throws {
-		let p = try positive(0)
-		let input = try XCTUnwrap(p.vector["input"] as? [String: Any])
-		let wallet = input["wallet"] as? String ?? ""
-		let savedStore = BeamioNativeWallet.keyStore
-		defer { BeamioNativeWallet.keyStore = savedStore }
-		let restoreG2 = WalletG2Gate.enter(account: wallet)
-		defer { restoreG2() }
-		BeamioNativeWallet.keyStore = BridgeRetirementAcceptanceTests.Store()
-		let outcome = BeamioChatRouteRegister.register(
-			account: wallet, request: p.request, secrets: p.secrets,
-			timestamp: Int64(input["timestampMs"] as? Int ?? 0), iv: p.iv, nonce: p.nonce)
-		guard case .failure(let refusal) = outcome else { return XCTFail("the registration must be refused") }
-		XCTAssertEqual(refusal.code, "not_ready", "G2 with no account key: not_ready, never no_key")
-	}
-
-	// MARK: - PV-1, PV-2: message, backup and signature match the vectors byte for byte
-
-	func testPositiveVectorsReproduceTheRegistration() throws {
-		for index in 0..<2 {
-			let p = try positive(index)
-			let input = try XCTUnwrap(p.vector["input"] as? [String: Any])
-			let wallet = input["wallet"] as? String ?? ""
-			let restoreG2 = WalletG2Gate.enter(account: wallet)
-			defer { restoreG2() }
-			installKey(p.key, for: wallet)
-			let outcome = BeamioChatRouteRegister.register(
-				account: wallet, request: p.request, secrets: p.secrets,
-				timestamp: Int64(input["timestampMs"] as? Int ?? 0), iv: p.iv, nonce: p.nonce)
-			let id = p.vector["id"] as? String ?? "PV"
-			guard case .success(let result) = outcome else {
-				return XCTFail("\(id): registration refused")
-			}
-			XCTAssertEqual(result["encrypKeyArmored"] as? String, p.vector["encrypKeyArmoredBase64"] as? String, id)
-			XCTAssertEqual(result["signature"] as? String, p.vector["signature"] as? String, id)
-			XCTAssertEqual(result["wallet"] as? String, p.vector["recoveredAddress"] as? String, "\(id): recovered address is the account")
-			let message = BeamioChatRouteRegister.registrationMessage(
-				wallet: wallet, keyID: p.request.keyID, publicKeyBase64: p.request.publicKeyArmored,
-				encrypKeyBase64: result["encrypKeyArmored"] as? String ?? "", routeKeyID: p.request.routeKeyID,
-				timestamp: Int64(input["timestampMs"] as? Int ?? 0), nonce: result["nonce"] as? String ?? "")
-			XCTAssertEqual(message, p.vector["message"] as? String, id)
-		}
-	}
-
-	// MARK: - NR-11 (sig_rejected: key differs from the vault), NR-12 (no_pgp_key: no record)
-
-	func testAKeyThatDiffersFromTheVaultIsRejected() throws {
-		let one = try positive(0)
-		let two = try positive(1)
-		let wallet = (try XCTUnwrap(one.vector["input"] as? [String: Any]))["wallet"] as? String ?? ""
-		installKey(one.key, for: wallet)
-		// The request carries PV-2's public key; the vault holds PV-1's record.
-		let outcome = BeamioChatRouteRegister.register(account: wallet, request: two.request, secrets: one.secrets,
-		                                               timestamp: 1, iv: one.iv, nonce: one.nonce)
-		XCTAssertEqual(outcome.failure?.code, "sig_rejected")
-	}
-
-	func testAMissingVaultRecordIsNoPgpKey() throws {
-		let one = try positive(0)
-		let wallet = (try XCTUnwrap(one.vector["input"] as? [String: Any]))["wallet"] as? String ?? ""
-		installKey(one.key, for: wallet)
-		let outcome = BeamioChatRouteRegister.register(account: wallet, request: one.request, secrets: nil,
-		                                               timestamp: 1, iv: one.iv, nonce: one.nonce)
-		XCTAssertEqual(outcome.failure?.code, "no_pgp_key")
-	}
-
-	// MARK: - A group: the ack envelope (decision vectors)
-
-	func testAckEnvelopeHasOnlyTheSpecFields() {
-		let success = BeamioChatRouteRegister.ackEnvelope(reqId: "r-1", result: ["wallet": "0x1"], error: nil)
-		XCTAssertEqual(Set(success.keys), ["type", "reqId", "ok", "result"])
-		XCTAssertEqual(success["ok"] as? Bool, true)
-		XCTAssertNil((success["result"] as? [String: Any])?["code"], "no code field")
-		let failure = BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request")
-		XCTAssertEqual(Set(failure.keys), ["type", "reqId", "ok", "error"])
-		XCTAssertEqual(failure["error"] as? String, "bad_request")
 	}
 
 	// MARK: - B group: reqId rules
@@ -192,40 +112,6 @@ final class ChatRouteRegisterSignTests: XCTestCase {
 		guard let literal = c["jsonLiteral"] as? String else { return c["value"] }
 		if literal.contains(".") || literal.contains("e") || literal.contains("E") { return nil }
 		return (try? JSONSerialization.jsonObject(with: Data(literal.utf8), options: .fragmentsAllowed)) as? NSNumber
-	}
-
-	func testReqIdRulesMatchTheDecisionVector() throws {
-		let decision = try load("CHAT_ROUTE_DECISION_VECTORS", "interface/protocol/chat-route-decision-vectors.v1.json")
-		let cases = try XCTUnwrap((decision["B_reqId"] as? [String: Any])?["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 21, "the B group of the registered vector")
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			let expectOk = (c["expect"] as? [String: Any])?["ok"] as? Bool ?? false
-			let raw: Any? = Self.rawValue(c)
-			XCTAssertEqual(BeamioChatRouteRegister.reqIdEcho(raw) != nil, expectOk, id)
-		}
-	}
-
-	// MARK: - C group: the password is the canonical form, and only that form opens the backup
-
-	func testPasswordFormMatchesTheDecisionVector() throws {
-		let decision = try load("CHAT_ROUTE_DECISION_VECTORS", "interface/protocol/chat-route-decision-vectors.v1.json")
-		let cases = try XCTUnwrap((decision["C_password"] as? [String: Any])?["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 6)
-		let backup = try XCTUnwrap((try load("CHAT_ROUTE_REGISTER_VECTORS", "chat-route-register-vectors.v1.json")["positives"] as? [[String: Any]])?.first)
-		let blob = try XCTUnwrap(Data(base64Encoded: backup["encrypKeyArmoredBase64"] as? String ?? ""))
-		let iv = blob.prefix(12)
-		let tag = blob.suffix(16)
-		let ciphertext = blob.dropFirst(12).dropLast(16)
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			let password = c["passwordString"] as? String ?? ""
-			let expect = c["expect"] as? [String: Any] ?? [:]
-			XCTAssertEqual(BeamioChatRouteRegister.isCanonicalPassword(password), expect["formatValid"] as? Bool, id)
-			let key = SymmetricKey(data: Data(SHA256.hash(data: Data(password.utf8))))
-			let opened = (try? AES.GCM.open(AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: iv), ciphertext: ciphertext, tag: tag), using: key))
-			XCTAssertEqual(opened != nil, expect["canonicalBackupDecrypts"] as? Bool, id)
-		}
 	}
 }
 

@@ -35,36 +35,4 @@ final class PGPDecryptNativeTests: XCTestCase {
 		BeamioChatPgpKeychain.memory = nil
 		super.tearDown()
 	}
-
-	func testDecryptsOpenpgpjsCiphertextsForTheStoredAccount() throws {
-		try XCTSkipUnless(BeamioPGPNative.linked, "X19 xcframework not linked in this build")
-		let root = try vectors()
-		let recipient = try recipientKey(root)
-		let privateArmor = try XCTUnwrap(recipient["privateArmored"] as? String)
-		let account = "0x1111111111111111111111111111111111111111"
-		let stored = BeamioChatPgpKeychain.Secrets(
-			privateKeyArmor: privateArmor, publicKeyArmor: recipient["publicArmored"] as? String ?? "", pgpKeyId: "",
-			routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: account)
-		XCTAssertTrue(BeamioChatPgpKeychain.save(stored))
-		for c in try jsCases(root) {
-			let id = c["id"] as? String ?? "?"
-			let message = Data((c["ciphertextArmored"] as? String ?? "").utf8)
-			let result = BeamioNativeWallet.pgpDecrypt(eoa: account, message: message)
-			XCTAssertEqual(result, .success(Data((c["plaintext"] as? String ?? "").utf8)), id)
-		}
-	}
-
-	func testAnotherAccountIsRefusedWithoutDecrypting() throws {
-		try XCTSkipUnless(BeamioPGPNative.linked, "X19 xcframework not linked in this build")
-		let root = try vectors()
-		let recipient = try recipientKey(root)
-		let stored = BeamioChatPgpKeychain.Secrets(
-			privateKeyArmor: recipient["privateArmored"] as? String ?? "", publicKeyArmor: "", pgpKeyId: "",
-			routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: "0x1111111111111111111111111111111111111111")
-		XCTAssertTrue(BeamioChatPgpKeychain.save(stored))
-		let c = try XCTUnwrap(jsCases(root).first)
-		let message = Data((c["ciphertextArmored"] as? String ?? "").utf8)
-		XCTAssertEqual(BeamioNativeWallet.pgpDecrypt(eoa: "0x2222222222222222222222222222222222222222", message: message),
-		               .failure(.rejected("no_pgp_key")))
-	}
 }

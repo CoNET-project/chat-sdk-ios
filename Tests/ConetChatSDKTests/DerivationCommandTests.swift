@@ -72,23 +72,6 @@ final class DerivationCommandTests: XCTestCase {
 		return events
 	}
 
-	func testEphemeralSignRefusesMalformedInputs() {
-		BeamioVoiceEphemeral.register(sid: sid, privateKey: [UInt8](repeating: 0x5a, count: 32))
-		let base: [String: Any] = ["type": "ephemeralSign", "reqId": 9004, "sid": sid, "wk": wk,
-		                           "relayKeyId": "SYN-PGPKEYID-A-0001", "timestamp": 1762992000]
-		var uppercaseSid = base
-		uppercaseSid["sid"] = sid.uppercased()
-		var shortWk = base
-		shortWk["wk"] = "AAAA"
-		var payKind = base
-		payKind["kind"] = "voicePay"
-		var textTime = base
-		textTime["timestamp"] = "1762992000"
-		for body in [uppercaseSid, shortWk, payKind, textTime] {
-			XCTAssertEqual(dispatch(body).first?["error"] as? String, "bad_request")
-		}
-	}
-
 	func testEphemeralSignListenMatchesTheVector() throws {
 		let vectors = try vectorRoot()
 		let cases = try XCTUnwrap(vectors["cases"] as? [[String: Any]])

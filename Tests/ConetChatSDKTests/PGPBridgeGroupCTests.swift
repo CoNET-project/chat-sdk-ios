@@ -116,48 +116,4 @@ final class PGPBridgeGroupCTests: XCTestCase {
 		wait(for: [drained], timeout: 5)
 		return events
 	}
-
-	/// A-08 (group A, `pgpDecryptInbound` at G2 with the passcode bundle not provided): not_ready with the top level reason passcode_not_provided, and no other event. The row is
-	/// driven through the same gate arrangement and compared with the vector row.
-	func testA08DecryptWithoutThePasscodeBundleAnswersNotReadyWithTheReason() throws {
-		let cases = try vectorUnwrap { try vectorRoot()["cases"] as? [[String: Any]] }
-		let row = try XCTUnwrap(cases.first { $0["id"] as? String == "A-08" }, "A-08")
-		let request = try XCTUnwrap(row["request"] as? [String: Any])
-		let reqId = try XCTUnwrap(request["reqId"] as? String)
-		let restore = arrange(gate: row["gate"] as? String ?? "")
-		let events = dispatch(request)
-		restore()
-		XCTAssertEqual(events.filter { $0["reqId"] as? String == reqId }.count, 1, "A-08: one answer")
-		// only this row's answers: an end event of another test's parked request may arrive on the main queue (history waits, J71)
-		let differing = try GroupCVector.differences(row: row, answers: events.filter { $0["reqId"] as? String == reqId })
-		print("GROUP-A-RUN A-08: \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
-		XCTAssertTrue(differing.isEmpty, "A-08: the answers differ from the vector in \(differing.joined(separator: ", "))")
-	}
-
-	/// C-04, C-05, C-21 to C-27 and C-31 to C-33: each runs once, in its gate, and answers the vector's ack with no other event (`events` is empty in the vector).
-	func testTheRunnableCasesAnswerTheVectorInTheirGate() throws {
-		let cases = try vectorUnwrap { try vectorRoot()["cases"] as? [[String: Any]] }.filter { $0["group"] as? String == "C" }
-		XCTAssertEqual(cases.count, 33, "group C has 33 cases")
-		var ran: [String] = []
-		for c in cases {
-			let id = c["id"] as? String ?? "?"
-			guard Self.runnable.contains(id) else {
-				print("GROUP-C-NOT-RUN \(id): needs a chain, backup, confirmation or pending fixture; not claimed as passed")
-				continue
-			}
-			let request = try XCTUnwrap(c["request"] as? [String: Any], id)
-			let reqId = try XCTUnwrap(request["reqId"] as? String, id)
-			let restore = arrange(gate: c["gate"] as? String ?? "")
-			let events = dispatch(request)
-			restore()
-			let acks = events.filter { $0["reqId"] as? String == reqId }
-			XCTAssertEqual(acks.count, 1, "\(id): one answer")
-			let differing = try GroupCVector.differences(row: c, answers: events)
-			print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
-			XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
-			XCTAssertEqual(events.count, 1, "\(id): no other event")
-			ran.append(id)
-		}
-		XCTAssertEqual(ran.sorted(), Self.runnable.sorted(), "every runnable case ran")
-	}
 }

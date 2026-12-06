@@ -214,3 +214,15 @@ extension SecurityFakeStore {
 		}
 	}
 }
+
+extension SecurityFakeStore {
+	/// Batch 4 part 2 (tests only): writes one generic-password item of the fake store (the product's `service|account` key).
+	static func putGeneric(service: String, account: String, value: Data) {
+		withItems { items in items["\(service)|\(account)"] = value }
+	}
+
+	/// Batch 4 part 2 (tests only): removes one generic-password item of the fake store.
+	static func removeGeneric(service: String, account: String) {
+		withItems { items in items["\(service)|\(account)"] = nil }
+	}
+}

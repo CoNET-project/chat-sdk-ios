@@ -16,7 +16,7 @@ final class PGPReplacementClass4Tests: XCTestCase {
 		super.setUp()
 		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 		savedStore = BeamioNativeWallet.keyStore
-		let store = ChatLocalWalletBoundaryTests.MemoryWalletKeyStore()
+		let store = ChatLocalMemoryWalletKeyStore()
 		store.keys[alice.lowercased()] = keyData
 		BeamioNativeWallet.keyStore = store
 		NativeAccountPointerIsolation.begin()

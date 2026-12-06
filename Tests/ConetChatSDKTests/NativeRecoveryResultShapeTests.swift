@@ -10,7 +10,7 @@ final class NativeRecoveryResultShapeTests: XCTestCase {
 		super.setUp()
 		AdmittedCreationDevice.install()
 		NativeAccountPointerIsolation.begin()
-		BeamioNativeWallet.keyStore = NativeAccountCreateTests.CreateKeyStore()
+		BeamioNativeWallet.keyStore = NativeAccountCreateKeyStore()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioNativeRecovery.onRecoveryRequired = { _ in true }
 	}

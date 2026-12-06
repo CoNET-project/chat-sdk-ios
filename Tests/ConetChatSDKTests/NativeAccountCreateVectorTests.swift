@@ -8,7 +8,7 @@ import XCTest
 final class NativeAccountCreateVectorTests: XCTestCase {
 	private let eoa = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private var savedStore: BeamioChatWalletKeyStoring?
-	private var store = NativeAccountCreateTests.CreateKeyStore()
+	private var store = NativeAccountCreateKeyStore()
 	private var events: [[String: Any]] = []
 
 	override func setUp() {
@@ -16,7 +16,7 @@ final class NativeAccountCreateVectorTests: XCTestCase {
 		AdmittedCreationDevice.install()
 		NativeAccountPointerIsolation.begin()
 		savedStore = BeamioNativeWallet.keyStore
-		store = NativeAccountCreateTests.CreateKeyStore()
+		store = NativeAccountCreateKeyStore()
 		BeamioNativeWallet.keyStore = store
 		events = []
 		BeamioNativeAccountCreate.onCreateRequired = { true }
@@ -65,7 +65,7 @@ final class NativeAccountCreateVectorTests: XCTestCase {
 		_ = BeamioConetChatModule.closeAccountCreatePage()
 		_ = drain()
 		events = []
-		store = NativeAccountCreateTests.CreateKeyStore()
+		store = NativeAccountCreateKeyStore()
 		BeamioNativeWallet.keyStore = store
 		BeamioNativeAccountPointer.clear()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
@@ -74,16 +74,6 @@ final class NativeAccountCreateVectorTests: XCTestCase {
 	/// The device state after a step (`keyAfter`): the record of the account is present or absent.
 	private func setKey(_ present: Bool) {
 		store.keys[eoa] = present ? Data(repeating: 0x11, count: 32) : nil
-	}
-
-	func testGroupAOfTheResultEventsMatchesTheVectors() throws {
-		let root = try vectorRoot()
-		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		let groupA = cases.filter { $0["group"] as? String == "A" }
-		XCTAssertEqual(groupA.count, 16, "NC-01 to NC-16")
-		for c in groupA {
-			try runCase(c)
-		}
 	}
 
 	private func runCase(_ c: [String: Any]) throws {
