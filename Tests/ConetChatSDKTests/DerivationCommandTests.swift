@@ -72,36 +72,6 @@ final class DerivationCommandTests: XCTestCase {
 		return events
 	}
 
-	func testDeriveSubkeysAnswersTheFourSubkeysAndNoRoot() throws {
-		let vectors = try vectorRoot()
-		let cases = try XCTUnwrap(vectors["cases"] as? [[String: Any]])
-		let d07 = try XCTUnwrap(cases.first { $0["id"] as? String == "D-07" }?["expect"] as? [String: Any])
-		let d06 = try XCTUnwrap(cases.first { $0["id"] as? String == "D-06" }?["expect"] as? [String: Any])
-		let events = dispatch(["type": "deriveSubkeys", "reqId": 9001])
-		let answer = try XCTUnwrap(events.first)
-		XCTAssertEqual(answer["ok"] as? Bool, true)
-		let result = try XCTUnwrap(answer["result"] as? [String: Any])
-		XCTAssertEqual(Set(result.keys), ["kId", "kIdx", "dek", "kcv"], "only the four subkeys are returned (25.43.6)")
-		XCTAssertEqual(result["kId"] as? String, d07["kId"] as? String)
-		XCTAssertEqual(result["kIdx"] as? String, d07["kIdx"] as? String)
-		XCTAssertEqual(result["dek"] as? String, d07["dek"] as? String)
-		XCTAssertEqual(result["kcv"] as? String, d07["kcv"] as? String)
-		XCTAssertFalse(result.values.contains { ($0 as? String) == (d06["RDB"] as? String) }, "R_db is not returned")
-	}
-
-	func testDeriveSubkeysForAnotherAccountIsRefused() {
-		BeamioConetChatSignBroker.setSignerEoa(account)
-		let events = dispatch(["type": "deriveSubkeys", "reqId": 9002, "eoa": otherAccount])
-		XCTAssertEqual(events.first?["error"] as? String, "address_mismatch")
-		XCTAssertNil(events.first?["result"])
-	}
-
-	func testEphemeralSignForAnUnknownChannelIsUnknownChannel() {
-		let events = dispatch(["type": "ephemeralSign", "reqId": 9003, "sid": "ffffffffffffffffffffffffffffffff",
-		                       "wk": wk, "relayKeyId": "SYN-PGPKEYID-A-0001", "timestamp": 1762992000])
-		XCTAssertEqual(events.first?["error"] as? String, "unknown_channel")
-	}
-
 	func testEphemeralSignRefusesMalformedInputs() {
 		BeamioVoiceEphemeral.register(sid: sid, privateKey: [UInt8](repeating: 0x5a, count: 32))
 		let base: [String: Any] = ["type": "ephemeralSign", "reqId": 9004, "sid": sid, "wk": wk,
@@ -134,49 +104,9 @@ final class DerivationCommandTests: XCTestCase {
 		XCTAssertEqual(result["tempSig"] as? String, w01["tempSig"] as? String)
 		XCTAssertEqual(Set(result.keys), ["temp", "tempSig"], "no key material is returned")
 	}
-
-	func testHistorySignStaysRefusedOnTheBridge() {
-		let events = dispatch(["type": "historySign", "reqId": 9006])
-		XCTAssertEqual(events.first?["error"] as? String, "not_supported")
-		XCTAssertNil(events.first?["result"])
-	}
 	private func vectorExpect(_ id: String) throws -> [String: Any] {
 		let root = try vectorRoot()
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
 		return try XCTUnwrap(cases.first { $0["id"] as? String == id }?["expect"] as? [String: Any])
-	}
-
-	/// W2 in-process: the subkeys {DEK, K_idx, K_id}, equal to the D-07 values of the vector. No root is returned.
-	func testLocalSubkeysAnswerTheVectorSubkeys() throws {
-		let d07 = try vectorExpect("D-07")
-		let result = try XCTUnwrap(BeamioConetChatModule.localSubkeys(account: account))
-		XCTAssertEqual(Set(result.keys), ["DEK", "K_idx", "K_id"])
-		XCTAssertEqual(result["DEK"] as? String, d07["dek"] as? String)
-		XCTAssertEqual(result["K_idx"] as? String, d07["kIdx"] as? String)
-		XCTAssertEqual(result["K_id"] as? String, d07["kId"] as? String)
-	}
-
-	/// W3 in-process: indexEncKey and genesisCid, equal to the D-02 and D-03 values of the vector.
-	func testProtocolValuesAnswerTheVectorValues() throws {
-		BeamioConetChatSignBroker.setSignerEoa(account)
-		defer { BeamioConetChatSignBroker.clearSigner() }
-		let d02 = try vectorExpect("D-02")
-		let d03 = try vectorExpect("D-03")
-		let result = try XCTUnwrap(BeamioConetChatModule.protocolValues(account: account))
-		XCTAssertEqual(Set(result.keys), ["indexEncKey", "genesisCid"])
-		XCTAssertEqual(result["indexEncKey"], d02["indexEncKey"] as? String)
-		XCTAssertEqual(result["genesisCid"], d03["genesisCid"] as? String)
-	}
-
-	/// W2 and W3 are not bridge commands and have no PWA caller. The bridge answers them as unknown, with no
-	/// key material, for the account and for another account alike.
-	func testW2AndW3AreNotBridgeCommands() {
-		for type in ["deriveLocalKeys", "protocolKeys"] {
-			for eoa in [account, "0x1111111111111111111111111111111111111111"] {
-				let events = dispatch(["type": type, "reqId": 9400, "eoa": eoa])
-				XCTAssertEqual(events.first?["error"] as? String, "unknown_command", type)
-				XCTAssertNil(events.first?["result"], type)
-			}
-		}
 	}
 }

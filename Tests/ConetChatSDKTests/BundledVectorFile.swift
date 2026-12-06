@@ -87,7 +87,7 @@ enum BundledVectorFile {
 	/// The bytes of one vector file, with its registered digest checked. `env` overrides the bundled copy when it is set.
 	static func data(resource: String, env: String? = nil) throws -> Data {
 		let data: Data
-		if let env, let path = ProcessInfo.processInfo.environment[env] {
+		if let env, let path = try VectorFileResolver.path(env) {
 			data = try Data(contentsOf: URL(fileURLWithPath: path))
 		} else {
 			let url = try XCTUnwrap(Bundle.module.url(forResource: resource, withExtension: "json"), "bundled \(resource).json")
