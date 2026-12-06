@@ -5338,14 +5338,25 @@ public enum BeamioConetChatModule {
 				emitEvent(["type": "event:log", "level": "warn", "message": "inbound verify failed — drop"])
 				return
 			}
-			guard admitsVerifiedVoiceInbound(
-				plaintext: plaintext, recoveredFrom: from, recipientEoa: s.eoa,
-				nowMs: Int64(Date().timeIntervalSince1970 * 1000)
-			) else { return }
-			acceptVerifiedInbound(
-				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen
+			routeVerifiedFrame(
+				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain,
+				generation: gen, nowMs: Int64(Date().timeIntervalSince1970 * 1000)
 			)
 		}
+	}
+
+	/// The routing of a verified frame after the outer signature: the whole-line guard, the admission, then the accept path. Internal for the tests.
+	static func routeVerifiedFrame(
+		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String,
+		generation gen: Int, nowMs: Int64
+	) {
+		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
+		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
+		let hit = signedCallSignalHit(plaintext: plaintext)
+		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else { return }
+		acceptVerifiedInbound(
+			session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+		)
 	}
 
 	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
@@ -5354,11 +5365,36 @@ public enum BeamioConetChatModule {
 	static func admitsVerifiedVoiceInbound(
 		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
 	) -> Bool {
-		guard BeamioConetChatCallSignal.classify(plaintext) != nil else { return true }
-		guard let body = BeamioConetChatCallSignal.signalObject(plaintext) else { return false }
+		admitsVerifiedVoiceInbound(
+			hit: signedCallSignalHit(plaintext: plaintext), recoveredFrom: recoveredFrom, recipientEoa: recipientEoa, nowMs: nowMs
+		)
+	}
+
+	/// Admission of the call signal that the signed text holds (the hit the module hands over). No call signal admits the line as an ordinary line.
+	static func admitsVerifiedVoiceInbound(
+		hit: BeamioConetChatCallSignal.Hit?, recoveredFrom: String, recipientEoa: String, nowMs: Int64
+	) -> Bool {
+		guard let hit else { return true }
 		return BeamioVoiceV4InboundAdmission.admit(
-			body, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
+			hit.object, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
 		) == nil
+	}
+
+	/// The call signal of the text a verified envelope signs: the same text the outer signature covers (`text`, or `message` when there is no string
+	/// `text`, as verifyEnvelope reads it). One parse with the strict base64 rule; nil when the text holds no call signal. Internal.
+	static func signedCallSignalHit(plaintext: String) -> BeamioConetChatCallSignal.Hit? {
+		guard let data = plaintext.data(using: .utf8),
+		      let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+		else { return nil }
+		let text: String
+		if let t = obj["text"] as? String {
+			text = t
+		} else if let inner = obj["message"] as? String {
+			text = inner
+		} else {
+			return nil
+		}
+		return BeamioConetChatCallSignal.hit(in: text)
 	}
 
 	/// Host marks the call active so post-connect chat controls are refused.
@@ -5383,8 +5419,25 @@ public enum BeamioConetChatModule {
 		viaDomain: String,
 		generation gen: Int
 	) {
+		acceptVerifiedInbound(
+			session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen,
+			hit: signedCallSignalHit(plaintext: plaintext)
+		)
+	}
+
+	/// The accept path with the call signal hit the routing admitted. The hit is the one handed over (no second parse). Internal.
+	static func acceptVerifiedInbound(
+		session s: Session,
+		plaintext: String,
+		from: String,
+		armorHash: String,
+		armor: String,
+		viaDomain: String,
+		generation gen: Int,
+		hit: BeamioConetChatCallSignal.Hit?
+	) {
 		guard gen == BeamioInboxIO.generation else { return }
-		deliverCallSignal(plaintext: plaintext, from: from, generation: gen) { recorded in
+		deliverCallSignal(plaintext: plaintext, from: from, generation: gen, hit: hit) { recorded in
 			// The call signal could not be recorded: nothing is stored, shown or acked, so the mailbox sends the frame again.
 			guard recorded else { return }
 			BeamioInboxIO.perform(generation: gen, {
@@ -5497,10 +5550,15 @@ public enum BeamioConetChatModule {
 	/// Handed to the call layer when one is registered; otherwise kept as pending in the ledger. `then(recorded)`: false means the signal
 	/// could not be recorded, and the caller must then neither store, show nor ack the frame. The hand-over is a claim (D5), so two
 	/// paths cannot both hand the same key over at once. Every step runs only while `gen` is current.
-	private static func deliverCallSignal(plaintext: String, from: String, generation gen: Int, then: @escaping (Bool) -> Void) {
+	private static func deliverCallSignal(
+		plaintext: String, from: String, generation gen: Int, hit: BeamioConetChatCallSignal.Hit?, then: @escaping (Bool) -> Void
+	) {
 		// The gate (v54 section 61, v68 section 75): only an envelope whose outer signer, envelope from and inner from are the same address is a call
 		// signal. A message that is not one, or that fails the gate, is an ordinary line: nothing is handed over and no state changes.
-		guard case .deliver(let kind, let callId, let sessionId, let sender) = BeamioConetChatCallControl.admit(plaintext: plaintext, signer: from) else {
+		// The object handed over is the hit that admission judged (the same `hit`); nothing is parsed again here.
+		guard case .deliver(let kind, let callId, let sessionId, let sender) = BeamioConetChatCallControl.judge(
+			plaintext: plaintext, signer: from, hit: hit
+		) else {
 			then(true)
 			return
 		}

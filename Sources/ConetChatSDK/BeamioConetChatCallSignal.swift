@@ -32,6 +32,11 @@ public enum BeamioConetChatCallSignal {
 		walk(line, depth: 0)?.signal
 	}
 
+	/// The first call signal of `text` (the walk of `classify`), with the JSON object it matched. Admission and delivery use this one hit.
+	public static func hit(in text: String) -> Hit? {
+		walk(text, depth: 0)
+	}
+
 	/// The JSON object that `classify` matched (offer / accept / reject / end / …), or nil.
 	/// Used by realtime inbound to run `BeamioVoiceV4.verifyOffer` on the same body the shell will hand over.
 	public static func signalObject(_ line: String) -> [String: Any]? {
@@ -65,9 +70,10 @@ public enum BeamioConetChatCallSignal {
 		(v as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 	}
 
-	private struct Hit {
-		var signal: Signal
-		var object: [String: Any]
+	/// A call signal found by `hit(in:)`: its classification and the JSON object it was read from.
+	public struct Hit {
+		public var signal: Signal
+		public var object: [String: Any]
 	}
 
 	private static func walk(_ value: Any, depth: Int) -> Hit? {
@@ -94,7 +100,9 @@ public enum BeamioConetChatCallSignal {
 			)
 		}
 		if let inner = obj["text"] as? String, let hit = walk(inner, depth: depth + 1) { return hit }
-		for (k, v) in obj where k != "text" {
+		// siblings in key order, so that the same text gives the same hit in every process
+		for k in obj.keys.sorted() where k != "text" {
+			guard let v = obj[k] else { continue }
 			if v is [String: Any] || v is [Any], let hit = walk(v, depth: depth + 1) { return hit }
 		}
 		return nil
