@@ -133,7 +133,7 @@ final class BeamioAccountBindingVectorTestsIndependent: SecurityFakeTestCase {
 		// readers of the device decide the answer. Every other case keeps the stubbed sources above.
 		let nonActive = (input["sdkKNonActive"] as? Bool) == true
 		if nonActive {
-			PgpKeychainFake.set(BeamioChatPgpKeychain.kAccount(eoa: eoa, workspace: "vector-other"), Self.otherWorkspaceRecord(eoa: eoa))
+			PgpKeychainFake.setK(BeamioChatPgpKeychain.kAccount(eoa: eoa, workspace: "vector-other"), Self.otherWorkspaceRecord(eoa: eoa))
 			BeamioAccountBindingLookup.localState = BeamioAccountBindingLookup.defaultLocalState
 			BeamioAccountBindingLookup.deviceK = { BeamioChatPgpKeychain.deviceHasPrivateRecord() }
 		} else {
@@ -292,7 +292,7 @@ final class BeamioAccountBindingVectorTestsIndependent: SecurityFakeTestCase {
 	func testEveryBindingLookupCaseMatchesItsExpectation() throws {
 		let cases = try vectorCases()
 		XCTAssertFalse(cases.isEmpty, "the vector file has binding lookup cases")
-		for c in cases where !["BL-53", "BL-54"].contains(c["id"] as? String ?? "") {
+		for c in cases {
 			try runCase(c)
 		}
 	}

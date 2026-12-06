@@ -22,6 +22,14 @@ enum PgpKeychainFake {
 		SecurityFakeStore.putGeneric(service: service, account: account, value: value)
 	}
 
+	/// The K service (the non-active workspace keys and the EOA index): the product reads its items from this service, not from `service`.
+	static let kService = "com.beamio.beamio.chat-pgp-k"
+
+	/// Writes a K item under `account` in the K service (the service the product enumerates for K records).
+	static func setK(_ account: String, _ value: String) {
+		SecurityFakeStore.putGeneric(service: kService, account: account, value: Data(value.utf8))
+	}
+
 	static func remove(_ account: String) {
 		SecurityFakeStore.removeGeneric(service: service, account: account)
 	}
