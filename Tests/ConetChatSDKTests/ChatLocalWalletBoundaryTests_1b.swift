@@ -384,4 +384,23 @@ final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(got, want, "K_id comes from R_db")
 		XCTAssertTrue(got.hasPrefix("x"))
 	}
+
+	/// T-104: `ready` needs a stored key that derives the account (read-back), never a key stored for another account.
+	func testIdentityReadyNeedsAKeyThatDerivesTheAccount() {
+		let store = MemoryWalletKeyStore()
+		BeamioConetChatSignBroker.keyStore = store
+		XCTAssertFalse(BeamioConetChatModule.identityKeyReady(eoa: eoa))
+		store.keys[eoa] = keyBytes()
+		XCTAssertTrue(BeamioConetChatModule.identityKeyReady(eoa: eoa))
+		let other = "0x0000000000000000000000000000000000000001"
+		store.keys[other] = keyBytes()
+		XCTAssertFalse(BeamioConetChatModule.identityKeyReady(eoa: other))
+	}
+
+
+	/// 25.52Y.121: the pair is in the shipped list (flipped from "not declared yet" with the project requirement).
+	func testIdentityNativeKeysCapabilityIsDeclaredInTheShippedList() {
+		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains(BeamioConetChatModule.identityNativeKeysCapability))
+	}
+
 }

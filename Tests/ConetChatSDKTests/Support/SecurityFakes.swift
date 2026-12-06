@@ -54,6 +54,35 @@ typealias SecKeyCreateRandomKeyFunction = @convention(c) (CFDictionary, UnsafeMu
 
 /// The replacement functions. Each one is a C-convention closure without captures, as the rebinding requires.
 enum SecurityFakeFunctions {
+	/// Batch 3c: the enumeration query (kSecMatchLimitAll) of one generic-password service, as the product lists its items. Rows carry the
+	/// account (kSecReturnAttributes) or the bytes (kSecReturnData). An empty listing is errSecItemNotFound, as in the Keychain.
+	static func listMatching(_ d: NSDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+		let service = "\(d[kSecAttrService as String] ?? "")"
+		let account = d[kSecAttrAccount as String] as? String
+		let matches: [(account: String, value: Data)] = SecurityFakeStore.withItems { items in
+			items.compactMap { k, v -> (account: String, value: Data)? in
+				guard k.hasPrefix(service + "|") else { return nil }
+				let acct = String(k.dropFirst(service.count + 1))
+				if let account, acct != account { return nil }
+				return (account: acct, value: v)
+			}
+		}.sorted { $0.account < $1.account }
+		guard !matches.isEmpty else {
+			SecurityFakeStore.record("copy.miss")
+			return errSecItemNotFound
+		}
+		SecurityFakeStore.record("list")
+		guard let out = result else { return errSecSuccess }
+		if (d[kSecReturnData as String] as? Bool) ?? false {
+			let blobs: [NSData] = matches.map { $0.value as NSData }
+			out.pointee = blobs as NSArray as CFArray
+		} else {
+			let rows: [NSDictionary] = matches.map { [kSecAttrService as String: service, kSecAttrAccount as String: $0.account] as NSDictionary }
+			out.pointee = rows as NSArray as CFArray
+		}
+		return errSecSuccess
+	}
+
 	static let secItemAdd: @convention(c) (CFDictionary, UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus = { attributes, _ in
 		let d = attributes as NSDictionary
 		guard SecurityFakeStore.isGeneric(d) else {
@@ -76,6 +105,9 @@ enum SecurityFakeFunctions {
 		guard SecurityFakeStore.isGeneric(d) else {
 			SecurityFakeStore.record("copy.unsupportedClass")
 			return errSecItemNotFound
+		}
+		if (d[kSecMatchLimit as String] as? String) == (kSecMatchLimitAll as String) {
+			return SecurityFakeFunctions.listMatching(d, result)
 		}
 		let k = SecurityFakeStore.key(d)
 		let found: Data? = SecurityFakeStore.withItems { $0[k] }
@@ -166,5 +198,17 @@ enum SecurityFakes {
 
 	static func uninstall() {
 		SecurityRebinder.restore()
+	}
+}
+
+extension SecurityFakeStore {
+	/// Tests only (batch 3c): the generic-password items of one service, as account -> value, read from the fake store.
+	static func genericItems(service: String) -> [(key: String, value: Data)] {
+		withItems { items in
+			items.compactMap { k, v -> (key: String, value: Data)? in
+				guard k.hasPrefix(service + "|") else { return nil }
+				return (key: String(k.dropFirst(service.count + 1)), value: v)
+			}
+		}
 	}
 }

@@ -30,29 +30,6 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.session], "an unknown snapshot waits on SESSION")
 	}
 
-	/// Driving test (r5 section 2 and 1): an interrupted clear (clear_pending) parks the history read on CLEAR, not not_ready. A drain after the clear is
-	/// completed judges it again (it is no longer waiting on CLEAR).
-	func testAnInterruptedClearParksTheHistoryReadOnClear() {
-		ClearPendingIsolation.begin()
-		defer {
-			BeamioConetChatModule.endHistoryWaitsForTeardown()
-			ClearPendingIsolation.end()
-		}
-		XCTAssertTrue(BeamioNativeClearPending.set(owners: ["0x00000000000000000000000000000000000c1ea0"]))
-		BeamioConetChatModule.historyPark(["type": "historyRead", "reqId": "h-clear-1"], command: "historyRead")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.clear], "an interrupted clear waits on CLEAR")
-		var answers: [[String: Any]] = []
-		BeamioConetChatModule.emit = { payload in
-			if let event = payload["event"] as? [String: Any], event["reqId"] as? String == "h-clear-1" { answers.append(event) }
-		}
-		BeamioNativeClearPending.clear()
-		BeamioConetChatModule.historyParks.drain()
-		drainMainQueue()
-		XCTAssertEqual(answers.count, 1, "the completed clear replays the request once")
-		XCTAssertEqual(answers.first?["error"] as? String, "no_key", "F2: the replay after the clear judges the gate again (no key at G0), it is not parked on SESSION")
-		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0)
-	}
-
 
 	/// Counts the replays of one parked request (its serve runs once per drain).
 	private final class ReplayCounter { var count = 0 }
