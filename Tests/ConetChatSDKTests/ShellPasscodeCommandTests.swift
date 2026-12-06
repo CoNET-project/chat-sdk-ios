@@ -490,15 +490,12 @@ final class ShellPasscodeCommandTests: XCTestCase {
 	}
 }
 
-/// The capability `wallet.passcode.v1` (frozen protocol §1.5): in the main list, in every build, never only in the QA list.
+/// The capability `wallet.passcode.v1` (frozen protocol §1.5): in the main list, in every build.
 final class ShellPasscodeCapabilityTests: XCTestCase {
-	func testTheCapabilityIsInTheMainListAndNotOnlyInTheQaList() {
+	func testTheCapabilityIsInTheMainList() {
 		XCTAssertEqual(BeamioConetChatProtocol.passcodeCapability, "wallet.passcode.v1")
 		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
-		XCTAssertFalse(BeamioConetChatProtocol.qaCapabilities.contains("wallet.passcode.v1"))
-		let base = BeamioConetChatProtocol.capabilities.filter { !BeamioConetChatProtocol.qaCapabilities.contains($0) }
-		XCTAssertTrue(base.contains("wallet.passcode.v1"), "declared without the QA additions")
-		XCTAssertTrue(base.contains("identity.native-keys.v1"), "the key capability stays")
+		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("identity.native-keys.v1"), "the key capability stays")
 		let hello = BeamioConetChatProtocol.helloResult()
 		XCTAssertTrue((hello["capabilities"] as? [String] ?? []).contains("wallet.passcode.v1"))
 	}

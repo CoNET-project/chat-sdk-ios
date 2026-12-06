@@ -69,7 +69,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		store.keys[eoa] = keyBytes(keyHex)
 		XCTAssertEqual(BeamioNativeWallet.verifyKeyAccount(eoa: eoa), .matched)
 		XCTAssertNotNil(try? BeamioNativeWallet.signEip191(eoa: eoa, message: "hello").get())
-		XCTAssertEqual(BeamioKeyJudgementDiagnostics.qaSnapshot()?["keyAccountMismatches"], 0)
 	}
 
 	func testAKeyNamedForAnotherAccountRefusesSigning() {
@@ -82,7 +81,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		guard case .failure(.rejected("key_account_mismatch")) = BeamioNativeWallet.signEip191(eoa: eoa, message: "hello") else {
 			return XCTFail("a key named for another account must be refused as key_account_mismatch")
 		}
-		XCTAssertEqual(BeamioKeyJudgementDiagnostics.qaSnapshot()?["keyAccountMismatches"], 1)
 	}
 
 	func testAKeyDerivingAnotherAddressRefusesSigning() {
@@ -92,7 +90,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		guard case .failure(.rejected("key_account_mismatch")) = BeamioNativeWallet.signEip191(eoa: eoa, message: "hello") else {
 			return XCTFail("a key that derives another address must be refused as key_account_mismatch")
 		}
-		XCTAssertEqual(BeamioKeyJudgementDiagnostics.qaSnapshot()?["keyAccountMismatches"], 1)
 	}
 
 	func testAnUnnamedKeychainFailsClosed() {
@@ -113,7 +110,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		guard case .failure(.walletKeyMissing) = BeamioNativeWallet.signEip191(eoa: eoa, message: "hello") else {
 			return XCTFail("no key stays walletKeyMissing, not a mismatch")
 		}
-		XCTAssertEqual(BeamioKeyJudgementDiagnostics.qaSnapshot()?["keyAccountMismatches"], 0)
 	}
 
 	/// VR-19 ruling (25.52Y.114 第 5 项, 25.52Y.14 第 6 项 (a)): with the pointer set, the pointer's account decides while another account's key is on the device.
@@ -126,7 +122,6 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		XCTAssertNil(BeamioNativeWallet.sessionStartRefusal(eoa: eoa, place: "test"))
 		XCTAssertFalse(store.readAccounts.contains(other), "the other account's key is never read")
 		XCTAssertNotNil(store.keys[other], "the other account's key is not deleted or overwritten")
-		XCTAssertEqual(BeamioKeyJudgementDiagnostics.qaSnapshot()?["keyAccountMismatches"], 0)
 	}
 
 	/// VR-19 ruling: with the pointer empty, several keys stay unknown (GZ.3): init answers not_ready and writes no pointer.

@@ -20,7 +20,6 @@ final class ReleaseHelloCapabilityTests: XCTestCase {
 
 	func testTheQANamesStayOutOfAReleaseHello() {
 		#if !BEAMIO_QA_BUILD
-		XCTAssertEqual(BeamioConetChatProtocol.qaCapabilities, [], "a Release build declares no QA name")
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("identity.route-register.native.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.credential.v1"))
 		let hello = BeamioConetChatProtocol.helloResult()["capabilities"] as? [String] ?? []
@@ -35,11 +34,6 @@ final class ReleaseHelloCapabilityTests: XCTestCase {
 		let before = String(text[..<marker.lowerBound])
 		let open = try XCTUnwrap(before.range(of: "#if BEAMIO_QA_BUILD", options: .backwards))
 		XCTAssertFalse(before[open.upperBound...].contains("#endif"), "the marker sits inside the QA conditional block")
-	}
-
-	func testTheQAListKeepsItsTwoOtherNames() throws {
-		let text = try source("BeamioConetChatProtocol.swift")
-		XCTAssertTrue(text.contains("static let qaCapabilities: [String] = [\"identity.route-register.native.v1\", \"wallet.credential.v1\"]"))
 	}
 }
 #endif

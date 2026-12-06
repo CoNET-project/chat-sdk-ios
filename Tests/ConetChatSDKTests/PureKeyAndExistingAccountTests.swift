@@ -275,9 +275,6 @@ final class PureKeyAndExistingAccountTests: XCTestCase {
 		if let kpresent, let nativeKeys {
 			XCTAssertEqual(nativeKeys, kpresent + 1, "kpresent immediately precedes native-keys")
 		}
-		let qa = BeamioConetChatProtocol.qaCapabilities
-		XCTAssertFalse(qa.contains("identity.kpresent.v1"), "the pair is not a QA-only declaration")
-		XCTAssertFalse(qa.contains("identity.native-keys.v1"), "the pair is not a QA-only declaration")
 	}
 }
 #endif

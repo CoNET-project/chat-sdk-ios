@@ -3,8 +3,7 @@ import Foundation
 /// Diagnostic counts of the wallet key judgements: how often the timeout judgement and the read gate unlock a key, how many key
 /// records are read, and how many judgements fail. Counts only: never an account, a key, a record or a log line of content.
 ///
-/// The counters exist only in DEBUG, QA (`BEAMIO_QA_BUILD`) and test-hook builds. A release build has no counter and `qaSnapshot()` answers nil.
-/// The shell reads them through `qaSnapshot()` to write them next to its own reads and page-copy checks (10633 cold-start observation).
+/// The counters exist only in DEBUG, QA (`BEAMIO_QA_BUILD`) and test-hook builds. A release build has no counter.
 public enum BeamioKeyJudgementDiagnostics {
 	/// The judgement that is running on this thread. Set by the judgement entry points, so an unlock is attributed to its judgement.
 	enum Path: String {
@@ -63,13 +62,6 @@ public enum BeamioKeyJudgementDiagnostics {
 		lock.unlock()
 	}
 
-	/// QA only: the counts by name. Returns nil in a release build.
-	public static func qaSnapshot() -> [String: Int]? {
-		lock.lock(); defer { lock.unlock() }
-		var out: [String: Int] = [:]
-		for counter in Counter.allCases { out[counter.rawValue] = counts[counter] ?? 0 }
-		return out
-	}
 #else
 	@inline(__always) static func enter(_ path: Path) -> Path { .none }
 	@inline(__always) static func leave(_ previous: Path) {}
@@ -77,7 +69,5 @@ public enum BeamioKeyJudgementDiagnostics {
 	@inline(__always) static func noteUnlock() {}
 	static func reset() {}
 
-	/// QA only: the counts by name. Returns nil in a release build.
-	public static func qaSnapshot() -> [String: Int]? { nil }
 #endif
 }

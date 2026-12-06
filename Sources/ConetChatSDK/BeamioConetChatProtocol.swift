@@ -41,8 +41,8 @@ public enum BeamioConetChatProtocol {
 		// 25.52Y.93 第 2 条, 25.52Y.121 第 1 条: the native key pair is declared together, kpresent first, in every build (Release included).
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
-		// The shell passcode protocol (PROTOCOL-shell-passcode-v1, frozen SHA-256 adb8b71a…, §1.5): declared in every build, Release and QA alike.
-		// A build without it fails closed on the page (a release blocker), so it is never moved to `qaCapabilities`. Declared only because the
+		// The shell passcode protocol (PROTOCOL-shell-passcode-v1, frozen SHA-256 adb8b71a…, §1.5): declared in every build.
+		// A build without it fails closed on the page (a release blocker), . Declared only because the
 		// six commands (BeamioShellPasscodeCommands) are implemented and tested.
 		BeamioConetChatProtocol.passcodeCapability,
 		// Native delivery receipts: declared only because setRoutes validation and answers, the eoa check,
@@ -55,7 +55,7 @@ public enum BeamioConetChatProtocol {
 		"voiceCallV4",
 		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
 		"shell.chat.local-first.v1",
-	] + qaCapabilities
+	]
 
 	/// The capability of the shell passcode protocol. Not `identity.native-keys.v1`, which only says that the native layer holds the keys.
 	public static let passcodeCapability = "wallet.passcode.v1"
@@ -66,14 +66,6 @@ public enum BeamioConetChatProtocol {
 	// The native key pair (`identity.kpresent.v1`, `identity.native-keys.v1`) is in `capabilities` above, in the shipped list. It is not a QA
 	// switch: a Release build declares it (project requirement; 25.52Y.119 to Y.121). Its prerequisites are in place: kPresent on the G0
 	// identityPublic answer (25.52Y.90), and the import page's nativeImportResult with the public eoa (25.52Y.95, Y.97).
-
-	/// The static declaration of the QA candidate. Compiled only in the QA configuration, which defines
-	/// BEAMIO_QA_BUILD. Release and Store builds do not contain these names in the hello list. Not a runtime switch.
-#if BEAMIO_QA_BUILD
-	static let qaCapabilities: [String] = ["identity.route-register.native.v1", "wallet.credential.v1"]
-#else
-	static let qaCapabilities: [String] = []
-#endif
 
 #if BEAMIO_QA_BUILD
 	/// The QA-only marker literal. Compiled only in the QA configuration, so a store build never contains it. A store export may refuse any binary that contains this text.
