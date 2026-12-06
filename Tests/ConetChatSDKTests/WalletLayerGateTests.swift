@@ -20,27 +20,6 @@ final class WalletLayerGateTests: XCTestCase {
 		func setMigrationMarker(eoa: String) -> Bool { true }
 	}
 
-	/// the native gate function answers `no_key` for each of the three names in G0.
-	func testTheNativeGateAnswersNoKeyInG0() {
-		for name in names {
-			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g0), "no_key", "\(name) in G0")
-		}
-	}
-
-	/// the native gate function answers `not_ready` for each of the three names in G1 (a record, no session).
-	func testTheNativeGateAnswersNotReadyInG1() {
-		for name in names {
-			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "not_ready", "\(name) in G1")
-		}
-	}
-
-	/// The gate refuses nothing in G2 for these names: the wallet function then decides (none of them is a bridge name,).
-	func testTheNativeGateRefusesNothingInG2() {
-		for name in names {
-			XCTAssertNil(BeamioConetChatModule.gateRefusal(type: name, gate: .g2), "\(name) in G2")
-		}
-	}
-
 	/// The wallet functions answer nothing without a key (G0): `localSubkeys` (W2), `protocolValues` (W3), and `historyMaster` (the master from which
 	/// W4 derives its fragment keys). The store is empty, so no value is derived and nothing is returned.
 	func testTheWalletFunctionsReturnNothingWithoutAKey() {

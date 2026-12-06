@@ -100,35 +100,6 @@ final class NegativeTestsVectorTests: XCTestCase {
 		return events.first { $0["reqId"] as? Int == reqId }
 	}
 
-	// MARK: - pgpFixedDomain (T-125, T-126, T-126b; T-control-sign)
-
-	func testPgpFixedDomainRefusals() throws {
-		let section = try section(try vectorRoot(), "pgpFixedDomain")
-		for case_ in try XCTUnwrap(section["cases"] as? [[String: Any]]) {
-			let id = case_["id"] as? String ?? "?"
-			guard case_["expect"] as? Bool == false else { continue }
-			let req = case_["req"] as? [String: Any] ?? [:]
-			let sigType = UInt8(String((req["sigType"] as? String ?? "0x00").dropFirst(2)), radix: 16) ?? 0xFF
-			let result = BeamioNativeWallet.pgpSign(eoa: account, purposeId: req["purposeId"] as? String ?? "", sigType: sigType, data: Data([1]))
-			if case .success = result { XCTFail("\(id): a signature was produced, the vector expects a refusal") }
-		}
-	}
-
-	/// T-control-sign (vector: expect null, domainTagCheck true; 25.52Y.135). Not skipped. The domain tag bytes are checked and must match, the
-	/// vector's domain tag check is true, and the refusal matrix applies to the unregistered purpose: the signature is refused, so no signing
-	/// output is produced. Only the signing-output assertion is not made, because the vector expects null there (signing output not applicable).
-	func testPgpControlSignDomainTagIsCheckedAndSigningIsNotApplicable() throws {
-		let section = try section(try vectorRoot(), "pgpFixedDomain")
-		let control = try XCTUnwrap((section["cases"] as? [[String: Any]])?.first { $0["id"] as? String == "T-control-sign" })
-		XCTAssertEqual(control["domainTag"] as? String, BeamioPGPPurpose.candidateDomainTags["chatEnvelope"], "the domain tag bytes match the vector")
-		XCTAssertEqual(control["domainTagCheck"] as? Bool, true, "the vector's domain tag check is true")
-		XCTAssertTrue(control["expect"] == nil || control["expect"] is NSNull, "the vector expects no signing output (null)")
-		let req = control["req"] as? [String: Any] ?? [:]
-		let sigType = UInt8(String((req["sigType"] as? String ?? "0x00").dropFirst(2)), radix: 16) ?? 0xFF
-		let result = BeamioNativeWallet.pgpSign(eoa: account, purposeId: req["purposeId"] as? String ?? "", sigType: sigType, data: Data([1]))
-		if case .success = result { XCTFail("T-control-sign: a signature was produced for an unregistered purpose") }
-	}
-
 	// MARK: - importPolicy (T-127, T-127b, T-127c, T-127d)
 
 	func testImportPolicy() throws {

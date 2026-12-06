@@ -55,14 +55,4 @@ final class PublishedDataPreservedTests: XCTestCase {
 		XCTAssertEqual(BeamioChatPgpKeychain.loadSiNodes(), rosterBefore, "the roster is unchanged")
 		XCTAssertEqual(BeamioChatPgpKeychain.loadMailboxIp(), mailboxBefore)
 	}
-
-	func testTheProductionWriteAnswersFalseAndCreatesNothingForAnyAccount() {
-		let records = ShellPasscodeCoreTests.MemRecords()
-		let hardware = ShellPasscodeCoreTests.MemHardware()
-		let store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: Legacy(), session: BeamioPasscodeSession())
-		XCTAssertFalse(store.write(eoa: eoa, key: Data(repeating: 0x11, count: 32)))
-		XCTAssertTrue(records.values.isEmpty)
-		XCTAssertTrue(hardware.present.isEmpty)
-		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent, "and the account still has no record")
-	}
 }

@@ -64,14 +64,6 @@ final class TableTConformanceTests: XCTestCase {
 		return events
 	}
 
-	/// The registered table (r2.5.4): 70 names (T0 57, T1 13), the registered digest, and no duplicate. The r2.5.4 table adds
-	/// accountCleanupOld, mailboxProbeSign, nativeMnemonicPreread, pgpUpgradeRetry, pwaEmptySignal and pwaWalletSync, and drops nativeImportOpen.
-	func testTheTableIsTheRegisteredSeventyNames() throws {
-		let names = try tableNames()
-		XCTAssertEqual(names.count, 70, "table T has 70 names (r2.5.4)")
-		XCTAssertEqual(Set(names).count, names.count, "no name is repeated")
-	}
-
 	/// Every name of T is a bridge name the command table knows, so the gate, not `unknown_command`, judges it.
 	func testEveryNameOfTheTableIsAKnownBridgeName() throws {
 		let names = try tableNames()

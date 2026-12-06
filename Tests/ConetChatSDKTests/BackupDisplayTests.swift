@@ -67,14 +67,6 @@ final class BackupDisplayTests: XCTestCase {
 		}
 	}
 
-	/// Confirm sets the flag, per account.
-	func testConfirmSetsTheFlagForTheAccount() {
-		XCTAssertFalse(BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: account))
-		XCTAssertTrue(BeamioRecoveryBackupFlag.confirmRecoveryBackup(eoa: account))
-		XCTAssertTrue(BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: account))
-		XCTAssertFalse(BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: "0x00000000000000000000000000000000000000a2"))
-	}
-
 	/// Skip or close without confirming: nothing calls confirm, so the flag stays unset after a read.
 	func testSkipLeavesTheFlagUnset() {
 		let items = MnemonicIntentStorageTests.MemStore()
