@@ -4,7 +4,8 @@ import XCTest
 
 /// The caller key judgement: the encryption subkey choice, the three chain conditions, the verdicts with the
 /// per-account store, and the verdict cache. The chain is a mock transport; no test reaches a real node. Armor is built here from packets, so every
-/// shape (one, several, sign-only, revoked, expired, version 6) is controlled. The binding signatures are not cryptographically valid: the parser does not verify them.
+/// shape (one, several, sign-only, revoked, expired, version 6) is controlled. A subkey binding is a real Ed25519 signature of its primary key, made here;
+/// the revocation and self-certification templates keep placeholder bytes (they are decided before any verification).
 final class CallerKeyJudgeTests: XCTestCase {
 	private let local = "0x2222222222222222222222222222222222222222"
 	private let caller = "0x1111111111111111111111111111111111111111"
@@ -40,8 +41,14 @@ final class CallerKeyJudgeTests: XCTestCase {
 		[UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
 	}
 
+	/// The signer of each key made by `keyBody`, by public point: the primary key that signs the bindings of its armor.
+	private var signers: [Data: Curve25519.Signing.PrivateKey] = [:]
+
+	/// An Ed25519 key body (version, creation time, EdDSA legacy, the OID, the public point as an MPI). The key is registered as a signer.
 	private func keyBody(creation: UInt32, material: UInt8, version: UInt8 = 4) -> [UInt8] {
-		[version] + be32(creation) + [22] + [UInt8](repeating: material, count: 32)
+		let key = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: material, count: 32))
+		signers[key.publicKey.rawRepresentation] = key
+		return [version] + be32(creation) + [22, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(key.publicKey.rawRepresentation)
 	}
 
 	private func subpacket(_ type: UInt8, _ data: [UInt8]) -> [UInt8] {
@@ -64,9 +71,16 @@ final class CallerKeyJudgeTests: XCTestCase {
 		var packets = packet(6, primary) + packet(13, Array("alice".utf8)) + packet(2, signature(flags: 0x03))
 		for subkey in subkeys {
 			packets += packet(14, subkey.body)
-			for sig in subkey.signatures { packets += packet(2, sig) }
+			for sig in subkey.signatures { packets += packet(2, bound(sig, primary: primary, subkey: subkey.body)) }
 		}
 		return "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + Data(packets).base64EncodedString() + "\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n"
+	}
+
+	/// A binding template (type 0x18) signed by the primary key of `primary`. Other templates, and keys with no registered signer, are returned unchanged.
+	private func bound(_ template: [UInt8], primary: [UInt8], subkey: [UInt8]) -> [UInt8] {
+		guard template.count > 6, template[1] == 0x18, let signer = signers[Data(primary.suffix(32))] else { return template }
+		let hashedEnd = 6 + (Int(template[4]) << 8 | Int(template[5]))
+		return CallKeySynthetic.signBinding(header: Array(template[0 ..< hashedEnd]), primaryBody: primary, subkeyBody: subkey, signer: signer)
 	}
 
 	private func v4Fingerprint(_ body: [UInt8]) -> String {

@@ -127,9 +127,15 @@ enum BeamioCallerKeyJudge {
 		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
 		      case .success(let chain) = AddressPGPChain.read(eoa: caller, at: block, using: config)
 		else { return .unconfirmed }
-		// The chain was read, so the answer is final: no record, a key that cannot be read, or no unambiguous encryption subkey is a proven mismatch.
+		// The chain was read, so the answer is final: no record or a key that cannot be read is a proven mismatch. The encryption subkey is chosen and its
+		// binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
 		guard let primary = BeamioPGPFingerprint.fingerprint(armor: chain.publicArmor) else { return .denyMismatch }
-		guard let encryption = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: chain.publicArmor, now: now) else { return .denyMismatch }
+		let encryption: String
+		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: chain.publicArmor, now: now) {
+		case .fingerprint(let fingerprint): encryption = fingerprint
+		case .notUsable: return .denyMismatch
+		case .unsupported: return .unconfirmed
+		}
 
 		storeLock.lock()
 		defer { storeLock.unlock() }

@@ -4,11 +4,38 @@ import Foundation
 /// The encryption subkey of an armored public key, for the caller key judgement. The PWA takes it from OpenPGP.js `getEncryptionKey()`.
 /// This is the same key only when the choice is unambiguous, so the answer is given in that case alone: exactly one subkey, one binding signature
 /// (0x18) whose hashed key flags include an encryption flag (0x04 or 0x08), no subkey revocation (0x28), not expired at `now`, a v4 key packet.
-/// Every other shape is nil and the caller treats it as not confirmed: several subkeys, no subkey, sign-only or missing flags, revoked, expired,
-/// version 6, malformed packets. The binding signature is parsed, not verified cryptographically (no RSA or EdDSA verifier in this module).
+/// Every other shape is `notUsable` (deny_mismatch): several subkeys, no subkey, sign-only or missing flags, revoked, expired, version 6, malformed
+/// packets. The binding signature must verify under the primary key (`BeamioPGPBinding`, Ed25519, CryptoKit); one that does not verify is `notUsable`
+/// too. A primary key or signature algorithm this device does not verify is `unsupported` (unconfirmed).
 extension BeamioPGPFingerprint {
-	/// The v4 fingerprint of the one encryption subkey, 40 lower-case hex, or nil (see above).
+	/// The outcome of the encryption subkey choice: the one usable subkey, a key that is not usable (deny_mismatch), or a key or signature this device
+	/// cannot verify (unconfirmed).
+	enum EncryptionSubkeyResult: Equatable {
+		case fingerprint(String)
+		case notUsable
+		case unsupported
+	}
+
+	/// The encryption subkey choice with its outcome: the one usable subkey whose binding signature verifies, a key that is not usable, or a key
+	/// or signature this device cannot verify.
+	static func encryptionSubkeyResult(armor: String, now: Date = Date()) -> EncryptionSubkeyResult {
+		guard let selected = selectedSubkey(armor: armor, now: now) else { return .notUsable }
+		switch BeamioPGPBinding.check(primary: selected.primary, subkey: selected.subkey, signature: selected.binding) {
+		case .valid: return .fingerprint(selected.fingerprint)
+		case .invalid: return .notUsable
+		case .unsupported: return .unsupported
+		}
+	}
+
+	/// The v4 fingerprint of the one encryption subkey, 40 lower-case hex, or nil when the result is not `.fingerprint` (see above).
 	static func encryptionSubkeyFingerprint(armor: String, now: Date = Date()) -> String? {
+		if case .fingerprint(let fingerprint) = encryptionSubkeyResult(armor: armor, now: now) { return fingerprint }
+		return nil
+	}
+
+	/// The one encryption subkey the shape rules select, before its binding is verified: the primary and subkey bodies, the binding signature, and
+	/// the subkey fingerprint. Nil for every shape the rules reject.
+	private static func selectedSubkey(armor: String, now: Date) -> (primary: [UInt8], subkey: [UInt8], binding: [UInt8], fingerprint: String)? {
 		guard let data = subkeyArmorBinary(armor), let packets = subkeyPackets(data),
 		      let primary = packets.first, primary.tag == 6, primary.body.first == 4
 		else { return nil }
@@ -52,7 +79,8 @@ extension BeamioPGPFingerprint {
 		}
 		var hashedKey = Data([0x99, UInt8(subkey.body.count >> 8), UInt8(subkey.body.count & 0xFF)])
 		hashedKey.append(contentsOf: subkey.body)
-		return Insecure.SHA1.hash(data: hashedKey).map { String(format: "%02x", $0) }.joined()
+		let fingerprint = Insecure.SHA1.hash(data: hashedKey).map { String(format: "%02x", $0) }.joined()
+		return (primary.body, subkey.body, sig, fingerprint)
 	}
 
 	/// The packet bytes of a `-----BEGIN PGP PUBLIC KEY BLOCK-----` armor. Headers and the checksum line are skipped; anything else is nil.

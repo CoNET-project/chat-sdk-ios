@@ -2,15 +2,22 @@ import CryptoKit
 import Foundation
 @testable import ConetChatSDK
 
-/// Synthetic OpenPGP armor and a mock chain for the caller key tests. Test only: no real key and no real node.
-/// The packet shapes are the ones the judge's own tests use (RFC 4880, v4 keys and binding signatures).
+/// Synthetic OpenPGP armor and a mock chain for the caller key tests. Test only: no real node. The primary keys are Ed25519 keys from fixed seeds
+/// and their binding signatures are real (signed here), so the verifying path runs. The packet shapes are RFC 4880 v4 keys and binding signatures.
+/// 临时夹具，三端共用向量 v3 落地后替换。
 enum CallKeySynthetic {
 	static func be32(_ value: UInt32) -> [UInt8] {
 		[UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
 	}
 
+	/// The Ed25519 public key of the seed made of `material` repeated.
+	static func publicKey(material: UInt8) -> Curve25519.Signing.PublicKey {
+		try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: material, count: 32)).publicKey
+	}
+
+	/// A v4 key body: version, creation time, Ed25519 (EdDSA legacy) algorithm, the OID, and the public point as an MPI with the `0x40` prefix.
 	static func keyBody(creation: UInt32, material: UInt8) -> [UInt8] {
-		[4] + be32(creation) + [22] + [UInt8](repeating: material, count: 32)
+		[4] + be32(creation) + [22, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(publicKey(material: material).rawRepresentation)
 	}
 
 	static func packet(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
@@ -21,6 +28,26 @@ enum CallKeySynthetic {
 	static func bindingSignature(flags: UInt8) -> [UInt8] {
 		let hashed: [UInt8] = [2, 27, flags]
 		return [4, 0x18, 22, 8, 0, UInt8(hashed.count)] + hashed + [0, 0, 0, 0]
+	}
+
+	/// A binding signature over the primary and subkey bodies, made with the primary key of seed `primaryMaterial`. `header` is the hashed area:
+	/// version, type 0x18, Ed25519, SHA-256, the 2-octet hashed length and its subpackets. Returns the whole signature body.
+	static func signBinding(header: [UInt8], primaryBody: [UInt8], subkeyBody: [UInt8], signer: Curve25519.Signing.PrivateKey) -> [UInt8] {
+		var input: [UInt8] = [0x99, UInt8(primaryBody.count >> 8), UInt8(primaryBody.count & 0xFF)] + primaryBody
+		input += [0x99, UInt8(subkeyBody.count >> 8), UInt8(subkeyBody.count & 0xFF)] + subkeyBody
+		input += header + [4, 0xFF] + be32(UInt32(header.count))
+		let digest = Data(SHA256.hash(data: Data(input)))
+		let signature = try! signer.signature(for: digest)
+		let rs: [UInt8] = [0x01, 0x00] + Array(signature.prefix(32)) + [0x01, 0x00] + Array(signature.suffix(32))
+		return header + [0, 0] + Array(digest.prefix(2)) + rs
+	}
+
+	/// A signed subkey binding (0x18) carrying the key flags, for the primary key of seed `primaryMaterial`.
+	static func signedBinding(flags: UInt8, primaryMaterial: UInt8, primary: [UInt8], subkey: [UInt8]) -> [UInt8] {
+		let hashed: [UInt8] = [2, 27, flags]
+		let header: [UInt8] = [4, 0x18, 22, 8, 0, UInt8(hashed.count)] + hashed
+		let signer = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: primaryMaterial, count: 32))
+		return signBinding(header: header, primaryBody: primary, subkeyBody: subkey, signer: signer)
 	}
 
 	static func fingerprint(_ body: [UInt8]) -> String {
@@ -34,7 +61,7 @@ enum CallKeySynthetic {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
 		let subkey = keyBody(creation: 1_700_000_000, material: 9)
 		var packets = packet(6, primary) + packet(13, Array("alice".utf8)) + packet(2, bindingSignature(flags: 0x03))
-		packets += packet(14, subkey) + packet(2, bindingSignature(flags: 0x0C))
+		packets += packet(14, subkey) + packet(2, signedBinding(flags: 0x0C, primaryMaterial: 3, primary: primary, subkey: subkey))
 		let text = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + Data(packets).base64EncodedString() + "\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n"
 		return (text, fingerprint(primary), fingerprint(subkey))
 	}
