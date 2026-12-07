@@ -352,6 +352,38 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(pinnedResult(text), .notUsable)
 	}
 
+	// MARK: - an experimental public-key algorithm
+
+	/// 本端夹具，非共享向量
+	/// An experimental public-key algorithm (100 to 110) this device does not verify is unconfirmed and never passes: in the primary key, in the binding
+	/// signature, and in a subkey whose binding does verify.
+	func testAnExperimentalPublicKeyAlgorithmIsUnconfirmed() throws {
+		for algorithm in [UInt8(100), 110] {
+			let primaryText = try armorChanging("cv") { list in
+				let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+				list[i].body[5] = algorithm
+			}
+			XCTAssertEqual(result(primaryText), .unsupported, "primary key algorithm \(algorithm)")
+			let signatureText = try armorChanging("cv") { list in
+				let i = try bindingIndex(list)
+				list[i].body[2] = algorithm
+			}
+			XCTAssertEqual(result(signatureText), .unsupported, "signature algorithm \(algorithm)")
+			let key = try syntheticKey(subkeyAlgorithm: algorithm)
+			XCTAssertEqual(result(key.armor), .unsupported, "subkey algorithm \(algorithm)")
+			XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .unsupported, "pinned subkey algorithm \(algorithm)")
+			_ = BeamioCallKeyStore.remove(eoa: local)
+			chain.exists = true
+			chain.armor = key.armor
+			chain.keyID = "0000000000000000"
+			XCTAssertEqual(judge(), .unconfirmed, "first contact, subkey algorithm \(algorithm)")
+			_ = BeamioCallKeyStore.remove(eoa: local)
+			let verdict = try judgeWithPin(key.armor)
+			XCTAssertEqual(verdict, .unconfirmed, "pinned, subkey algorithm \(algorithm)")
+			_ = BeamioCallKeyStore.remove(eoa: local)
+		}
+	}
+
 	// MARK: - header bytes of the binding signature
 
 	/// The binding of the fixture key `cv`, with one byte of its signature set to `value`.

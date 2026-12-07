@@ -21,7 +21,7 @@ extension BeamioPGPFingerprint {
 	static func encryptionSubkeyResult(armor: String, now: Date = Date()) -> EncryptionSubkeyResult {
 		guard let selected = selectedSubkey(armor: armor, now: now) else { return .notUsable }
 		switch BeamioPGPBinding.check(primary: selected.primary, subkey: selected.subkey, signature: selected.binding) {
-		case .valid: return .fingerprint(selected.fingerprint)
+		case .valid: return subkeyAlgorithmIsExperimental(selected.subkey) ? .unsupported : .fingerprint(selected.fingerprint)
 		case .invalid: return .notUsable
 		case .unsupported: return .unsupported
 		}
@@ -85,6 +85,11 @@ extension BeamioPGPFingerprint {
 		return (primary.body, subkeys)
 	}
 
+	/// The public-key algorithm IDs 100 to 110 are the experimental range: a subkey with one of them is not verified by this device (unconfirmed).
+	private static func subkeyAlgorithmIsExperimental(_ body: [UInt8]) -> Bool {
+		body.count > 5 && (100 ... 110).contains(body[5])
+	}
+
 	/// Whether a subkey is past its key expiry at `now`, or its expiry subpacket is malformed. The expiry counts from the subkey's creation; at or after it the
 	/// subkey is no longer usable. A subkey without an expiry subpacket never expires.
 	private static func subkeyExpiredOrMalformed(body: [UInt8], hashed: [UInt8], now: Date) -> Bool {
@@ -124,6 +129,8 @@ extension BeamioPGPFingerprint {
 				}
 			}
 			guard bindings == 1 else { return .notUsable }
+			// An experimental algorithm is not verified here: unconfirmed, never a pass.
+			if subkeyAlgorithmIsExperimental(subkey.body) { result = .unsupported }
 		}
 		return result
 	}
