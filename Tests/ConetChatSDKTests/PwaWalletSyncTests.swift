@@ -76,9 +76,16 @@ final class PwaWalletSyncTests: XCTestCase {
 		XCTAssertEqual(error(emptySignal), "untrusted_source")
 	}
 
-	// 第 49(1) 项: a not-ready internal state is write_failed with reason internal_state, and nothing is written.
-	func testANotReadyStateFailsClosedWithAReason() throws {
-		throw XCTSkip("Pending ruling from the project owner: a phrase sync with an unknown snapshot is accepted by the current phrase path (answer ok, nothing refused), while the empty-signal path refuses it as write_failed with reason internal_state. The expectation that the phrase path refuses is not met by the current code. Nothing is changed here.")
+	// PM ruling (c9; J369, unconditional storage, and the cold-start unique-variable rule): the phrase path does not judge the snapshot. With the snapshot unknown,
+	// the phrase is accepted and stored. The empty-signal path keeps its 第 49(1) 项 internal_state answer (an inventory item; not changed or tested here).
+	func testAPhraseWithAnUnknownSnapshotIsAcceptedAndStored() throws {
+		let answer = sync(seq: 7, snapshotKnown: false)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
+		XCTAssertNil(error(answer), "\(answer)")
+		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated")
+		let account = try XCTUnwrap(BeamioPwaWalletSync.derivedAccount(phrase: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"))
+		let store = try XCTUnwrap(BeamioNativeWallet.keyStore as? MemoryNativeKeyStore)
+		XCTAssertNotNil(store.rawAccounts[BeamioMnemonicSets.setName(account.eoa)], "the phrase set of the account is written")
 	}
 
 	// 第 46(7) 项: an untrusted preread is ok false with untrusted_source, and never a state.
