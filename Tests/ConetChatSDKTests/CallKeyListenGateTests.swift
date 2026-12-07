@@ -294,7 +294,7 @@ final class CallKeyListenGateTests: XCTestCase {
 		let notes = pendingNotes()
 		XCTAssertEqual(notes.count, 1)
 		XCTAssertNil(notes.first?.createdAt, "no time is invented for a note whose offer has not been seen")
-		XCTAssertNotNil(notes.first?.keepUntil, "the hint waits for its offer for a window only")
+		XCTAssertNil(notes.first?.keepUntil, "a hint whose offer's createdAt is unknown has no expiry: the clock is not its base")
 	}
 
 	func testTheOfferSeenLaterWritesItsNoteAtTheOffersTime() throws {
@@ -307,18 +307,16 @@ final class CallKeyListenGateTests: XCTestCase {
 		XCTAssertEqual(notes.first?.createdAt, offerTime)
 	}
 
-	func testAHintWithoutItsOfferIsDroppedAfterItsWindowWithoutAWrite() throws {
+	func testAHintWithoutItsOfferIsNeverDroppedByTheClockAndNeverWritten() {
 		coldStartDeny()
-		let keepUntil = try XCTUnwrap(pendingNotes().first?.keepUntil)
+		XCTAssertNil(pendingNotes().first?.keepUntil, "no expiry is set for a hint whose offer has not been seen")
 		var written = 0
 		let history = BeamioCallKeyNotes.Target(ready: { true }, append: { _, done in
 			written += 1
 			done(true)
 		})
-		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: keepUntil - 1)
-		XCTAssertEqual(pendingNotes().count, 1, "inside its window the hint still waits for its offer")
-		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: keepUntil + 1)
-		XCTAssertEqual(pendingNotes().count, 0)
+		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: Int.max)
+		XCTAssertEqual(pendingNotes().count, 1, "no clock passes a hint whose offer has not been seen")
 		XCTAssertEqual(written, 0, "a hint whose offer never came is never written")
 	}
 
