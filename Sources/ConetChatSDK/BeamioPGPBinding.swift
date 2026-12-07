@@ -29,6 +29,8 @@ enum BeamioPGPBinding {
 	private static let rsaAlgorithm: UInt8 = 1
 
 	static func check(primary: [UInt8], subkey: [UInt8], signature: [UInt8]) -> Check {
+		// A primary body under the fixed header is not a readable key: it is malformed (invalid, deny), not an algorithm this device lacks.
+		guard primary.count >= publicPointOffset else { return .invalid }
 		guard primary.count > publicPointOffset, primary[5] == ed25519Algorithm || primary[5] == rsaAlgorithm else { return .unsupported }
 		guard primary[5] != ed25519Algorithm || primary[6 ..< 16].elementsEqual(ed25519LegacyOID) else { return .unsupported }
 		guard signature.count >= 6, signature[0] == 4 else { return .invalid }

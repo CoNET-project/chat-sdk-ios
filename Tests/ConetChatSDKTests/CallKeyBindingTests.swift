@@ -337,6 +337,21 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(key.armor), .notUsable)
 	}
 
+	// MARK: - a primary body under sixteen octets
+
+	/// 本端夹具，非共享向量
+	/// A primary body under sixteen octets is not a key this device can read: its binding is invalid, so the subkey is not usable (deny), never unsupported.
+	func testAPrimaryBodyUnderSixteenOctetsIsNotUsable() throws {
+		let primary: [UInt8] = [4] + bigEndian(1_700_000_000) + [22] + [UInt8](repeating: 0, count: 9)
+		let subkey: [UInt8] = [4] + bigEndian(1_700_000_000) + [18] + [UInt8](repeating: 0x5A, count: 32)
+		XCTAssertEqual(primary.count, 15)
+		XCTAssertEqual(BeamioPGPBinding.check(primary: primary, subkey: subkey, signature: [4, 0x18, 22, 8, 0, 0, 0, 0, 0, 0]), .invalid)
+		let binding = try signaturePacket(type: 0x18, signer: Curve25519.Signing.PrivateKey(), primary: primary, subkey: subkey, hashed: [2, 27, 0x0C])
+		let text = armor([Packet(tag: 6, body: primary), Packet(tag: 14, body: subkey), Packet(tag: 2, body: binding)])
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+	}
+
 	// MARK: - header bytes of the binding signature
 
 	/// The binding of the fixture key `cv`, with one byte of its signature set to `value`.
