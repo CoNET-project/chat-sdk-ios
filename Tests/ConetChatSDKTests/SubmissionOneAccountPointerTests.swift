@@ -9,6 +9,12 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 	private let pointerKey = "beamio.native.account.v1"
 	private var store = MemoryNativeKeyStore()
 	private var savedStore: BeamioChatWalletKeyStoring?
+	private var savedMarks: BeamioNativeMarkReading?
+
+	/// Mark items that are all absent. The default mark store is the device Keychain, which keeps records across runs; these cases have no marks.
+	private struct NoMarks: BeamioNativeMarkReading {
+		func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState { .absent }
+	}
 
 	/// Defaults whose writes of the pointer key are dropped: the checked write reads back nothing, so the pointer does not persist.
 	private final class RefusingDefaults: BeamioDefaultsStoring {
@@ -34,6 +40,8 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		savedStore = BeamioNativeWallet.keyStore
 		store = MemoryNativeKeyStore()
 		BeamioNativeWallet.keyStore = store
+		savedMarks = BeamioNativeKeySnapshot.markStore
+		BeamioNativeKeySnapshot.markStore = NoMarks()
 		BeamioNativeKeySnapshot.invalidate()
 		BeamioPasscodeSession.accountSwitchLockCountForTests = 0
 	}
@@ -41,6 +49,7 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 	override func tearDown() {
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard
+		BeamioNativeKeySnapshot.markStore = savedMarks ?? BeamioNativeKeySnapshot.markStore
 		BeamioNativeKeySnapshot.invalidate()
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
@@ -91,7 +100,12 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		XCTAssertEqual(BeamioNativeAccountPointer.runAccount(), "", "this run has not synced")
 		for (index, command) in ["historyRead", "historyLoad", "historyLoadOlder", "historyOpenConversation"].enumerated() {
 			var replies: [[String: Any]] = []
-			BeamioConetChatModule.handleCommand(["type": command, "reqId": 100 + index], emit: { replies.append($0) })
+			BeamioConetChatModule.handleCommand(["type": command, "reqId": 100 + index], emit: { event in
+				replies.append((event["event"] as? [String: Any]) ?? event)
+			})
+			// replies reach the page on the main queue: let them arrive before judging
+			let delivered = Date().addingTimeInterval(0.3)
+			while Date() < delivered { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
 			XCTAssertFalse(replies.contains { ($0["ok"] as? Bool) == true }, "\(command) answers no data before the sync")
 			XCTAssertFalse(replies.contains { ($0["error"] as? String) == "not_ready" }, "\(command) does not say not_ready before the sync")
 		}
