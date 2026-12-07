@@ -94,6 +94,7 @@ final class CallKeyDenyMappingTests: XCTestCase {
 
 	// MARK: - front check
 
+	/// 本端夹具，非共享向量
 	func testTheFrontCheckNormalAccountKeysStillPassFirstContact() throws {
 		for role in ["cv", "cV", "ev", "eV"] {
 			_ = BeamioCallKeyStore.remove(eoa: local)
@@ -190,6 +191,7 @@ final class CallKeyDenyMappingTests: XCTestCase {
 
 	// MARK: - reads that fail: unconfirmed, nothing written
 
+	/// 本端夹具，非共享向量
 	func testAChainIdOtherThanTheWhitelistedOneIsUnconfirmedAndWritesNothing() throws {
 		let armor = try CallKeyRealFixtures.publicArmor(role: "cv")
 		recordArmor(armor, keyId: try XCTUnwrap(subkeyKeyId(armor)))
@@ -199,6 +201,7 @@ final class CallKeyDenyMappingTests: XCTestCase {
 		XCTAssertEqual(pendingNotesAfter(verdict), 0)
 	}
 
+	/// 本端夹具，非共享向量
 	func testAReadFailureIsUnconfirmedAndWritesNothing() throws {
 		let armor = try CallKeyRealFixtures.publicArmor(role: "cv")
 		recordArmor(armor, keyId: try XCTUnwrap(subkeyKeyId(armor)))

@@ -6,7 +6,7 @@ import XCTest
 /// The binding signature of the encryption subkey is verified with the primary key (Ed25519, digest SHA-256, SHA-384 or SHA-512). A binding that does
 /// not verify is not usable: deny_mismatch. An algorithm or hash this device does not support is unconfirmed. The positive cases are real openpgp.js
 /// signatures from the temporary fixture keys; the negative cases change one byte, or move a subkey and its binding to another key.
-/// 临时夹具，三端共用向量 v3 落地后替换。
+/// 本端夹具，非共享向量：cv、cV、ev、eV 取自共享 voice-v4 夹具文件 test-only-pgp.json，仅供本端测试，不是三端共用向量 v3 的用例。
 final class CallKeyBindingTests: XCTestCase {
 	private struct Packet {
 		let tag: UInt8
@@ -139,6 +139,7 @@ final class CallKeyBindingTests: XCTestCase {
 
 	// MARK: - positive: real signatures verify
 
+	/// 本端夹具，非共享向量
 	func testTheFixtureKeysBindingsVerifyAndTheSubkeyIsSelected() throws {
 		for role in ["cv", "cV", "ev", "eV"] {
 			let list = try packets(try CallKeyRealFixtures.publicArmor(role: role))
@@ -147,6 +148,7 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
+	/// 本端夹具，非共享向量
 	func testTheFixtureKeyPassesFirstContactWithItsVerifiedBinding() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let subkey = try XCTUnwrap(list.first { $0.tag == 14 })
@@ -158,6 +160,7 @@ final class CallKeyBindingTests: XCTestCase {
 
 	// MARK: - a binding that does not verify: not usable (deny_mismatch)
 
+	/// 本端夹具，非共享向量
 	func testAOneByteChangeInTheBindingSignatureIsNotUsable() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
@@ -168,6 +171,7 @@ final class CallKeyBindingTests: XCTestCase {
 
 	/// Every one-byte flip in the binding signature's hashed subpackets, its unhashed length, its digest prefix or its signature values makes the binding
 	/// not usable. Each flip is a fresh copy of the fixture, so a flip that is accepted fails on its own offset.
+	/// 本端夹具，非共享向量
 	func testAOneByteFlipInAnySegmentOfTheBindingSignatureIsNotUsable() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let index = try bindingIndex(list)
@@ -185,6 +189,7 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
+	/// 本端夹具，非共享向量
 	func testASubkeyAndItsBindingFromAnotherKeyAreNotUsable() throws {
 		let cv = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let cV = try packets(try CallKeyRealFixtures.publicArmor(role: "cV"))
@@ -197,6 +202,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(armor(mixed)), .notUsable)
 	}
 
+	/// 本端夹具，非共享向量
 	func testATamperedBindingIsDenyMismatchAndWritesANote() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
@@ -210,6 +216,7 @@ final class CallKeyBindingTests: XCTestCase {
 
 	/// A pinned primary key whose encryption subkey binding does not verify is denied. The pin is the same primary fingerprint, so the binding check is
 	/// what stands between a forged subkey and `pass_same` (§2.5 step 1).
+	/// 本端夹具，非共享向量
 	func testAPinnedPrimaryWithAForgedSubkeyBindingIsDenied() throws {
 		let original = try CallKeyRealFixtures.publicArmor(role: "cv")
 		let primary = try XCTUnwrap(BeamioPGPFingerprint.fingerprint(armor: original))
@@ -250,6 +257,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// A signature version other than 4, or a signature too short for its header, cannot be parsed: invalid (deny), never unsupported.
+	/// 本端夹具，非共享向量
 	func testASignatureVersionThatIsNotFourIsInvalid() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let i = try bindingIndex(list)
@@ -264,6 +272,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPBinding.check(primary: primary, subkey: subkey, signature: Array(body.prefix(5))), .invalid, "a header of five octets")
 	}
 
+	/// 本端夹具，非共享向量
 	func testASignatureVersionOtherThanFourIsNotUsableInEitherPath() throws {
 		for version in [UInt8(3), 5] {
 			let text = try cvBindingByte(0, version)
@@ -272,6 +281,7 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
+	/// 本端夹具，非共享向量
 	func testASignatureTypeOtherThanTheBindingIsNotUsable() throws {
 		let text = try cvBindingByte(1, 0x19)
 		XCTAssertEqual(result(text), .notUsable)
@@ -279,6 +289,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// A SHA-2 hash ID other than the one the signature was made with changes the digest, so the binding does not verify.
+	/// 本端夹具，非共享向量
 	func testAHashAlgorithmChangedWithinSHA2IsNotUsable() throws {
 		for hash in [UInt8(8), 9] {
 			let text = try cvBindingByte(3, hash)
@@ -288,6 +299,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// A hash ID this device does not compute (not SHA-256, SHA-384 or SHA-512) is unsupported: unconfirmed, never a pass.
+	/// 本端夹具，非共享向量
 	func testAHashAlgorithmOutsideSHA2IsUnsupported() throws {
 		for hash in [UInt8(1), 2, 11] {
 			let text = try cvBindingByte(3, hash)
@@ -297,6 +309,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// A public-key algorithm ID this device does not verify is unsupported: unconfirmed, never a pass.
+	/// 本端夹具，非共享向量
 	func testAPublicKeyAlgorithmThisDeviceDoesNotVerifyIsUnsupported() throws {
 		for algorithm in [UInt8(17), 19] {
 			let text = try cvBindingByte(2, algorithm)
@@ -306,6 +319,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// The hashed-area length is part of the signed input and fixes where the unhashed area and the MPIs start. A change to it does not verify.
+	/// 本端夹具，非共享向量
 	func testAHashedLengthTamperIsNotUsable() throws {
 		for offset in [4, 5] {
 			let text = try cvBindingFlip(offset)
@@ -315,6 +329,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// The MPI bit counts (offsets 121 and 123 in this fixture) are outside the signed data. A count that does not match its value is not a valid signature.
+	/// 本端夹具，非共享向量
 	func testAnMPIBitCountFlipIsNotUsable() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let i = try bindingIndex(list)
@@ -344,6 +359,7 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// The unhashed area is outside the signed data and is not read for the judgement: an issuer that names another key does not change a valid binding.
+	/// 本端夹具，非共享向量
 	func testTamperingTheUnhashedIssuerDoesNotChangeAValidBinding() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let primaryBody = try XCTUnwrap(list.first { $0.tag == 6 }).body
@@ -370,6 +386,7 @@ final class CallKeyBindingTests: XCTestCase {
 
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
+	/// 本端夹具，非共享向量
 	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
@@ -378,6 +395,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(text), .unsupported)
 	}
 
+	/// 本端夹具，非共享向量
 	func testAnUnsupportedHashAlgorithmIsUnsupported() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
@@ -386,6 +404,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(text), .unsupported)
 	}
 
+	/// 本端夹具，非共享向量
 	func testAnUnsupportedPrimaryKeyAlgorithmIsUnsupported() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
@@ -394,6 +413,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(text), .unsupported)
 	}
 
+	/// 本端夹具，非共享向量
 	func testAnUnsupportedSignatureAlgorithmIsUnconfirmedAndWritesNothing() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
