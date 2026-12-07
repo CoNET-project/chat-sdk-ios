@@ -151,7 +151,6 @@ let package = Package(
 			"MarkerMissingSetLayoutTests.swift",
 			"MnemonicAccountStateTests.swift",
 			"MnemonicCipherIosGeneratedTests.swift",
-			"MnemonicCipherSyncTests.swift",
 			"MnemonicDerivationVectorTests.swift",
 			"MnemonicIntentStorageTests.swift",
 			"MnemonicPerEntryUnreadableTests.swift",
