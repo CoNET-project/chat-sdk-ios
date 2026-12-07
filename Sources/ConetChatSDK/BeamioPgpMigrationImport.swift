@@ -592,8 +592,6 @@ public enum BeamioPgpMigrationImport {
 		let staged = store.staged(account: account)
 		// The W-class fields of the page record count as copies to remove: they need the same recovery source.
 		let walletPresent = env.shellWalletPresent(eoa)
-		// PY.14 (c): a private-key-only account fails closed: no phrase to back up, so nothing is removed.
-		if walletPresent, BeamioBackupDisplay.isKeyOnlyAccount(eoa: eoa) { return answer("unregister_refused") }
 		// the recovery-source check runs only when M or N is present; without them the copies go nothing here.
 		guard marker != nil || staged != nil else {
 			// D9 (UG-12): the W-class fields need a recovery source too. With no source they are kept and the answer is unregister_refused.

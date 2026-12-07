@@ -182,10 +182,9 @@ public enum BeamioNativeKeyImport {
 		let expected = expectedEoa.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 		if !expected.isEmpty, expected != derived { return .addressMismatch }
 		let eoa = derived
-		// A store that cannot keep the intent and the mnemonic items (only the test doubles) takes the key-only write of. The
-		// production store (`BeamioChatWalletKeychainStore`) always takes the full path below.
+		// A store that cannot keep the intent and the mnemonic items takes no write: unavailable. The production stores keep them.
 		guard let items = store as? BeamioChatMnemonicKeyStoring else {
-			return storeKeyOnly(&key, eoa: eoa, store: store)
+			return .unavailable
 		}
 		// (i): the four items are checked before any write. Any of them present is already_exists; any unreadable is unavailable.
 		for kind in BeamioChatWalletItemKind.allCases {
@@ -291,24 +290,6 @@ public enum BeamioNativeKeyImport {
 		      BeamioNativeRestore.markUnconfirmedVerified(eoa: owner, utc: utcSeconds(Date()), store: raw)
 		else { return }
 		_ = items.deleteItem(.intent, eoa: owner)
-	}
-
-	/// The key-only write of for a store without the intent items. Only the test doubles reach it.
-	static func storeKeyOnly(_ key: inout [UInt8], eoa: String, store: BeamioChatWalletKeyStoring) -> Outcome {
-		if store.read(eoa: eoa) != nil { return .alreadyPresent }
-		var data = Data(key)
-		defer { BeamioNativeWallet.wipe(&data) }
-		guard store.write(eoa: eoa, key: data) else {
-			store.delete(eoa: eoa)
-			return .writeFailed
-		}
-		guard var back = store.read(eoa: eoa), back == data else {
-			store.delete(eoa: eoa)
-			return .readBackFailed
-		}
-		BeamioNativeWallet.wipe(&back)
-		BeamioNativeAccountPointer.set(eoa)
-		return .imported
 	}
 
 	/// (e): deletes only what this import registered (`attempted`, in reverse), then the intent. True when all of it is gone.

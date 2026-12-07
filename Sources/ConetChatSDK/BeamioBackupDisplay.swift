@@ -22,13 +22,3 @@ public enum BeamioBackupDisplay {
 		return .mnemonic(phrase)
 	}
 }
-
-extension BeamioBackupDisplay {
-	/// A private-key-only account: the EOA key is present and the phrase is absent (PY.14 (c)). Such an account has no phrase to back up, so a
-	/// clear or an unregistration fails closed for it: nothing is removed and the answer is `unregister_refused`.
-	public static func isKeyOnlyAccount(eoa rawEoa: String) -> Bool {
-		let eoa = rawEoa.lowercased()
-		guard let items = BeamioNativeWallet.keyStore as? BeamioChatMnemonicKeyStoring else { return false }
-		return items.itemState(.key, eoa: eoa) != .absent && items.itemState(.mnemonic, eoa: eoa) == .absent
-	}
-}

@@ -800,30 +800,3 @@ extension ClearIdentityKeyDeletionTests {
 }
 
 
-extension ClearIdentityKeyDeletionTests {
-	/// PY.14 (c): a private-key-only account (no phrase) fails closed, even with the backup flag set: nothing is removed and the clear answers
-	/// `unregister_refused`.
-	func testKeyOnlyAccountIsRefusedEvenWithTheFlag() throws {
-		let production = BeamioChatWalletKeychainStore.standard
-		let probe = "0x00000000000000000000000000000000000000ff"
-		let writable = production.writeItem(.key, eoa: probe, value: Data(repeating: 1, count: 32))
-		production.delete(eoa: probe)
-		try XCTSkipUnless(writable, "the Keychain cannot be written in this test host (errSecMissingEntitlement, -34018)")
-		BeamioNativeClearPending.clear()
-		BeamioNativeWallet.keyStore = production
-		defer { BeamioNativeWallet.keyStore = store; _ = production.clearWalletItems(eoa: account); BeamioRecoveryBackupFlag.clear(eoa: account); BeamioNativeClearPending.clear() }
-		_ = production.clearWalletItems(eoa: account)
-		_ = production.writeItem(.key, eoa: account, value: keyData)
-		BeamioRecoveryBackupFlag.confirmRecoveryBackup(eoa: account)
-		BeamioNativeAccountPointer.set(account)
-		XCTAssertTrue(BeamioBackupDisplay.isKeyOnlyAccount(eoa: account))
-		let refused = clearIdentity(1342)
-		// A key-only account is no account since Y.163 items 31 and 32 (G0): the gate refuses with no_key before the unregister check (PY.14(c)) is reached. Fail closed either way.
-		// a key-only account is recognised before the gate: unregister_refused with reason key_only (spec 25.52PY.14 item 4 (c)), not the gate's no_key
-		XCTAssertEqual(refused?["error"] as? String, "unregister_refused")
-		XCTAssertEqual(refused?["reason"] as? String, "key_only")
-		XCTAssertEqual(production.itemState(.key, eoa: account), .present, "the key-only W item is not removed")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
-		XCTAssertFalse(BeamioNativeClearPending.isSet())
-	}
-}

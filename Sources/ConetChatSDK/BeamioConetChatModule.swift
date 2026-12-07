@@ -906,36 +906,22 @@ public enum BeamioConetChatModule {
 			return
 		}
 		if !retiredCommands.contains(type), !gateExemptCommands.contains(type), !statusCommands.contains(type) {
-			// A private-key-only account (no phrase) cannot clear its identity or log out on this device: recognised BEFORE the gate and before clear_pending, so the answer is the
-			// one the spec wants, `{ok:false, error:unregister_refused, reason:key_only}`, not the gate's no_key (project owner's requirement, spec 25.52PY.14 item 4 (c);
-			// Android does the same). Nothing is deleted, shown or exported. The other commands keep their gate behaviour.
-			// The key-only precheck depends on clear_pending, read strictly and bound to its accounts: not set, or set for another account -> a new clear of a key-only
-			// account is refused; set for this account -> the redo of the clear that began goes on (a half-cleared account must never be trapped); set with no readable owner record or
-			// a marker that cannot be read -> nothing is redone and nothing is deleted.
+			// clear_pending is read before the gate. A key-only account (a key record and no phrase) is no account: the gate judges it
+			// and answers no_key, and nothing is deleted, shown or exported. The marker decides only whether a clear that began goes on (set for this account: the redo
+			// continues, so a half-cleared account is never trapped) or is refused (a marker that cannot be read: nothing is redone and nothing is deleted).
 			if type == "clearIdentity" {
 				switch BeamioNativeClearPending.read() {
 				case .unreadable:
 					refuse("unregister_refused")
 					return
 				case .set:
-					guard case .list(let recorded) = BeamioNativeClearPending.owners() else {
+					guard case .list = BeamioNativeClearPending.owners() else {
 						refuse("clear_incomplete")
 						return
 					}
-					let current = clearOwners(signer: BeamioConetChatSignBroker.currentSignerEoa())
-					if !current.allSatisfy({ recorded.contains($0) }), clearIdentityIsKeyOnly() {
-						refuse("unregister_refused", reason: "key_only")
-						return
-					}
 				case .unset:
-					// P3 (G0 plan B GB-P3b; Android keyOnlyClearRefusedAt): the one state where the gate already answers no_key and nothing could be deleted is not refused as key-only:
-					// no current account, no clear_pending marker (read strictly above), the identity_cleared marker strictly read as set AND nothing on the device but the published key-only copies that\n					// marker still ignores (no account wallet, no locked wallet, no readable-failure copy). Any other state, an unreadable marker included, is refused or not_ready.
-					let noCurrentAccount = clearOwners(signer: BeamioConetChatSignBroker.currentSignerEoa()).isEmpty
-					let clearedStrict = BeamioIdentityCleared.p3ExemptionHolds(store: BeamioNativeWallet.keyStore)
-					if clearIdentityIsKeyOnly(), !(noCurrentAccount && clearedStrict) {
-						refuse("unregister_refused", reason: "key_only")
-						return
-					}
+					// Nothing is redone when no marker is set. A key-only account is not refused here: the gate judges it.
+					break
 				}
 			}
 			// spec: judged before dispatch and before the payload is read (T-155, T-160).
@@ -2118,12 +2104,9 @@ public enum BeamioConetChatModule {
 		if !isRedo {
 		for owner in owners {
 			var code = clearCheck(owner)
-			// the closed set of the additional field `reason` of unregister_refused: key_only, backup_unconfirmed (the other refusals carry none)
+			// the closed set of the additional field `reason` of unregister_refused: backup_unconfirmed (the other refusals carry none)
 			var reason: String?
 			// (1b),: with W items present, the recovery-backup flag must be set. A missing or unreadable flag is not set.
-			// PY.14 (c): a private-key-only account fails closed; nothing is cleared. This is the project owner's requirement (spec §25.52PY.14 item 4 (c),
-			// ): an account that accepts a private key cannot clear its identity or log out on this device.
-			if code == "ok", BeamioBackupDisplay.isKeyOnlyAccount(eoa: owner) { code = "unregister_refused"; reason = "key_only" }
 			if code == "ok", BeamioRecoveryBackupFlag.hasWalletItems(eoa: owner, store: BeamioConetChatSignBroker.keyStore),
 			   !BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: owner) {
 				code = "unregister_refused"
@@ -2212,17 +2195,6 @@ public enum BeamioConetChatModule {
 
 
 	private static var clearRedoFailed = false
-
-	/// True when the identity to clear is a private-key-only account: the signer or the pointer's account holds a key record and no mnemonic (BeamioBackupDisplay.isKeyOnlyAccount);
-	/// with neither known, true when the device holds key records and no account has a mnemonic. Reads only; nothing is written.
-	static func clearIdentityIsKeyOnly() -> Bool {
-		let owners = clearOwners(signer: BeamioConetChatSignBroker.currentSignerEoa())
-		if !owners.isEmpty { return owners.contains { BeamioBackupDisplay.isKeyOnlyAccount(eoa: $0) } }
-		let store = BeamioNativeWallet.keyStore
-		guard let keyOwners = store.enumerateKeyOwners(), !keyOwners.isEmpty else { return false }
-		let inventory = BeamioNativeMnemonicInventory.read(store: store)
-		return inventory.enumerated && !inventory.readFailed && inventory.accounts.isEmpty
-	}
 
 	private static func clearOwners(signer: String) -> [String] {
 		var owners: [String] = []

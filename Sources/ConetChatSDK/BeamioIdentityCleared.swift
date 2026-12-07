@@ -45,26 +45,6 @@ enum BeamioIdentityCleared {
 		return true
 	}
 
-	/// The P3 exemption: the device holds nothing but the published key-only copies that the completed clear left behind, so a clearIdentity at G0 may go on to the
-	/// gate (no_key) instead of being refused as key-only. All of these must hold; any read that fails is "not exempt":
-	/// - the marker is present and valid (`isSetStrict`) and lists its ignored accounts;
-	/// - the store can list its key records, mnemonic items and intent items, and there are no mnemonic accounts and no intent items (no account wallet, locked or not);
-	/// - every key record is still an ignored account of the marker (the clear's published copy; an account that was restored, imported, created or synced was lifted from the
-	/// marker, and the marker item itself stays present afterwards, so "set" alone proves nothing), is readable, and has no commit item.
-	static func p3ExemptionHolds(store: BeamioChatWalletKeyStoring) -> Bool {
-		guard isSetStrict(store: store), case .ok(let ignored) = read(store: store),
-		      let items = store as? BeamioChatMnemonicKeyStoring,
-		      let owners = store.enumerateKeyOwners(),
-		      let mnemonics = items.mnemonicRecordCreations(), mnemonics.isEmpty,
-		      let intents = items.intentOwners(), intents.isEmpty
-		else { return false }
-		for owner in owners {
-			let eoa = owner.lowercased()
-			guard ignored.contains(eoa), store.keyRecordState(eoa: eoa) == .present, items.itemState(.commit, eoa: eoa) == .absent else { return false }
-		}
-		return true
-	}
-
 	private static func write(_ accounts: Set<String>, raw: BeamioChatRawItemStoring) -> Bool {
 		let record: [String: Any] = ["v": formatVersion, "ignored": accounts.sorted(), "utc": BeamioNativeKeyImport.utcSeconds(Date())]
 		guard let bytes = try? JSONSerialization.data(withJSONObject: record, options: [.sortedKeys]) else { return false }

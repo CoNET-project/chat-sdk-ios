@@ -279,15 +279,6 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent, "the walletKey-only account has no key source")
 	}
 
-	/// `clearIdentityIsKeyOnly` and the enumeration it reads: an old-record-only device is not a key-only identity.
-	func testClearIdentityIsKeyOnlyIsFalseForAnOldRecordOnlyDevice() throws {
-		let (eoa, _, _) = try account()
-		XCTAssertEqual(PasscodeLayerPreset.write(service: oldService, account: eoa, bytes: oldRecordBytes()), errSecSuccess)
-		defer { PasscodeLayerPreset.delete(service: oldService, account: eoa) }
-		XCTAssertEqual(store.enumerateKeyOwners(), [])
-		XCTAssertFalse(BeamioConetChatModule.clearIdentityIsKeyOnly())
-	}
-
 	/// `startupRedoIsSafe` reads the listed key owners and mnemonic creations: an old-record owner is not an unknown owner that blocks the redo.
 	func testStartupRedoSeesNoOldRecordOwner() throws {
 		let (eoa, _, _) = try account()
@@ -298,12 +289,11 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertFalse(BeamioConetChatModule.startupRedoIsSafe(recorded: [eoa]), "no clear is pending, so the redo is not safe")
 	}
 
-	/// `p3ExemptionHolds` and `accountsOnDevice` (BeamioIdentityCleared): the old layer is not an account of the device.
+	/// `accountsOnDevice` (BeamioIdentityCleared): the old layer is not an account of the device.
 	func testIdentityClearedIgnoresOldRecords() throws {
 		let (eoa, _, _) = try account()
 		XCTAssertEqual(PasscodeLayerPreset.write(service: oldService, account: eoa, bytes: oldRecordBytes()), errSecSuccess)
 		defer { PasscodeLayerPreset.delete(service: oldService, account: eoa) }
-		XCTAssertFalse(BeamioIdentityCleared.p3ExemptionHolds(store: store))
 		XCTAssertFalse(BeamioIdentityCleared.accountsOnDevice(store: store, owners: []).contains(eoa))
 		XCTAssertTrue(spy.calls.isEmpty)
 	}
