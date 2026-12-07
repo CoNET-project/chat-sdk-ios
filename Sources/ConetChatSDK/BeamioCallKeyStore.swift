@@ -9,6 +9,8 @@ enum BeamioCallKeyStore {
 	static let schemaVersion = 1
 	static let contactLimit = 2048
 	static let pendingLimit = 50
+	/// The most note sendIds kept as written. A replay of a judgement after a restart finds its sendId here and writes nothing again.
+	static let notedLimit = 500
 
 	struct Contact: Equatable {
 		/// `openpgp:<primary fingerprint, lower-case hex>`: the value pinned and compared.
@@ -29,8 +31,11 @@ enum BeamioCallKeyStore {
 	struct PendingNote: Equatable {
 		var sendId: String
 		var peer: String
-		var createdAt: Int
+		/// The time of the note: the offer's createdAt. Nil for a hint whose offer has not been seen yet (the cold-start entry).
+		var createdAt: Int?
 		var failReason: String
+		/// For a hint only: the time (milliseconds) after which the hint is dropped without a write. Nil for a note that has its createdAt.
+		var keepUntil: Int? = nil
 	}
 
 	struct Document: Equatable {
@@ -40,6 +45,8 @@ enum BeamioCallKeyStore {
 		/// Keyed by the contact's address, lower case.
 		var contacts: [String: Contact]
 		var pendingNotes: [PendingNote]
+		/// The sendIds of the notes already written to the history, oldest first.
+		var noted: [String] = []
 	}
 
 	enum Load: Equatable {
@@ -117,6 +124,16 @@ enum BeamioCallKeyStore {
 		return next
 	}
 
+	/// The sendId recorded as written. The oldest are dropped past the limit.
+	static func withNoted(_ doc: Document, sendId: String) -> Document {
+		var next = doc
+		if !next.noted.contains(sendId) { next.noted.append(sendId) }
+		if next.noted.count > notedLimit {
+			next.noted.removeFirst(next.noted.count - notedLimit)
+		}
+		return next
+	}
+
 	// MARK: - File format (version 1)
 
 	private static func state(of url: URL, eoa: String) -> Load {
@@ -138,16 +155,21 @@ enum BeamioCallKeyStore {
 			if let prev = c.prev { entry["prev"] = prev }
 			contacts[peer] = entry
 		}
-		let notes: [[String: Any]] = doc.pendingNotes.map {
-			["sendId": $0.sendId, "peer": $0.peer, "createdAt": $0.createdAt, "failReason": $0.failReason]
+		let notes: [[String: Any]] = doc.pendingNotes.map { note in
+			var entry: [String: Any] = ["sendId": note.sendId, "peer": note.peer, "failReason": note.failReason]
+			if let createdAt = note.createdAt { entry["createdAt"] = createdAt }
+			if let keepUntil = note.keepUntil { entry["keepUntil"] = keepUntil }
+			return entry
 		}
 		let root: [String: Any] = [
 			"v": schemaVersion, "eoa": doc.eoa.lowercased(), "updatedAt": doc.updatedAt, "contacts": contacts, "pendingNotes": notes,
+			"noted": doc.noted,
 		]
 		return try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
 	}
 
 	/// The document, or nil when the bytes are not version 1 of the file of `eoa`. Every field is checked: one bad field makes the file unusable.
+	/// `noted` is optional in version 1 (a file written before it existed has none).
 	static func decode(_ data: Data, eoa: String) -> Document? {
 		guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
 		      root["v"] as? Int == schemaVersion,
@@ -171,11 +193,25 @@ enum BeamioCallKeyStore {
 		}
 		var notes: [PendingNote] = []
 		for entry in rawNotes {
-			guard let sendId = entry["sendId"] as? String, let peer = entry["peer"] as? String,
-			      let createdAt = entry["createdAt"] as? Int, let failReason = entry["failReason"] as? String
+			guard let sendId = entry["sendId"] as? String, let peer = entry["peer"] as? String, let failReason = entry["failReason"] as? String
 			else { return nil }
-			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason))
+			var createdAt: Int?
+			if let raw = entry["createdAt"] {
+				guard let value = raw as? Int else { return nil }
+				createdAt = value
+			}
+			var keepUntil: Int?
+			if let raw = entry["keepUntil"] {
+				guard let value = raw as? Int else { return nil }
+				keepUntil = value
+			}
+			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason, keepUntil: keepUntil))
 		}
-		return Document(eoa: eoa.lowercased(), updatedAt: updatedAt, contacts: contacts, pendingNotes: notes)
+		var noted: [String] = []
+		if let raw = root["noted"] {
+			guard let list = raw as? [String] else { return nil }
+			noted = list
+		}
+		return Document(eoa: eoa.lowercased(), updatedAt: updatedAt, contacts: contacts, pendingNotes: notes, noted: noted)
 	}
 }

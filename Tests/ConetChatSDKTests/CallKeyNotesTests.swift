@@ -115,6 +115,18 @@ final class CallKeyNotesTests: XCTestCase {
 		XCTAssertEqual(pendingCount(), 0)
 	}
 
+	/// A judgement replayed after a restart writes its note once. The file survives the restart and keeps the sendId as written; the process state does not.
+	func testAReplayAfterARestartWritesTheNoteOnce() {
+		let history = FakeHistory()
+		history.ready = true
+		deny(history.target)
+		XCTAssertEqual(history.appended.count, 1)
+		BeamioCallerKeyJudge.forgetVerdicts()
+		deny(history.target)
+		XCTAssertEqual(history.appended.count, 1, "the same sendId is not written again")
+		XCTAssertEqual(pendingCount(), 0)
+	}
+
 	func testAPassingVerdictWritesNothing() {
 		let history = FakeHistory()
 		history.ready = true

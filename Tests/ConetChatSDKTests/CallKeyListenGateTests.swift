@@ -269,6 +269,59 @@ final class CallKeyListenGateTests: XCTestCase {
 		XCTAssertEqual(announced.count, 0)
 	}
 
+	// MARK: - cold start: the offer is not seen yet
+
+	private func pendingNotes() -> [BeamioCallKeyStore.PendingNote] {
+		guard case .loaded(let doc) = BeamioCallKeyStore.load(eoa: local) else { return [] }
+		return doc.pendingNotes
+	}
+
+	/// The cold-start entry with a deny: the verdict is announced, and the offer is not in hand.
+	private func coldStartDeny() {
+		_ = BeamioInboxOwner.write(local)
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = "0000000000000001"
+		awaitVerdict {
+			BeamioConetChatModule.beginIncomingCallKeyJudgement(callId: callId, sessionId: sessionId, callerEoa: caller)
+		}
+	}
+
+	func testAColdStartDenyWithoutTheOfferWaitsWithNoInventedTime() {
+		coldStartDeny()
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch"])
+		let notes = pendingNotes()
+		XCTAssertEqual(notes.count, 1)
+		XCTAssertNil(notes.first?.createdAt, "no time is invented for a note whose offer has not been seen")
+		XCTAssertNotNil(notes.first?.keepUntil, "the hint waits for its offer for a window only")
+	}
+
+	func testTheOfferSeenLaterWritesItsNoteAtTheOffersTime() throws {
+		coldStartDeny()
+		let offerTime = try XCTUnwrap((offer["createdAt"] as? NSNumber)?.intValue, "the positive offer carries its createdAt")
+		awaitVerdict { _ = routeOffer(offer) }
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch", "deny_mismatch"])
+		let notes = pendingNotes()
+		XCTAssertEqual(notes.count, 1)
+		XCTAssertEqual(notes.first?.createdAt, offerTime)
+	}
+
+	func testAHintWithoutItsOfferIsDroppedAfterItsWindowWithoutAWrite() throws {
+		coldStartDeny()
+		let keepUntil = try XCTUnwrap(pendingNotes().first?.keepUntil)
+		var written = 0
+		let history = BeamioCallKeyNotes.Target(ready: { true }, append: { _, done in
+			written += 1
+			done(true)
+		})
+		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: keepUntil - 1)
+		XCTAssertEqual(pendingNotes().count, 1, "inside its window the hint still waits for its offer")
+		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: keepUntil + 1)
+		XCTAssertEqual(pendingNotes().count, 0)
+		XCTAssertEqual(written, 0, "a hint whose offer never came is never written")
+	}
+
 	// MARK: - shell entry
 
 	func testTheShellEntryReportsTheVerdictOfTheInboxAccount() {

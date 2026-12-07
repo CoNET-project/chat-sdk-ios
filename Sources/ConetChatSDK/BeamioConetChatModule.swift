@@ -5429,10 +5429,10 @@ public enum BeamioConetChatModule {
 	) {
 		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
-		// The note takes the offer's own time. Only the shell's cold-start entry has no offer, and there the time of the judgement is used.
-		let createdAt = offerCreatedAt ?? Int(Date().timeIntervalSince1970 * 1000)
+		// The note takes the offer's own time. The cold-start entry has no offer: its hint waits for the offer, for the replay window, and no time is invented.
+		let hintKeepUntil = Int((Date().timeIntervalSince1970 + BeamioCallerKeyJudge.replayWindow) * 1000)
 		BeamioCallKeyNotes.noteVerdict(
-			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: createdAt,
+			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: offerCreatedAt, keepUntil: hintKeepUntil,
 			target: keyNoteTarget(for: localEoa)
 		)
 	}
