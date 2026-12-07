@@ -81,6 +81,8 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 			chain.exists = ok
 			chain.keyID = keyId
 			chain.armor = armor
+				// The vector's route is a placeholder: an empty `routersArmoreds` is no route; any other value is a route the chain answers, as a synthetic armor.
+				chain.routeArmor = (read["routersArmoreds"] as? String)?.isEmpty == true ? nil : CallKeySynthetic.routeArmorText
 			chain.readable = ok || (read["code"] as? String) == "recipient_no_record"
 			if let storedFp = storedFp {
 				let pin = BeamioCallKeyStore.Contact(
@@ -116,9 +118,8 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 			var path = "judge"
 			let actual: String
 			if whitelisted || want.hasPrefix("pass") {
-				// The route of the case is its `routersArmoreds`; a case that names none uses the judgement's own primary route.
-				let route = read["routersArmoreds"] as? String ?? BeamioCallerKeyJudge.primaryRoute
-				actual = BeamioCallerKeyJudge.judge(callerEoa: contact, localEoa: local, callId: "v3-\(id)", sessionId: "s1", route: route, now: now).rawValue
+				// The route is served by the mock node's `searchKey` answer, set for the case above.
+				actual = BeamioCallerKeyJudge.judge(callerEoa: contact, localEoa: local, callId: "v3-\(id)", sessionId: "session-one", now: now).rawValue
 			} else {
 				path = "component"
 				let trusted = BeamioCallerKeyJudge.chainRecordTrusted(

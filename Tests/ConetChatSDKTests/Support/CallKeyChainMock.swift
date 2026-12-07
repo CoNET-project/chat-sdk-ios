@@ -73,10 +73,14 @@ enum CallKeySynthetic {
 		let text = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + Data(packets).base64EncodedString() + "\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n"
 		return (text, fingerprint(primary), fingerprint(subkey))
 	}
+
+	/// The mailbox route of the synthetic caller: a text that carries the public-key armor header, as the route of `searchKey` does. Test only.
+	static let routeArmorText = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nsynthetic-route-armor\n-----END PGP PUBLIC KEY BLOCK-----\n"
 }
 
-/// The mock node of the chain read: chain id 224422, one block, and the two view calls of a caller (`_pgpKeys`, `getEncryptedPrivateKey`).
-/// Set `exists`, `keyID`, `armor` for the record and `readable = false` for a read that times out.
+/// The mock node of the chain read: chain id 224422, one block (`0x1f4`), and the view calls of a caller (`_pgpKeys`, `getEncryptedPrivateKey`,
+/// `searchKey`). Set `exists`, `keyID`, `armor` for the record and `readable = false` for a read that times out. `routeArmor` is the route `searchKey`
+/// answers (nil or empty: no route); `searchKeyFails` makes that call fail. The calls are recorded so a test can check the address and the block.
 final class CallKeyChainMock {
 	var exists = false
 	var keyID = ""
@@ -86,6 +90,16 @@ final class CallKeyChainMock {
 	var chainIdHex = "0x36ca6"
 	/// When set, the `_pgpKeys` call answers with this raw result instead of the encoded record (an answer that does not decode).
 	var keysAnswer: String?
+	/// The mailbox route `searchKey` answers (`routePublicKeyArmored`, as base64 of this text). Nil or empty: the account has no route on chain.
+	var routeArmor: String? = CallKeySynthetic.routeArmorText
+	/// When true, the `searchKey` call fails with an RPC error.
+	var searchKeyFails = false
+	/// When set, the `searchKey` call answers with this raw result instead of the encoded route (an answer that does not decode).
+	var searchKeyAnswer: String?
+	/// The address (40 hex, no prefix) and the block of every `_pgpKeys` call, in order.
+	private(set) var keysCalls: [(eoa: String, block: String)] = []
+	/// The address (40 hex, no prefix) and the block of every `searchKey` call, in order.
+	private(set) var searchKeyCalls: [(eoa: String, block: String)] = []
 
 	/// Installs the mock as the chain transport. The test saves the previous transport and restores it.
 	func install() {
@@ -112,6 +126,20 @@ final class CallKeyChainMock {
 		return word(head) + word(offset2) + word(offset3) + word(exists ? 1 : 0) + s1 + s2 + s3
 	}
 
+	/// The `searchKey` answer: (userPgpKeyID, userPublicKeyArmored, routePgpKeyID, routePublicKeyArmored as base64, routeOnline).
+	private func encodedRoute() -> [UInt8] {
+		let present = !(routeArmor ?? "").isEmpty
+		let text0 = encodedString("")
+		let text1 = encodedString("")
+		let text2 = encodedString(present ? "0000000000000000" : "")
+		let text3 = encodedString(present ? Data((routeArmor ?? "").utf8).base64EncodedString() : "")
+		let head = 5 * 32
+		let offset1 = head + text0.count
+		let offset2 = offset1 + text1.count
+		let offset3 = offset2 + text2.count
+		return word(head) + word(offset1) + word(offset2) + word(offset3) + word(1) + text0 + text1 + text2 + text3
+	}
+
 	private func hex(_ bytes: [UInt8]) -> String {
 		"0x" + bytes.map { String(format: "%02x", $0) }.joined()
 	}
@@ -136,11 +164,18 @@ final class CallKeyChainMock {
 			let params = object["params"] as? [Any] ?? []
 			let call = (params.first as? [String: Any]) ?? [:]
 			let data = (call["data"] as? String) ?? ""
+			let block = (params.count > 1 ? params[1] as? String : nil) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
+				keysCalls.append((String(data.suffix(40)), block))
 				return rpcResult(object["id"], keysAnswer ?? hex(encodedKeys()))
 			}
 			if data == hex(AddressPGPChain.selector("getEncryptedPrivateKey()")) {
 				return rpcResult(object["id"], hex(word(32) + encodedString("")))
+			}
+			if data.hasPrefix(hex(AddressPGPChain.selector("searchKey(address)"))) {
+				searchKeyCalls.append((String(data.suffix(40)), block))
+				if searchKeyFails { return .failure(AddressPGPChain.ReadError.rpc("searchKey failed")) }
+				return rpcResult(object["id"], searchKeyAnswer ?? hex(encodedRoute()))
 			}
 			return .failure(AddressPGPChain.ReadError.rpc("unknown selector"))
 		default:

@@ -333,9 +333,11 @@ struct StoredRead: Equatable {
 		var storedArmor: String
 		var backupBase64: String
 		var pgpKeyID: String
+		/// The caller's mailbox route from `searchKey(callerEoa)`, read at the record's block.
+		var route: BeamioOwnRouteCheck.ChainRoute
 	}
 
-	/// The same two calls as `read`, at the same block, in the same order. The record text is returned as stored: a text that is not a readable armor
+	/// The same calls as `read`, plus `searchKey` for the caller's route, at the same block, in the same order. The record text is returned as stored: a text that is not a readable armor
 	/// is an answer the chain gave, so the judgement decides it (deny_mismatch). Only a failed call or an answer that does not decode is a read failure.
 	static func readStored(eoa rawEoa: String, at block: String, using configuration: Configuration) -> Result<StoredRead, Error> {
 		let eoa = rawEoa.lowercased()
@@ -362,7 +364,17 @@ struct StoredRead: Equatable {
 			}
 			backup = decoded
 		}
-		return .success(StoredRead(exists: keys.exists, storedArmor: keys.stored, backupBase64: backup, pgpKeyID: keys.pgpKeyID))
+		// searchKey(callerEoa): the caller's own mailbox route, at the same block as the record. A failed call or a reply that does not
+		// decode is a read failure; an empty or unreadable route is carried as the answer, and the judgement decides it.
+		guard let routeData = BeamioOwnRouteCheck.searchKeyCallData(eoa: eoa) else { return .failure(ReadError.malformed) }
+		let route: BeamioOwnRouteCheck.ChainRoute
+		switch rpc("eth_call", [["to": configuration.contract, "data": routeData], block], using: configuration) {
+		case .failure(let error): return .failure(error)
+		case .success(let value):
+			guard let text = value as? String else { return .failure(ReadError.malformed) }
+			route = BeamioOwnRouteCheck.decodeSearchKeyResult(text)
+		}
+		return .success(StoredRead(exists: keys.exists, storedArmor: keys.stored, backupBase64: backup, pgpKeyID: keys.pgpKeyID, route: route))
 	}
 
 	// MARK: - Compatibility shape for the former agreed read
