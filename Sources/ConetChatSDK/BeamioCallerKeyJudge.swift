@@ -5,11 +5,12 @@ import Foundation
 /// the first contact (`chainRecordTrust`), with the SDK's own fingerprint store. It runs before the call is handed to the page.
 ///
 /// 1. One node reads the caller's AddressPGP record at one block (chain 224422, the whitelisted contract). A failed or timed-out read is `unconfirmed`.
-/// 2. The primary fingerprint and the encryption subkey fingerprint are computed from that armor. When the chain was read but the key cannot be read,
-///    there is no record, or the subkey choice is not unambiguous (no usable encryption subkey, several, a primary key alone, revoked, expired): `deny_mismatch`.
-/// 3. The local pin equals the primary fingerprint: `pass_same`. The chain is read before this step, as in the rule above.
-/// 4. No pin, or a different pin: the three chain conditions. All hold: `pass_first_contact` (no pin) or `pass_changed` (the new fingerprint is pinned, the old kept as `prev`).
-/// 5. Any condition fails: `deny_mismatch`.
+/// 2. The primary fingerprint is computed from that armor. When the chain was read but the key cannot be read, or there is no record: `deny_mismatch`.
+/// 3. The local pin equals the primary fingerprint: `pass_same`, with no encryption subkey choice and no record check (the PWA's rule). The chain is read before this step.
+/// 4. Otherwise the encryption subkey is chosen. The subkey choice is not unambiguous (no usable encryption subkey, several, a primary key alone, revoked,
+///    expired): `deny_mismatch`. A binding this device cannot verify: `unconfirmed`.
+/// 5. No pin, or a different pin: the three chain conditions. All hold: `pass_first_contact` (no pin) or `pass_changed` (the new fingerprint is pinned, the old kept as `prev`).
+/// 6. Any condition fails: `deny_mismatch`.
 ///
 /// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
 /// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, callId, sessionId) until the offer expires or the replay window ends.
@@ -128,17 +129,10 @@ enum BeamioCallerKeyJudge {
 		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
 		      case .success(let chain) = AddressPGPChain.readStored(eoa: caller, at: block, using: config)
 		else { return .unconfirmed }
-		// The chain was read, so the answer is final: no record or a key that cannot be read is a proven mismatch. The encryption subkey is chosen and its
-		// binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
+		// The chain was read, so the answer is final: no record or a key that cannot be read is a proven mismatch.
 		// A stored text that is not a readable public key armor is an answer the chain gave: a key that cannot be read (deny_mismatch).
 		guard let armor = AddressPGPChain.bareArmor(fromStored: chain.storedArmor), let primary = BeamioPGPFingerprint.fingerprint(armor: armor)
 		else { return .denyMismatch }
-		let encryption: String
-		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: armor, now: now) {
-		case .fingerprint(let fingerprint): encryption = fingerprint
-		case .notUsable: return .denyMismatch
-		case .unsupported: return .unconfirmed
-		}
 
 		storeLock.lock()
 		defer { storeLock.unlock() }
@@ -149,9 +143,18 @@ enum BeamioCallerKeyJudge {
 		case .missing, .unusable:
 			doc = BeamioCallKeyStore.Document(eoa: local, updatedAt: millis(now), contacts: [:], pendingNotes: [])
 		}
+		// A pin that equals the primary fingerprint is pass_same: no subkey choice and no record check (the PWA's rule).
 		let pinned = doc.contacts[caller]
 		let pinnedValue = "openpgp:" + primary
 		if pinned?.fp == pinnedValue { return .passSame }
+
+		// The encryption subkey is chosen and its binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
+		let encryption: String
+		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: armor, now: now) {
+		case .fingerprint(let fingerprint): encryption = fingerprint
+		case .notUsable: return .denyMismatch
+		case .unsupported: return .unconfirmed
+		}
 
 		let trusted = chainRecordTrusted(chainId: chainId, contract: addressPgp, queriedAddress: caller, contactAddress: caller,
 		                                 recordKeyId: chain.pgpKeyID, encryptionFingerprint: encryption)
