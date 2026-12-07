@@ -1288,8 +1288,9 @@ public enum BeamioConetChatModule {
 			s.eoa = sessionAccount
 			BeamioVoiceEphemeral.clearAll()
 			// D74续7 (D98 condition 2): a retained call survives a re-init of the same account. Android clears the call stage only on an account change
-			// (VoiceV4CallStage.clear at BeamioConetChatModule.kt:889). Account isolation (isolateSession) and destroy clear it as well.
-			if initClearsCallStage(previousEoa: running?.eoa, nextEoa: idEoa) { BeamioVoiceV4CallStage.clear() }
+			// (VoiceV4CallStage.clear at BeamioConetChatModule.kt:889). Account isolation (isolateSession) clears it as well. After a destroy
+			// (lock) the previous account is the one destroyed last, so a same-account init keeps the retained calls.
+			if callStageClearOnInit(runningEoa: running?.eoa, nextEoa: idEoa) { BeamioVoiceV4CallStage.clear() }
 			session = s
 			lock.unlock()
 			// replaced first, then the old session's waits end: a request in between is served by the new session, not the old one
@@ -1569,6 +1570,18 @@ public enum BeamioConetChatModule {
 	static func initClearsCallStage(previousEoa: String?, nextEoa: String) -> Bool {
 		guard let previousEoa else { return false }
 		return previousEoa.lowercased() != nextEoa.lowercased()
+	}
+
+	/// The account of the last `destroy` (lock). It is kept in memory only, so that an init after a lock compares with the account that was locked.
+	private static let destroyedEoaLock = NSLock()
+	private static var lastDestroyedEoa: String?
+
+	/// Whether an init clears the retained calls: against the running account, or against the account of the last destroy when no session runs.
+	static func callStageClearOnInit(runningEoa: String?, nextEoa: String) -> Bool {
+		destroyedEoaLock.lock()
+		let last = lastDestroyedEoa
+		destroyedEoaLock.unlock()
+		return initClearsCallStage(previousEoa: runningEoa ?? last, nextEoa: nextEoa)
 	}
 
 	/// Stops the session of another account (CS-1): its listen, its history and local store, and the voice of the old account. The process
@@ -1915,6 +1928,7 @@ public enum BeamioConetChatModule {
 		guard claimInboundOwner(eoa) else {
 			NSLog("[BeamioConetChat] the inbound clear for an account switch did not complete; the chat module does not start")
 			destroy()
+			BeamioVoiceV4CallStage.clear()
 			return false
 		}
 		return true
@@ -2001,6 +2015,7 @@ public enum BeamioConetChatModule {
 		// pointer; the pointer goes after the wipe; the reply goes last. An interruption before the pointer leaves the window that the reads and
 		// walletState answer fail-closed, and a clear run again completes it.
 		destroy()
+		BeamioVoiceV4CallStage.clear()
 		BeamioConetChatSignBroker.clearSigner()
 		// /: the wallet items go (mnemonic record, K, EOA key); the scoped PGP record L is kept. Every owner is tried. Any failure
 		// fails the clear as a whole: the pointer and the marker clear_pending stay, the page gets the code only, and a redo completes it.
@@ -5286,10 +5301,12 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	private static func destroy() {
+	/// Lock (`destroy` command). The retained calls are kept (ringing is ended by the host); identity clear and account switch clear them at their own call sites.
+	static func destroy() {
 		endHistoryWaitsForTeardown()
 		listen.stop()
 		lock.lock()
+		let destroyedEoa = session?.eoa
 		session?.destroyed = true
 		// F1: the pending acks belong to this session and go with it. They are cleared here, while the object is reachable.
 		session?.pendingLock.lock()
@@ -5301,7 +5318,9 @@ public enum BeamioConetChatModule {
 		session = nil
 		voiceSessions.removeAll()
 		BeamioVoiceEphemeral.clearAll()
-		BeamioVoiceV4CallStage.clear()
+		destroyedEoaLock.lock()
+		lastDestroyedEoa = destroyedEoa ?? lastDestroyedEoa
+		destroyedEoaLock.unlock()
 		lock.unlock()
 		// A destroyed session signs nothing and counts as no account: the signer goes with it.
 		BeamioConetChatSignBroker.clearSigner()
@@ -5334,7 +5353,7 @@ public enum BeamioConetChatModule {
 		   BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)),
 		   let expiresAt = (offer["expiresAt"] as? NSNumber)?.int64Value
 		{
-			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt)
+			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: eoa)
 		}
 		guard let s = currentSession(), s.eoa == eoa,
 		      BeamioNativeAccountPointer.read() == .value(eoa),

@@ -1,0 +1,123 @@
+import Foundation
+import XCTest
+@testable import ConetChatSDK
+
+/// A lock (`destroy`) keeps the retained calls of the account, and the call stage is cleared only by an identity clear,
+/// an account switch, or isolation. A retained entry belongs to one account, and a control frame is not handed to another.
+final class CallStageLockRetentionTests: SecurityFakeTestCase {
+	private let callId = String(repeating: "5", count: 32)
+	private let sessionId = String(repeating: "2", count: 32)
+	private let accountA = "0x" + String(repeating: "a", count: 40)
+	private let accountB = "0x" + String(repeating: "b", count: 40)
+	private let caller = "0x" + String(repeating: "c", count: 40)
+
+	override func setUp() {
+		super.setUp()
+		BeamioVoiceV4CallStage.clear()
+	}
+
+	override func tearDown() {
+		BeamioVoiceV4CallStage.clear()
+		super.tearDown()
+	}
+
+	private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+	/// Retains a call of `owner` that does not expire within the test.
+	private func retainCall(owner: String, callId: String? = nil) {
+		BeamioVoiceV4CallStage.retain(
+			callId: callId ?? self.callId, sessionId: sessionId, expiresAt: nowMs() + 60_000, owner: owner)
+	}
+
+	/// The cancel of the caller for `account`, in the shape the cold-cancel test admits. Returns the admission failure code, nil when admitted.
+	private func admitCancel(to account: String, callId: String? = nil) -> String? {
+		let now = nowMs()
+		let body: [String: Any] = [
+			"type": "voice_end_v1", "proto": 4, "callId": callId ?? self.callId, "sessionId": sessionId,
+			"from": caller, "to": account, "createdAt": now, "expiresAt": now + 60_000, "timestamp": now,
+		]
+		return BeamioVoiceV4InboundAdmission.admit(body, outerFrom: caller, localEoa: account, nowMs: nowMs())
+	}
+
+	func testDestroyKeepsTheRetainedCallOfTheSameAccount() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioConetChatModule.destroy()
+		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()),
+		              "a lock does not clear the retained call")
+	}
+
+	func testAfterDestroyAndSameAccountInitTheCancelIsAdmitted() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioConetChatModule.destroy()
+		XCTAssertFalse(BeamioConetChatModule.callStageClearOnInit(runningEoa: nil, nextEoa: accountA),
+		               "the same account after a lock keeps the call stage")
+		XCTAssertNil(admitCancel(to: accountA), "the cancel of the retained call is admitted")
+	}
+
+	func testAfterDestroyAndOtherAccountInitTheRetainedCallIsGone() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioConetChatModule.destroy()
+		if BeamioConetChatModule.callStageClearOnInit(runningEoa: nil, nextEoa: accountB) {
+			BeamioVoiceV4CallStage.clear()
+		}
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()),
+		               "an init of another account after a lock clears the call stage")
+	}
+
+	func testARetainedCallOfAnotherAccountIsNotAdmitted() {
+		retainCall(owner: accountA)
+		XCTAssertEqual(admitCancel(to: accountB), "session", "the call of account A is not handed to account B")
+		XCTAssertNil(admitCancel(to: accountA), "the owner account is still admitted")
+	}
+
+	func testIdentityClearStillClearsEverything() {
+		retainCall(owner: accountA)
+		BeamioVoiceV4CallStage.clear()
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()))
+	}
+
+	func testAccountSwitchStillClearsEverything() {
+		retainCall(owner: accountA)
+		XCTAssertTrue(BeamioConetChatModule.callStageClearOnInit(runningEoa: accountA, nextEoa: accountB),
+		              "a switch from A to B clears the call stage")
+		BeamioVoiceV4CallStage.clear()
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()))
+	}
+
+	func testMarkEndedAfterDestroyStays() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+		BeamioConetChatModule.destroy()
+		retainCall(owner: accountA)
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()),
+		               "a call ended before the lock stays ended")
+	}
+
+	func testDestroyThenOutgoingCallStaysPreconnect() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioConetChatModule.destroy()
+		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: callId, sessionId: sessionId, nowMs: nowMs()),
+		              "the outgoing call is still preconnect after the lock")
+	}
+
+	/// Negative control: a retained call past its expiry is not kept by the lock and is not admitted.
+	func testNegativeControlExpiredCallIsNotKeptByLock() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: nowMs() - 1, owner: accountA)
+		BeamioConetChatModule.destroy()
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()))
+	}
+
+	/// Negative control: a cancel for another call id is not admitted for the retained call.
+	func testNegativeControlOtherCallIdIsNotAdmitted() {
+		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
+		retainCall(owner: accountA)
+		BeamioConetChatModule.destroy()
+		XCTAssertEqual(admitCancel(to: accountA, callId: String(repeating: "7", count: 32)), "session")
+	}
+}

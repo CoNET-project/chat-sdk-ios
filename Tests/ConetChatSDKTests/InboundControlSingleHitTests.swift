@@ -74,7 +74,7 @@ final class InboundControlSingleHitTests: XCTestCase {
 		let callId = try XCTUnwrap(offer["callId"] as? String)
 		let sessionId = try XCTUnwrap(offer["sessionId"] as? String)
 		let expiresAt = try XCTUnwrap((offer["expiresAt"] as? NSNumber)?.int64Value)
-		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt)
+		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: shared.localEoa)
 	}
 
 	private var peer: String {

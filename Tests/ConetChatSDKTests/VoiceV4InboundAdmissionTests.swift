@@ -57,9 +57,10 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 		return body
 	}
 
-	private func retainFixture(expiresAt: Int64? = nil) {
+	/// Retains the call for `owner`: the account that the control frames are admitted to (the recipient). Default: `to`.
+	private func retainFixture(expiresAt: Int64? = nil, owner: String? = nil) {
 		BeamioVoiceV4CallStage.retain(
-			callId: callId, sessionId: sessionId, expiresAt: expiresAt ?? (now + 60_000)
+			callId: callId, sessionId: sessionId, expiresAt: expiresAt ?? (now + 60_000), owner: owner ?? to
 		)
 	}
 
@@ -177,7 +178,7 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 	}
 
 	func testChatEndAfterActiveIsNotPreconnect() throws {
-		retainFixture()
+		retainFixture(owner: from)
 		BeamioConetChatModule.voiceV4MarkActive(callId: callId, sessionId: sessionId)
 		let end = control(type: "voice_end_v1", from: to, to: from)
 		XCTAssertEqual(admitCode(end, recoveredFrom: to, recipient: from), "not_preconnect")
@@ -219,7 +220,7 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 		for i in 0..<1001 {
 			let cid = String(format: "%032x", i)
 			let sid = String(format: "%032x", i + 1)
-			BeamioVoiceV4CallStage.retain(callId: cid, sessionId: sid, expiresAt: expiresAt)
+			BeamioVoiceV4CallStage.retain(callId: cid, sessionId: sid, expiresAt: expiresAt, owner: to)
 		}
 		XCTAssertFalse(
 			BeamioVoiceV4CallStage.hasRetained(

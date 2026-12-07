@@ -49,7 +49,7 @@ public enum BeamioVoiceV4InboundAdmission {
 		   let sessionId = offer["sessionId"] as? String,
 		   let expiresAt = int64(offer["expiresAt"])
 		{
-			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt)
+			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa)
 		}
 		return nil
 	}
@@ -73,6 +73,10 @@ public enum BeamioVoiceV4InboundAdmission {
 		      let sessionId = signal["sessionId"] as? String
 		else { return "shape" }
 		if !BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs) {
+			return "session"
+		}
+		// The retained call belongs to one account: another account's entry is not handed to this one.
+		if !BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: localEoa) {
 			return "session"
 		}
 		if !BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId) {
