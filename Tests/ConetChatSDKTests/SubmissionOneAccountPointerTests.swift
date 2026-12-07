@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// The run account and the persistent pointer (the H-1 and D-1 cases, and the before ordering of the account switch). Each test sets its own
+/// The run account and the persistent pointer (the history-read case, the startup settlement case, and the before ordering of the account switch). Each test sets its own
 /// memory store and defaults, and restores them at the end.
 final class SubmissionOneAccountPointerTests: XCTestCase {
 	private let phraseA = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
@@ -66,7 +66,7 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		                           snapshotKnown: true, storageLocked: false)
 	}
 
-	/// P-1: an accepted sync writes the persistent pointer (the run account is set first, so the write may not be skipped on that ground).
+	/// An accepted sync writes the persistent pointer (the run account is set first, so the write may not be skipped on that ground).
 	func testAcceptedSyncWritesThePersistentPointer() {
 		let a = derived(phraseA)
 		XCTAssertFalse(a.isEmpty)
@@ -90,7 +90,7 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		XCTAssertEqual(BeamioNativeAccountPointer.persisted(), "", "nothing persisted when the write does not read back")
 	}
 
-	/// H-1: before the sync, the four history reads neither answer data from the persistent account nor answer not_ready; they wait for the session.
+	/// Before the sync, the four history reads neither answer data from the persistent account nor answer not_ready; they wait for the session.
 	/// The mutation that drops the history exemption of the pre-gate answers not_ready and goes red.
 	func testHistoryReadsBeforeTheSyncNeitherAnswerNorSayNotReady() {
 		let a = derived(phraseA)
@@ -111,7 +111,7 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		}
 	}
 
-	/// D-1: the startup settlement of a committed overwrite writes only the address recorded in its marker (the one the sync derived).
+	/// The startup settlement of a committed overwrite writes only the address recorded in its marker (the one the sync derived).
 	/// The mutation that writes another source address goes red.
 	func testStartupSettlementWritesOnlyTheRecordedAddress() {
 		let a = BeamioPwaWalletSync.derivedAccount(phrase: phraseA)!
