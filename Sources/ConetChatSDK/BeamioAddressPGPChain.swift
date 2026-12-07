@@ -45,6 +45,8 @@ public enum AddressPGPChain {
 		public var publicArmor: String
 		/// `getEncryptedPrivateKey` for the account. Empty when there is no backup.
 		public var backupBase64: String
+		/// `pgpKeyID` of `_pgpKeys(eoa)`: the key ID the record names (the encryption subkey's). Empty when there is no record. Read only, never written.
+		public var pgpKeyID: String = ""
 	}
 
 	/// The shell's one CoNET RPC for AddressPGP (the client uses one configured RPC). The shell sets it once from its
@@ -173,7 +175,7 @@ public enum AddressPGPChain {
 	}
 
 	/// The result of `_pgpKeys(address)`: (string, string, string, bool).
-	static func decodePGPKeys(_ data: [UInt8]) -> (publicArmor: String, exists: Bool)? {
+	static func decodePGPKeys(_ data: [UInt8]) -> (pgpKeyID: String, publicArmor: String, exists: Bool)? {
 		guard data.count >= 128, data.count % 32 == 0,
 		      let keyOffset = word(data, at: 0), keyOffset == 128,
 		      let (keyID, keyEnd) = decodedString(data, headOffset: 0, minimumOffset: 128),
@@ -186,7 +188,7 @@ public enum AddressPGPChain {
 		      (existsWord == 1 && !keyID.isEmpty && !stored.isEmpty),
 		      let publicArmor = bareArmor(fromStored: stored)
 		else { return nil }
-		return (publicArmor, existsWord == 1)
+		return (keyID, publicArmor, existsWord == 1)
 	}
 
 	/// The registered public key as bare armor. The contract holds the armor either as it is or as the base64 text of the armor (the PWA registers the base64 form, which starts with
@@ -292,7 +294,7 @@ public enum AddressPGPChain {
 		guard configuration.isUsable else { return .failure(ReadError.unconfigured) }
 		// _pgpKeys(address)
 		let keysData = selector("_pgpKeys(address)") + addressWord(eoa)
-		let keys: (publicArmor: String, exists: Bool)
+		let keys: (pgpKeyID: String, publicArmor: String, exists: Bool)
 		switch rpc("eth_call", [["to": configuration.contract, "data": hex(keysData)], block], using: configuration) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
@@ -312,7 +314,7 @@ public enum AddressPGPChain {
 			}
 			backup = decoded
 		}
-		return .success(Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup))
+		return .success(Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup, pgpKeyID: keys.pgpKeyID))
 	}
 
 	// MARK: - Compatibility shape for the former agreed read

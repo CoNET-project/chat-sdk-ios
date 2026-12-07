@@ -1,0 +1,125 @@
+import CryptoKit
+import Foundation
+
+/// The caller key judgement of an inbound call, on the native side. The same rule as the PWA's `decideTrustedRoute` for
+/// the first contact (`chainRecordTrust`), with the SDK's own fingerprint store. It runs before the call is handed to the page.
+///
+/// 1. One node reads the caller's AddressPGP record at one block (chain 224422, the whitelisted contract). A failed or timed-out read is `unconfirmed`.
+/// 2. The primary fingerprint and the encryption subkey fingerprint are computed from that armor. When the subkey choice is not unambiguous: `unconfirmed`.
+/// 3. The local pin equals the primary fingerprint: `pass_same`. The chain is read before this step, as in the rule above.
+/// 4. No pin, or a different pin: the three chain conditions. All hold: `pass_first_contact` (no pin) or `pass_changed` (the new fingerprint is pinned, the old kept as `prev`).
+/// 5. Any condition fails: `deny_mismatch`.
+///
+/// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
+/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, callId, sessionId) until the offer expires or the replay window ends.
+enum BeamioCallerKeyJudge {
+	enum Verdict: String, Equatable {
+		case passSame = "pass_same"
+		case passFirstContact = "pass_first_contact"
+		case passChanged = "pass_changed"
+		case denyMismatch = "deny_mismatch"
+		case unconfirmed
+
+		var passes: Bool {
+			switch self {
+			case .passSame, .passFirstContact, .passChanged: return true
+			case .denyMismatch, .unconfirmed: return false
+			}
+		}
+	}
+
+	/// The AddressPGP contract on the whitelist (chain 224422), the same one the PWA reads.
+	static let addressPgp = "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2"
+	static let chainId = 224422
+	/// The replay window of an offer (seconds): a verdict is kept at least this long, so a replayed offer is not judged again.
+	static let replayWindow: TimeInterval = 1200
+
+	private static let cacheLock = NSLock()
+	private static var cache: [String: (verdict: Verdict, until: Date)] = [:]
+	private static let storeLock = NSLock()
+
+	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one.
+	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, now: Date = Date()) -> Verdict {
+		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
+		cacheLock.lock()
+		cache = cache.filter { $0.value.until > now }
+		if let hit = cache[key] {
+			cacheLock.unlock()
+			return hit.verdict
+		}
+		cacheLock.unlock()
+		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now)
+		let until = max(now.addingTimeInterval(replayWindow), offerExpiresAt ?? now)
+		cacheLock.lock()
+		cache[key] = (verdict, until)
+		cacheLock.unlock()
+		return verdict
+	}
+
+	/// The three conditions of the first contact (`chainRecordTrust`): the source is the whitelisted contract on chain 224422 and answered for the contact,
+	/// the record names a key ID, and that key ID is the ID of the encryption subkey in use.
+	static func chainRecordTrusted(chainId: Int, contract: String, queriedAddress: String, contactAddress: String, recordKeyId: String, encryptionFingerprint: String) -> Bool {
+		guard chainId == BeamioCallerKeyJudge.chainId, contract.lowercased() == addressPgp.lowercased(),
+		      queriedAddress.lowercased() == contactAddress.lowercased(), !recordKeyId.isEmpty
+		else { return false }
+		return keyIdMatchesFingerprint(recordKeyId, encryptionFingerprint)
+	}
+
+	/// True when the key ID is the low 64 bits of the 40-hex fingerprint, or the full fingerprint. Case and a 0x prefix are ignored.
+	static func keyIdMatchesFingerprint(_ recordKeyId: String, _ fingerprint: String) -> Bool {
+		let id = normalizedHex(recordKeyId)
+		let fp = normalizedHex(fingerprint)
+		guard isHex(id), fp.count == 40, isHex(fp) else { return false }
+		return id == fp || (id.count == 16 && fp.hasSuffix(id))
+	}
+
+	private static func normalizedHex(_ value: String) -> String {
+		var text = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+		if text.hasPrefix("0x") { text.removeFirst(2) }
+		return text
+	}
+
+	private static func isHex(_ text: String) -> Bool {
+		!text.isEmpty && text.allSatisfy { $0.isHexDigit && $0.isASCII }
+	}
+
+	private static func decide(callerEoa: String, localEoa: String, now: Date) -> Verdict {
+		let caller = callerEoa.lowercased()
+		let local = localEoa.lowercased()
+		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
+		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
+		guard config.isUsable,
+		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
+		      case .success(let chain) = AddressPGPChain.read(eoa: caller, at: block, using: config)
+		else { return .unconfirmed }
+		guard let primary = BeamioPGPFingerprint.fingerprint(armor: chain.publicArmor),
+		      let encryption = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: chain.publicArmor, now: now)
+		else { return .unconfirmed }
+
+		storeLock.lock()
+		defer { storeLock.unlock() }
+		let doc: BeamioCallKeyStore.Document
+		switch BeamioCallKeyStore.load(eoa: local) {
+		case .loaded(let loaded):
+			doc = loaded
+		case .missing, .unusable:
+			doc = BeamioCallKeyStore.Document(eoa: local, updatedAt: millis(now), contacts: [:], pendingNotes: [])
+		}
+		let pinned = doc.contacts[caller]
+		let pinnedValue = "openpgp:" + primary
+		if pinned?.fp == pinnedValue { return .passSame }
+
+		let trusted = chainRecordTrusted(chainId: chainId, contract: addressPgp, queriedAddress: caller, contactAddress: caller,
+		                                 recordKeyId: chain.pgpKeyID, encryptionFingerprint: encryption)
+		guard trusted else { return .denyMismatch }
+		let contact = BeamioCallKeyStore.Contact(fp: pinnedValue, encFp: encryption, recordKeyId: chain.pgpKeyID, chainId: chainId,
+		                                         pinnedAt: millis(now), via: pinned == nil ? "first_contact" : "changed", prev: pinned?.fp)
+		// A pin that cannot be written does not change the verdict: the chain conditions held. The next judgement will run them again.
+		_ = BeamioCallKeyStore.save(BeamioCallKeyStore.withPinned(doc, peer: caller, contact: contact))
+		return pinned == nil ? .passFirstContact : .passChanged
+	}
+
+	private static func millis(_ date: Date) -> Int {
+		Int(date.timeIntervalSince1970 * 1000)
+	}
+}

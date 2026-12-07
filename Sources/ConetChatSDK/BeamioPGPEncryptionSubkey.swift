@@ -1,0 +1,163 @@
+import CryptoKit
+import Foundation
+
+/// The encryption subkey of an armored public key, for the caller key judgement. The PWA takes it from OpenPGP.js `getEncryptionKey()`.
+/// This is the same key only when the choice is unambiguous, so the answer is given in that case alone: exactly one subkey, one binding signature
+/// (0x18) whose hashed key flags include an encryption flag (0x04 or 0x08), no subkey revocation (0x28), not expired at `now`, a v4 key packet.
+/// Every other shape is nil and the caller treats it as not confirmed: several subkeys, no subkey, sign-only or missing flags, revoked, expired,
+/// version 6, malformed packets. The binding signature is parsed, not verified cryptographically (no RSA or EdDSA verifier in this module).
+extension BeamioPGPFingerprint {
+	/// The v4 fingerprint of the one encryption subkey, 40 lower-case hex, or nil (see above).
+	static func encryptionSubkeyFingerprint(armor: String, now: Date = Date()) -> String? {
+		guard let data = subkeyArmorBinary(armor), let packets = subkeyPackets(data),
+		      let primary = packets.first, primary.tag == 6, primary.body.first == 4
+		else { return nil }
+		var subkeys: [(body: [UInt8], signatures: [[UInt8]])] = []
+		var collecting = false
+		for packet in packets.dropFirst() {
+			switch packet.tag {
+			case 14:
+				subkeys.append((packet.body, []))
+				collecting = true
+			case 2:
+				// A signature belongs to the subkey it follows. After a user ID or any other packet it belongs to nothing counted here.
+				if collecting { subkeys[subkeys.count - 1].signatures.append(packet.body) }
+			default:
+				collecting = false
+			}
+		}
+		guard subkeys.count == 1, let subkey = subkeys.first, subkey.body.first == 4, subkey.body.count >= 5, subkey.body.count <= 0xFFFF
+		else { return nil }
+		var binding: [UInt8]?
+		for signature in subkey.signatures {
+			guard signature.count >= 6, signature[0] == 4 else { return nil }
+			switch signature[1] {
+			case 0x18:
+				guard binding == nil else { return nil }
+				binding = signature
+			default:
+				// a subkey revocation (0x28) or any other signature type on the subkey: not selected
+				return nil
+			}
+		}
+		guard let sig = binding, let hashed = subkeyHashedSubpackets(sig),
+		      let flags = subkeySubpacket(hashed, type: 27), flags.count >= 1, flags[0] & 0x0C != 0
+		else { return nil }
+		let creation = UInt64(subkey.body[1]) << 24 | UInt64(subkey.body[2]) << 16 | UInt64(subkey.body[3]) << 8 | UInt64(subkey.body[4])
+		if let expiry = subkeySubpacket(hashed, type: 9) {
+			guard expiry.count == 4 else { return nil }
+			let seconds = UInt64(expiry[0]) << 24 | UInt64(expiry[1]) << 16 | UInt64(expiry[2]) << 8 | UInt64(expiry[3])
+			// A key expiry time counts from the subkey's creation; at or after it the subkey is no longer usable.
+			if seconds != 0, Double(creation + seconds) <= now.timeIntervalSince1970 { return nil }
+		}
+		var hashedKey = Data([0x99, UInt8(subkey.body.count >> 8), UInt8(subkey.body.count & 0xFF)])
+		hashedKey.append(contentsOf: subkey.body)
+		return Insecure.SHA1.hash(data: hashedKey).map { String(format: "%02x", $0) }.joined()
+	}
+
+	/// The packet bytes of a `-----BEGIN PGP PUBLIC KEY BLOCK-----` armor. Headers and the checksum line are skipped; anything else is nil.
+	private static func subkeyArmorBinary(_ armor: String) -> [UInt8]? {
+		let lines = armor.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
+		guard let begin = lines.firstIndex(of: "-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+		      let end = lines[(begin + 1)...].firstIndex(of: "-----END PGP PUBLIC KEY BLOCK-----")
+		else { return nil }
+		var index = begin + 1
+		if index < end, lines[index].contains(":") {
+			while index < end, !lines[index].isEmpty { index += 1 }
+		}
+		var text = ""
+		for line in lines[index ..< end] where !line.isEmpty && !line.hasPrefix("=") { text += line }
+		guard !text.isEmpty, let data = Data(base64Encoded: text) else { return nil }
+		return [UInt8](data)
+	}
+
+	/// Every packet of a binary key block as (tag, body). Partial body lengths are refused: no key packet uses them.
+	private static func subkeyPackets(_ bytes: [UInt8]) -> [(tag: Int, body: [UInt8])]? {
+		var out: [(tag: Int, body: [UInt8])] = []
+		var pos = 0
+		while pos < bytes.count {
+			let head = Int(bytes[pos])
+			guard head & 0x80 != 0 else { return nil }
+			let tag: Int
+			let length: Int
+			let header: Int
+			if head & 0x40 != 0 {
+				tag = head & 0x3F
+				guard pos + 1 < bytes.count else { return nil }
+				let first = Int(bytes[pos + 1])
+				if first < 192 {
+					length = first
+					header = 2
+				} else if first < 224 {
+					guard pos + 2 < bytes.count else { return nil }
+					length = ((first - 192) << 8) + Int(bytes[pos + 2]) + 192
+					header = 3
+				} else if first == 255 {
+					guard pos + 5 < bytes.count else { return nil }
+					length = Int(bytes[pos + 2]) << 24 | Int(bytes[pos + 3]) << 16 | Int(bytes[pos + 4]) << 8 | Int(bytes[pos + 5])
+					header = 6
+				} else {
+					return nil
+				}
+			} else {
+				tag = (head >> 2) & 0x0F
+				switch head & 0x03 {
+				case 0:
+					guard pos + 1 < bytes.count else { return nil }
+					length = Int(bytes[pos + 1])
+					header = 2
+				case 1:
+					guard pos + 2 < bytes.count else { return nil }
+					length = Int(bytes[pos + 1]) << 8 | Int(bytes[pos + 2])
+					header = 3
+				case 2:
+					guard pos + 4 < bytes.count else { return nil }
+					length = Int(bytes[pos + 1]) << 24 | Int(bytes[pos + 2]) << 16 | Int(bytes[pos + 3]) << 8 | Int(bytes[pos + 4])
+					header = 5
+				default:
+					return nil
+				}
+			}
+			guard length > 0, pos + header + length <= bytes.count else { return nil }
+			out.append((tag, Array(bytes[(pos + header) ..< (pos + header + length)])))
+			pos += header + length
+		}
+		return out
+	}
+
+	/// The hashed subpacket area of a v4 signature: version, type, public-key and hash algorithm, a 2-byte length, then the subpackets.
+	private static func subkeyHashedSubpackets(_ sig: [UInt8]) -> [UInt8]? {
+		guard sig.count >= 6 else { return nil }
+		let length = Int(sig[4]) << 8 | Int(sig[5])
+		guard sig.count >= 6 + length else { return nil }
+		return Array(sig[6 ..< 6 + length])
+	}
+
+	/// The data of the first subpacket of `type` in a subpacket area, or nil. Lengths are 1, 2 or 5 octets; the critical bit is masked off the type.
+	private static func subkeySubpacket(_ area: [UInt8], type: UInt8) -> [UInt8]? {
+		var pos = 0
+		while pos < area.count {
+			let first = Int(area[pos])
+			let length: Int
+			let header: Int
+			if first < 192 {
+				length = first
+				header = 1
+			} else if first < 255 {
+				guard pos + 1 < area.count else { return nil }
+				length = ((first - 192) << 8) + Int(area[pos + 1]) + 192
+				header = 2
+			} else {
+				guard pos + 4 < area.count else { return nil }
+				length = Int(area[pos + 1]) << 24 | Int(area[pos + 2]) << 16 | Int(area[pos + 3]) << 8 | Int(area[pos + 4])
+				header = 5
+			}
+			guard length >= 1, pos + header + length <= area.count else { return nil }
+			if area[pos + header] & 0x7F == type {
+				return Array(area[(pos + header + 1) ..< (pos + header + length)])
+			}
+			pos += header + length
+		}
+		return nil
+	}
+}

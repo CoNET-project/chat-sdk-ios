@@ -1,0 +1,181 @@
+import CryptoKit
+import Foundation
+
+/// The caller key record of one account: the fingerprints the SDK has pinned for its contacts, and the pending notes that wait for
+/// the history. One file per account under Application Support/ConetChat/callkeys, with the inbox file rules of `BeamioInboxFile` (protected until the
+/// first unlock, excluded from backup, written by replacing the file once the new bytes are flushed). It is not a keychain item.
+/// A file of an unknown version, or one that does not parse, is no record for reading. Before a write it is moved aside as `<name>.bad`.
+enum BeamioCallKeyStore {
+	static let schemaVersion = 1
+	static let contactLimit = 2048
+	static let pendingLimit = 50
+
+	struct Contact: Equatable {
+		/// `openpgp:<primary fingerprint, lower-case hex>`: the value pinned and compared.
+		var fp: String
+		/// The fingerprint of the encryption subkey that the record named, lower-case hex.
+		var encFp: String
+		/// The key ID the chain record named, as read.
+		var recordKeyId: String
+		var chainId: Int
+		/// Milliseconds since the epoch when the value was pinned.
+		var pinnedAt: Int
+		/// `first_contact` or `changed`.
+		var via: String
+		/// The value this pin replaced, when `via` is `changed`.
+		var prev: String?
+	}
+
+	struct PendingNote: Equatable {
+		var sendId: String
+		var peer: String
+		var createdAt: Int
+		var failReason: String
+	}
+
+	struct Document: Equatable {
+		/// The account the file belongs to, lower case.
+		var eoa: String
+		var updatedAt: Int
+		/// Keyed by the contact's address, lower case.
+		var contacts: [String: Contact]
+		var pendingNotes: [PendingNote]
+	}
+
+	enum Load: Equatable {
+		case missing
+		case loaded(Document)
+		/// The file exists but is of an unknown version or does not parse: no record, and a write moves it aside first.
+		case unusable
+	}
+
+	static func fileURL(eoa: String) -> URL? {
+		guard let folder = BeamioInboxFile.folder else { return nil }
+		let dir = folder.appendingPathComponent("callkeys", isDirectory: true)
+		if !FileManager.default.fileExists(atPath: dir.path) {
+			try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+			BeamioInboxFile.excludeFromBackup(dir)
+		}
+		let digest = SHA256.hash(data: Data(eoa.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+		return dir.appendingPathComponent("\(digest).json")
+	}
+
+	static func load(eoa: String) -> Load {
+		guard let url = fileURL(eoa: eoa) else { return .unusable }
+		return state(of: url, eoa: eoa)
+	}
+
+	/// Writes the document. An unusable file is moved aside to `<name>.bad` first; when that move fails nothing is written.
+	static func save(_ doc: Document) -> Bool {
+		guard let url = fileURL(eoa: doc.eoa), let data = encode(doc) else { return false }
+		if case .unusable = state(of: url, eoa: doc.eoa) {
+			let bad = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".bad")
+			try? FileManager.default.removeItem(at: bad)
+			do {
+				try FileManager.default.moveItem(at: url, to: bad)
+			} catch {
+				return false
+			}
+		}
+		return BeamioInboxFile.replace(url, with: data)
+	}
+
+	/// Removes the account's file and its temporary copy. True when neither is left.
+	static func remove(eoa: String) -> Bool {
+		guard let url = fileURL(eoa: eoa) else { return true }
+		return BeamioInboxFile.remove(url)
+	}
+
+	/// Removes the caller key file of the account the inbox belongs to (clear identity, account switch). With no readable owner, every file in the folder
+	/// goes: nothing of a cleared account may survive. True when nothing is left.
+	static func removeForOwner(_ owner: BeamioInboxOwner.Owner) -> Bool {
+		if case .account(let eoa) = owner { return remove(eoa: eoa) }
+		guard let folder = BeamioInboxFile.folder?.appendingPathComponent("callkeys", isDirectory: true),
+		      FileManager.default.fileExists(atPath: folder.path)
+		else { return true }
+		return (try? FileManager.default.removeItem(at: folder)) != nil
+	}
+
+	/// The contact's pin set to `contact`. When the contacts pass the limit the oldest pins (by `pinnedAt`) are dropped.
+	static func withPinned(_ doc: Document, peer: String, contact: Contact) -> Document {
+		var next = doc
+		next.contacts[peer.lowercased()] = contact
+		while next.contacts.count > contactLimit,
+		      let oldest = next.contacts.min(by: { $0.value.pinnedAt < $1.value.pinnedAt })?.key {
+			next.contacts.removeValue(forKey: oldest)
+		}
+		return next
+	}
+
+	/// The note appended. When the notes pass the limit the oldest are dropped.
+	static func withPendingNote(_ doc: Document, _ note: PendingNote) -> Document {
+		var next = doc
+		next.pendingNotes.append(note)
+		if next.pendingNotes.count > pendingLimit {
+			next.pendingNotes.removeFirst(next.pendingNotes.count - pendingLimit)
+		}
+		return next
+	}
+
+	// MARK: - File format (version 1)
+
+	private static func state(of url: URL, eoa: String) -> Load {
+		switch BeamioInboxFile.read(url) {
+		case .missing:
+			return .missing
+		case .unreadable:
+			return .unusable
+		case .data(let data):
+			guard let doc = decode(data, eoa: eoa) else { return .unusable }
+			return .loaded(doc)
+		}
+	}
+
+	static func encode(_ doc: Document) -> Data? {
+		var contacts: [String: Any] = [:]
+		for (peer, c) in doc.contacts {
+			var entry: [String: Any] = ["fp": c.fp, "encFp": c.encFp, "recordKeyId": c.recordKeyId, "chainId": c.chainId, "pinnedAt": c.pinnedAt, "via": c.via]
+			if let prev = c.prev { entry["prev"] = prev }
+			contacts[peer] = entry
+		}
+		let notes: [[String: Any]] = doc.pendingNotes.map {
+			["sendId": $0.sendId, "peer": $0.peer, "createdAt": $0.createdAt, "failReason": $0.failReason]
+		}
+		let root: [String: Any] = [
+			"v": schemaVersion, "eoa": doc.eoa.lowercased(), "updatedAt": doc.updatedAt, "contacts": contacts, "pendingNotes": notes,
+		]
+		return try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys])
+	}
+
+	/// The document, or nil when the bytes are not version 1 of the file of `eoa`. Every field is checked: one bad field makes the file unusable.
+	static func decode(_ data: Data, eoa: String) -> Document? {
+		guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+		      root["v"] as? Int == schemaVersion,
+		      root["eoa"] as? String == eoa.lowercased(),
+		      let updatedAt = root["updatedAt"] as? Int,
+		      let rawContacts = root["contacts"] as? [String: Any],
+		      let rawNotes = root["pendingNotes"] as? [[String: Any]]
+		else { return nil }
+		var contacts: [String: Contact] = [:]
+		for (peer, value) in rawContacts {
+			guard let entry = value as? [String: Any],
+			      let fp = entry["fp"] as? String, let encFp = entry["encFp"] as? String, let recordKeyId = entry["recordKeyId"] as? String,
+			      let chainId = entry["chainId"] as? Int, let pinnedAt = entry["pinnedAt"] as? Int, let via = entry["via"] as? String
+			else { return nil }
+			var prev: String?
+			if let raw = entry["prev"] {
+				guard let text = raw as? String else { return nil }
+				prev = text
+			}
+			contacts[peer] = Contact(fp: fp, encFp: encFp, recordKeyId: recordKeyId, chainId: chainId, pinnedAt: pinnedAt, via: via, prev: prev)
+		}
+		var notes: [PendingNote] = []
+		for entry in rawNotes {
+			guard let sendId = entry["sendId"] as? String, let peer = entry["peer"] as? String,
+			      let createdAt = entry["createdAt"] as? Int, let failReason = entry["failReason"] as? String
+			else { return nil }
+			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason))
+		}
+		return Document(eoa: eoa.lowercased(), updatedAt: updatedAt, contacts: contacts, pendingNotes: notes)
+	}
+}

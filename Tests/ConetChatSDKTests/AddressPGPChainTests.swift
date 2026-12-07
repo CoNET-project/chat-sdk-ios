@@ -110,7 +110,8 @@ final class AddressPGPChainTests: XCTestCase {
 	func testTheReadMakesTwoViewCallsAtOneBlockAndTheBackupCallCarriesTheAccount() {
 		mock = MockChain(exists: true, publicArmor: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic\n-----END PGP PUBLIC KEY BLOCK-----", backup: "QUJD", readable: true)
 		guard case .success(let snapshot) = AddressPGPChain.read(eoa: account) else { return XCTFail("read failed") }
-		XCTAssertEqual(snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic\n-----END PGP PUBLIC KEY BLOCK-----", backupBase64: "QUJD"))
+		XCTAssertEqual(snapshot.pgpKeyID, "A1B2C3D4E5F60708", "the record's key ID is kept in the snapshot")
+		XCTAssertEqual(snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic\n-----END PGP PUBLIC KEY BLOCK-----", backupBase64: "QUJD", pgpKeyID: "A1B2C3D4E5F60708"))
 		let methods = calls.map { $0["method"] as? String ?? "" }
 		XCTAssertEqual(methods, ["eth_chainId", "eth_blockNumber", "eth_call", "eth_call"])
 		// the two view calls are the eth_call entries (by method, not by position)

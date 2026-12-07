@@ -1939,9 +1939,10 @@ public enum BeamioConetChatModule {
 		gossipRetry.clear()
 		currentSession()?.clearReceiptState()
 		let wiped = BeamioInboxIO.wipeNow {
+			let callKeys = BeamioCallKeyStore.removeForOwner(BeamioInboxOwner.read())
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
-			return inbox && ledger
+			return inbox && ledger && callKeys
 		}
 		announceInboundGeneration()
 		guard wiped else { return false }
@@ -1969,10 +1970,11 @@ public enum BeamioConetChatModule {
 	static func clearInboundState(then done: @escaping (Bool) -> Void) {
 		gossipRetry.clear()
 		BeamioInboxIO.wipe({
+			let callKeys = BeamioCallKeyStore.removeForOwner(BeamioInboxOwner.read())
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
 			let owner = BeamioInboxOwner.remove()
-			return inbox && ledger && owner
+			return inbox && ledger && owner && callKeys
 		}, then: done)
 		announceInboundGeneration()
 	}
