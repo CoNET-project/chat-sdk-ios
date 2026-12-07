@@ -47,10 +47,10 @@ final class CallerKeyJudgeTests: XCTestCase {
 	private var signers: [Data: Curve25519.Signing.PrivateKey] = [:]
 
 	/// An Ed25519 key body (version, creation time, EdDSA legacy, the OID, the public point as an MPI). The key is registered as a signer.
-	private func keyBody(creation: UInt32, material: UInt8, version: UInt8 = 4) -> [UInt8] {
+	private func keyBody(creation: UInt32, material: UInt8, version: UInt8 = 4, algorithm: UInt8 = 22) -> [UInt8] {
 		let key = try! Curve25519.Signing.PrivateKey(rawRepresentation: Data(repeating: material, count: 32))
 		signers[key.publicKey.rawRepresentation] = key
-		return [version] + be32(creation) + [22, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(key.publicKey.rawRepresentation)
+		return [version] + be32(creation) + [algorithm, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(key.publicKey.rawRepresentation)
 	}
 
 	private func subpacket(_ type: UInt8, _ data: [UInt8]) -> [UInt8] {
@@ -94,7 +94,7 @@ final class CallerKeyJudgeTests: XCTestCase {
 	/// One primary and one encryption subkey, the usual shape. Returns the armor and the two fingerprints.
 	private func singleSubkeyKey() -> (armor: String, primaryFp: String, subkeyFp: String) {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let text = armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C)])])
 		return (text, v4Fingerprint(primary), v4Fingerprint(subkey))
 	}
@@ -109,19 +109,19 @@ final class CallerKeyJudgeTests: XCTestCase {
 
 	func testASignOnlySubkeyIsNotAnEncryptionKey() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x02)])]), now: now))
 	}
 
 	func testASubkeyWithoutKeyFlagsIsUnresolved() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor(primary: primary, subkeys: [(subkey, [signature(flags: nil)])]), now: now))
 	}
 
 	func testSeveralEncryptionSubkeysAreAmbiguous() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let first = keyBody(creation: 1_700_000_000, material: 9)
+		let first = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let second = keyBody(creation: 1_700_000_100, material: 10)
 		let text = armor(primary: primary, subkeys: [(first, [signature(flags: 0x0C)]), (second, [signature(flags: 0x0C)])])
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: text, now: now))
@@ -134,21 +134,21 @@ final class CallerKeyJudgeTests: XCTestCase {
 
 	func testARevokedSubkeyIsUnresolved() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let text = armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C), signature(type: 0x28)])])
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: text, now: now))
 	}
 
 	func testTwoBindingSignaturesAreUnresolved() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let text = armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C), signature(flags: 0x0C)])])
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: text, now: now))
 	}
 
 	func testAnExpiredSubkeyIsUnresolvedAndAnUnexpiredOneIsSelected() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let expired = armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C, expiry: 3600)])])
 		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: expired, now: now))
 		let valid = armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C, expiry: 200_000_000)])])
@@ -319,7 +319,7 @@ final class CallerKeyJudgeTests: XCTestCase {
 
 	func testAnAmbiguousKeyIsDeniedEvenWhenTheRecordNamesOneOfItsSubkeys() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let first = keyBody(creation: 1_700_000_000, material: 9)
+		let first = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		let second = keyBody(creation: 1_700_000_100, material: 10)
 		let text = armor(primary: primary, subkeys: [(first, [signature(flags: 0x0C)]), (second, [signature(flags: 0x0C)])])
 		chainRecord(armor: text, keyID: String(v4Fingerprint(first).suffix(16)).uppercased())
