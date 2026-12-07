@@ -55,13 +55,7 @@ extension BeamioPGPFingerprint {
 		guard let sig = binding, let hashed = subkeyHashedSubpackets(sig),
 		      let flags = subkeySubpacket(hashed, type: 27), flags.count >= 1, flags[0] & 0x0C != 0
 		else { return nil }
-		let creation = UInt64(subkey.body[1]) << 24 | UInt64(subkey.body[2]) << 16 | UInt64(subkey.body[3]) << 8 | UInt64(subkey.body[4])
-		if let expiry = subkeySubpacket(hashed, type: 9) {
-			guard expiry.count == 4 else { return nil }
-			let seconds = UInt64(expiry[0]) << 24 | UInt64(expiry[1]) << 16 | UInt64(expiry[2]) << 8 | UInt64(expiry[3])
-			// A key expiry time counts from the subkey's creation; at or after it the subkey is no longer usable.
-			if seconds != 0, Double(creation + seconds) <= now.timeIntervalSince1970 { return nil }
-		}
+		if subkeyExpiredOrMalformed(body: subkey.body, hashed: hashed, now: now) { return nil }
 		var hashedKey = Data([0x99, UInt8(subkey.body.count >> 8), UInt8(subkey.body.count & 0xFF)])
 		hashedKey.append(contentsOf: subkey.body)
 		let fingerprint = Insecure.SHA1.hash(data: hashedKey).map { String(format: "%02x", $0) }.joined()
@@ -91,6 +85,16 @@ extension BeamioPGPFingerprint {
 		return (primary.body, subkeys)
 	}
 
+	/// Whether a subkey is past its key expiry at `now`, or its expiry subpacket is malformed. The expiry counts from the subkey's creation; at or after it the
+	/// subkey is no longer usable. A subkey without an expiry subpacket never expires.
+	private static func subkeyExpiredOrMalformed(body: [UInt8], hashed: [UInt8], now: Date) -> Bool {
+		guard let expiry = subkeySubpacket(hashed, type: 9) else { return false }
+		guard expiry.count == 4 else { return true }
+		let seconds = UInt64(expiry[0]) << 24 | UInt64(expiry[1]) << 16 | UInt64(expiry[2]) << 8 | UInt64(expiry[3])
+		let creation = UInt64(body[1]) << 24 | UInt64(body[2]) << 16 | UInt64(body[3]) << 8 | UInt64(body[4])
+		return seconds != 0 && Double(creation + seconds) <= now.timeIntervalSince1970
+	}
+
 	/// The result of checking every subkey of a key whose primary fingerprint is pinned.
 	enum PinnedBindingResult: Equatable {
 		case verified
@@ -100,9 +104,9 @@ extension BeamioPGPFingerprint {
 
 	/// The check of a key whose primary fingerprint is pinned (§2.5 step 1). The pinned primary does not name the subkey in use, so no subkey is left out:
 	/// each subkey carries exactly one binding signature (0x18), no subkey carries a revocation or another signature type, and every binding verifies under
-	/// the primary key. A binding that does not verify, a subkey without a binding, or a key without a subkey is `notUsable`. A binding this device cannot
+	/// the primary key, and no subkey is past its key expiry at `now`. A binding that does not verify, an expired subkey, a subkey without a binding, or a key without a subkey is `notUsable`. A binding this device cannot
 	/// verify is `unsupported`, unless another binding does not verify.
-	static func pinnedBindingResult(armor: String) -> PinnedBindingResult {
+	static func pinnedBindingResult(armor: String, now: Date = Date()) -> PinnedBindingResult {
 		guard let layout = subkeyLayout(armor: armor), !layout.subkeys.isEmpty else { return .notUsable }
 		var result = PinnedBindingResult.verified
 		for subkey in layout.subkeys {
@@ -112,7 +116,9 @@ extension BeamioPGPFingerprint {
 				guard signature.count >= 6, signature[0] == 4, signature[1] == 0x18 else { return .notUsable }
 				bindings += 1
 				switch BeamioPGPBinding.check(primary: layout.primary, subkey: subkey.body, signature: signature) {
-				case .valid: continue
+				case .valid:
+					guard let hashed = subkeyHashedSubpackets(signature), !subkeyExpiredOrMalformed(body: subkey.body, hashed: hashed, now: now)
+					else { return .notUsable }
 				case .invalid: return .notUsable
 				case .unsupported: result = .unsupported
 				}

@@ -165,7 +165,7 @@ enum BeamioCallerKeyJudge {
 		let pinned = doc.contacts[caller]
 		let pinnedValue = "openpgp:" + primary
 		if pinned?.fp == pinnedValue {
-			switch BeamioPGPFingerprint.pinnedBindingResult(armor: armor) {
+			switch BeamioPGPFingerprint.pinnedBindingResult(armor: armor, now: now) {
 			case .verified: return .passSame
 			case .notUsable: return .denyMismatch
 			case .unsupported: return .unconfirmed

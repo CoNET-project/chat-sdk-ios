@@ -233,6 +233,110 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(judge(), .denyMismatch)
 	}
 
+	// MARK: - synthetic keys with a chosen subkey shape (local fixtures, not shared vectors)
+
+	/// The MPI of an unsigned big-endian value: its bit count, then the octets with the leading zeros dropped.
+	private func mpi(_ value: [UInt8]) -> [UInt8] {
+		let octets = Array(value.drop(while: { $0 == 0 }))
+		let bits = octets.isEmpty ? 0 : (octets.count - 1) * 8 + (8 - octets[0].leadingZeroBitCount)
+		return [UInt8(bits >> 8), UInt8(bits & 0xFF)] + octets
+	}
+
+	/// Four octets, big-endian.
+	private func bigEndian(_ value: UInt32) -> [UInt8] {
+		[UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
+	}
+
+	/// A signature packet body of `type`, made by `signer` over `primary` and `subkey`, with `hashed` as its hashed subpacket area and an empty unhashed
+	/// area. Ed25519 signs the SHA-256 digest of the signed input (RFC 4880 §5.2.4).
+	private func signaturePacket(type: UInt8, signer: Curve25519.Signing.PrivateKey, primary: [UInt8], subkey: [UInt8], hashed: [UInt8]) throws -> [UInt8] {
+		let header: [UInt8] = [4, type, 22, 8, UInt8(hashed.count >> 8), UInt8(hashed.count & 0xFF)] + hashed
+		var input: [UInt8] = [0x99, UInt8(primary.count >> 8), UInt8(primary.count & 0xFF)] + primary
+		input += [0x99, UInt8(subkey.count >> 8), UInt8(subkey.count & 0xFF)] + subkey
+		input += header + [0x04, 0xFF] + bigEndian(UInt32(header.count))
+		let digest = [UInt8](SHA256.hash(data: Data(input)))
+		let rs = [UInt8](try signer.signature(for: Data(digest)))
+		var body: [UInt8] = header + [0x00, 0x00]
+		body += [digest[0], digest[1]]
+		body += mpi(Array(rs[0 ..< 32]))
+		body += mpi(Array(rs[32 ..< 64]))
+		return body
+	}
+
+	/// A synthetic v4 key: an Ed25519 primary key, one subkey of `subkeyAlgorithm` created at `creation`, and its binding (0x18) with the encryption flags
+	/// and, when `expirySeconds` is given, the subkey's key expiry. `revoked` adds a subkey revocation (0x28) after the binding.
+	private struct SyntheticKey {
+		let primary: [UInt8]
+		let subkey: [UInt8]
+		let armor: String
+	}
+
+	private func syntheticKey(creation: UInt32 = 1_700_000_000, subkeyAlgorithm: UInt8 = 18, expirySeconds: UInt32? = nil, revoked: Bool = false) throws -> SyntheticKey {
+		let signer = Curve25519.Signing.PrivateKey()
+		var primary: [UInt8] = [4] + bigEndian(creation) + [22]
+		primary += [0x09, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01]
+		primary += [0x01, 0x07, 0x40]
+		primary += [UInt8](signer.publicKey.rawRepresentation)
+		var subkey: [UInt8] = [4] + bigEndian(creation) + [subkeyAlgorithm]
+		subkey += [0x01, 0x07, 0x40]
+		subkey += [UInt8](repeating: 0x5A, count: 32)
+		var hashed: [UInt8] = [2, 27, 0x0C]
+		if let expirySeconds { hashed += [5, 9] + bigEndian(expirySeconds) }
+		var list = [Packet(tag: 6, body: primary), Packet(tag: 14, body: subkey)]
+		list.append(Packet(tag: 2, body: try signaturePacket(type: 0x18, signer: signer, primary: primary, subkey: subkey, hashed: hashed)))
+		if revoked {
+			list.append(Packet(tag: 2, body: try signaturePacket(type: 0x28, signer: signer, primary: primary, subkey: subkey, hashed: [])))
+		}
+		return SyntheticKey(primary: primary, subkey: subkey, armor: armor(list))
+	}
+
+	/// Pins the primary of `text` for the caller, then judges the caller's offer with the chain reading `text`.
+	private func judgeWithPin(_ text: String) throws -> BeamioCallerKeyJudge.Verdict {
+		let primary = try XCTUnwrap(BeamioPGPFingerprint.fingerprint(armor: text))
+		let pin = BeamioCallKeyStore.Contact(fp: "openpgp:" + primary, encFp: "", recordKeyId: "", chainId: 224422, pinnedAt: 1, via: "first_contact", prev: nil)
+		XCTAssertTrue(BeamioCallKeyStore.save(BeamioCallKeyStore.Document(eoa: local, updatedAt: 1, contacts: [caller: pin], pendingNotes: [])))
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = "0000000000000000"
+		return judge()
+	}
+
+	// MARK: - a pinned primary with an expired or revoked subkey
+
+	/// 本端夹具，非共享向量
+	/// A subkey whose key expiry is still ahead passes the pinned check: the control for the cases below.
+	func testAPinnedPrimaryWithAFutureExpiryIsVerified() throws {
+		let key = try syntheticKey(expirySeconds: 315_360_000)
+		XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .verified)
+		XCTAssertEqual(result(key.armor), .fingerprint(fingerprint(of: key.subkey)))
+	}
+
+	/// 本端夹具，非共享向量
+	/// A pinned primary whose subkey has passed its key expiry is denied, not passed: the pinned check reads every subkey.
+	func testAPinnedPrimaryWithAnExpiredSubkeyIsDenied() throws {
+		let key = try syntheticKey(expirySeconds: 86_400)
+		XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .notUsable)
+		let verdict = try judgeWithPin(key.armor)
+		XCTAssertEqual(verdict, .denyMismatch)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A pinned primary whose subkey is revoked is denied: a subkey revocation is never a usable binding.
+	func testAPinnedPrimaryWithARevokedSubkeyIsDenied() throws {
+		let key = try syntheticKey(revoked: true)
+		XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .notUsable)
+		XCTAssertEqual(result(key.armor), .notUsable)
+		let verdict = try judgeWithPin(key.armor)
+		XCTAssertEqual(verdict, .denyMismatch)
+	}
+
+	/// 本端夹具，非共享向量
+	/// The encryption subkey choice refuses a subkey past its key expiry as well, so the first-contact path denies it.
+	func testAnEncryptionSubkeyPastItsKeyExpiryIsNotUsable() throws {
+		let key = try syntheticKey(expirySeconds: 86_400)
+		XCTAssertEqual(result(key.armor), .notUsable)
+	}
+
 	// MARK: - header bytes of the binding signature
 
 	/// The binding of the fixture key `cv`, with one byte of its signature set to `value`.
