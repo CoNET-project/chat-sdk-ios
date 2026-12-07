@@ -67,25 +67,25 @@ final class UiOwnedMnemonicR3Tests: XCTestCase {
 		return result(BeamioPwaWalletSync.answer(body, snapshotKnown: snapshotKnown, storageLocked: storageLocked))
 	}
 
-	// MARK: decision 13: a request with a plaintext and a cipher takes only the cipher
+	// MARK: a request with a plaintext and a cipher is refused
 
-	func testD13PlaintextBesideACipherIsNotSavedUsedOrEchoed() throws {
+	func testD13PlaintextBesideACipherIsRefusedAndNothingIsSavedUsedOrEchoed() throws {
 		let env = try envelopeA()
+		let rawBefore = store.rawAccounts
+		let pointerBefore = BeamioNativeAccountPointer.get()
 		let answer = sync(["phrase": phraseB, "cipher": env, "passcode": passcode])
-		XCTAssertNil(answer["error"], "the request is handled as the cipher (decision 13): \(answer)")
-		XCTAssertEqual(result(answer)["code"] as? String, "ok")
-		// not saved: no plaintext set of the other account, and no pointer to it
-		XCTAssertNil(store.rawAccounts[BeamioMnemonicSets.setName(eoaB)], "the plaintext is not saved (decision 13)")
-		XCTAssertNotEqual(BeamioNativeAccountPointer.get(), eoaB, "the plaintext does not move the pointer (decision 13)")
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "a phrase beside a cipher is refused: \(answer)")
+		// nothing is written: no plaintext set of the other account, and the pointer does not move
+		XCTAssertEqual(store.rawAccounts, rawBefore, "nothing is written")
+		XCTAssertNil(store.rawAccounts[BeamioMnemonicSets.setName(eoaB)], "the plaintext is not saved")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), pointerBefore, "the refused request moves no pointer")
 		// not used: the key of the other account is not held
-		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: eoaB), "the plaintext's key is not used (decision 13)")
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: eoaB), "the plaintext's key is not used")
 		// not echoed: the answer carries no word of the plaintext
 		let text = String(describing: answer)
 		for word in phraseB.split(separator: " ") where word.count > 4 {
-			XCTAssertFalse(text.contains(String(word)), "the plaintext is not echoed (decision 13)")
+			XCTAssertFalse(text.contains(String(word)), "the plaintext is not echoed")
 		}
-		// the cipher is the record
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoaA, "the cipher names its own account")
 	}
 
 	// MARK: decision 16: the preread does not branch on the storage lock

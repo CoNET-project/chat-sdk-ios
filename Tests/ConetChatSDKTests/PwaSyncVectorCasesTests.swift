@@ -5,8 +5,21 @@ import XCTest
 /// does not drive. Each case is read from the file; only what the SDK can answer without a store write is driven here (AC-01, AC-03 and AC-07 to AC-09 need the
 /// write path and stay with PwaPhraseOverwriteTests). Synthetic values only.
 final class PwaSyncVectorCasesTests: XCTestCase {
-	override func setUp() { super.setUp(); BeamioPwaWalletSync.restartForTests() }
-	override func tearDown() { BeamioPwaWalletSync.restartForTests(); super.tearDown() }
+	private var savedKeyStore: BeamioChatWalletKeyStoring!
+
+	override func setUp() {
+		super.setUp()
+		// The sync writes the native store. The test host has no Keychain entitlement, so the cases use a memory store (test build only).
+		savedKeyStore = BeamioNativeWallet.keyStore
+		BeamioNativeWallet.keyStore = MemoryNativeKeyStore()
+		BeamioPwaWalletSync.restartForTests()
+	}
+
+	override func tearDown() {
+		BeamioPwaWalletSync.restartForTests()
+		if let savedKeyStore { BeamioNativeWallet.keyStore = savedKeyStore }
+		super.tearDown()
+	}
 
 	private func vectorCase(_ id: String) throws -> [String: Any] {
 		let data = try BundledVectorFile.data(resource: "account-select-vectors.v2")
