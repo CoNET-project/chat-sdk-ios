@@ -299,6 +299,7 @@ let package = Package(
 				.copy("Resources/account-select-vectors.v1.json"),
 				.copy("Resources/account-select-vectors.v2.json"),
 				.copy("Resources/voice-v4"),
+				.copy("Resources/call-key-v3"),
 				.copy("Resources/shell-record-read-answer-shape.v1.json"),
 				.copy("Resources/shell-record-read-answer-shape.v3.json"),
 				.copy("Resources/shell-record-read-not-ready-reasons.v2.json"),
