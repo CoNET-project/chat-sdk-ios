@@ -6,6 +6,7 @@ import XCTest
 /// The binding signature of the encryption subkey is verified with the primary key (Ed25519, digest SHA-256, SHA-384 or SHA-512). A binding that does
 /// not verify is not usable: deny_mismatch. An algorithm or hash this device does not support is unconfirmed. The positive cases are real openpgp.js
 /// signatures from the temporary fixture keys; the negative cases change one byte, or move a subkey and its binding to another key.
+/// 临时夹具，三端共用向量 v3 落地后替换。
 final class CallKeyBindingTests: XCTestCase {
 	private struct Packet {
 		let tag: UInt8

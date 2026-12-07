@@ -6,6 +6,7 @@ import XCTest
 /// encryption subkeys, a primary key alone, a revoked or expired subkey. A read that fails (network, chain id) stays `unconfirmed`.
 /// The front check is the first test: a normal account key (an Ed25519 primary and a Curve25519 subkey) must still pass.
 /// The keys are the temporary fixture keys and synthetic shapes. The chain is a mock transport; synthetic addresses only.
+/// 临时夹具，三端共用向量 v3 落地后替换。
 final class CallKeyDenyMappingTests: XCTestCase {
 	private let local = "0x2222222222222222222222222222222222222222"
 	private let caller = "0x1111111111111111111111111111111111111111"
