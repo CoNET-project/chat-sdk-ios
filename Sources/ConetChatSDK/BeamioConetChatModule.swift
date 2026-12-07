@@ -5320,6 +5320,23 @@ public enum BeamioConetChatModule {
 	public static func admitFetchedVoiceOffer(
 		armor: String, plaintext: String, eoa: String, callId: String, sessionId: String
 	) -> Bool {
+		// U1 (J517, J622): retain the verified offer before the session guard. On the cold path there is no session yet, and a cancel
+		// that arrives once the session is ready must find its call. Same checks as below; nothing is delivered here.
+		if case .value(let pointer) = BeamioNativeAccountPointer.read(), pointer == eoa.lowercased(),
+		   BeamioNativeWallet.isOpenPGPMessage(Data(armor.utf8)),
+		   case .success(let decrypted) = BeamioNativeWallet.pgpDecrypt(eoa: eoa, message: Data(armor.utf8)),
+		   let decryptedText = String(data: decrypted, encoding: .utf8),
+		   BeamioConetChatListenSession.normalizeInboundPlaintext(decryptedText) == plaintext,
+		   let envelope = BeamioConetChatListenSession.jsonObject(plaintext),
+		   let text = envelope["text"] as? String,
+		   let offer = BeamioConetChatListenSession.jsonObject(text),
+		   offer["callId"] as? String == callId, offer["sessionId"] as? String == sessionId,
+		   offer["from"] as? String == envelope["from"] as? String,
+		   BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)),
+		   let expiresAt = (offer["expiresAt"] as? NSNumber)?.int64Value
+		{
+			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt)
+		}
 		guard let s = currentSession(), s.eoa == eoa,
 		      BeamioNativeAccountPointer.read() == .value(eoa),
 		      BeamioNativeWallet.isOpenPGPMessage(Data(armor.utf8)),
