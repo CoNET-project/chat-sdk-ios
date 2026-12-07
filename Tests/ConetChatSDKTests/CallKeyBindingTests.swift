@@ -779,4 +779,40 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertNotNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(-1)))
 		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(1)))
 	}
+
+	// MARK: - current verdicts of the algorithm-byte cases (recorded as observed, not decided here)
+
+	/// Pins the current answer of the choice and of the pinned path for one armor (the observed behaviour, not a decision of the rule).
+	private func pinVerdicts(_ text: String, choice: BeamioPGPFingerprint.EncryptionSubkeyResult, pinned: BeamioPGPFingerprint.PinnedBindingResult) {
+		XCTAssertEqual(result(text), choice)
+		XCTAssertEqual(pinnedResult(text), pinned)
+	}
+
+	/// Algorithm byte 22 on an RSA primary's algorithm byte is changed to 22 (EdDSA) while its data is RSA.
+	func testRecordRsaPrimaryAlgorithmByteSetToEdDsa() throws {
+		let text = try armorChangingText(try rsaArmor()) { list in
+			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+			list[p].body[5] = 22
+		}
+		pinVerdicts(text, choice: .unsupported, pinned: .unsupported)
+	}
+
+	/// OID octet changed on an EdDSA primary's OID is changed by one octet.
+	func testRecordEdDsaPrimaryOidChanged() throws {
+		let key = CallKeySynthetic.singleSubkeyKey()
+		let text = try armorChangingText(key.armor) { list in
+			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+			list[p].body[8] ^= 0x01
+		}
+		pinVerdicts(text, choice: .unsupported, pinned: .unsupported)
+	}
+
+	/// One octet appended after the RSA exponent in the primary key body.
+	func testRecordRsaPrimaryTrailingOctetAfterExponent() throws {
+		let text = try armorChangingText(try rsaArmor()) { list in
+			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+			list[p].body.append(0x00)
+		}
+		pinVerdicts(text, choice: .notUsable, pinned: .notUsable)
+	}
 }

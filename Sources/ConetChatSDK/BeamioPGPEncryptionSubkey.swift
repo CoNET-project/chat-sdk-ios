@@ -5,7 +5,7 @@ import Foundation
 /// This is the same key only when the choice is unambiguous, so the answer is given in that case alone: exactly one subkey, one binding signature
 /// (0x18) whose hashed key flags include an encryption flag (0x04 or 0x08), no subkey revocation (0x28), not expired at `now`, a v4 key packet.
 /// Every other shape is `notUsable` (deny_mismatch): several subkeys, no subkey, sign-only or missing flags, revoked, expired, version 6, malformed
-/// packets. The binding signature must verify under the primary key (`BeamioPGPBinding`, Ed25519, CryptoKit); one that does not verify is `notUsable`
+/// packets. The binding signature must verify under the primary key (`BeamioPGPBinding`: Ed25519 with CryptoKit, RSA with the Security framework, PKCS#1 v1.5); one that does not verify is `notUsable`
 /// too. A primary key or signature algorithm this device does not verify is `unsupported` (unconfirmed).
 extension BeamioPGPFingerprint {
 	/// The outcome of the encryption subkey choice: the one usable subkey, a key that is not usable (deny_mismatch), or a key or signature this device
