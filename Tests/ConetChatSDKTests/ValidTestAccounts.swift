@@ -26,4 +26,11 @@ enum ValidTestAccounts {
 		_ = store.writeItem(.mnemonic, eoa: account.eoa, value: BeamioPwaWalletSync.normalized(phrase))
 		return account
 	}
+
+	/// A fresh empty directory for the mnemonic set files of one fixture (I2-1). No two fixtures share one, so none sees another's files.
+	static func makeTemporaryDirectory() -> URL {
+		let url = FileManager.default.temporaryDirectory.appendingPathComponent("mnemonic-sets-\(UUID().uuidString.lowercased())", isDirectory: true)
+		try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+		return url
+	}
 }

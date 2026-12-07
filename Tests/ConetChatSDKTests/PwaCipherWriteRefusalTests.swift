@@ -156,7 +156,7 @@ final class PwaCipherLockedOwnerWriteTests: SecurityFakeTestCase {
 		let suffix = UUID().uuidString.lowercased()
 		service = "com.beamio.qa.d117c2-locked.\(suffix)"
 		legacyService = "com.beamio.qa.d117c2-legacy.\(suffix)"
-		let legacyStore = BeamioChatWalletKeychainStore(service: legacyService)
+		let legacyStore = BeamioChatWalletKeychainStore(service: legacyService, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		legacy = legacyStore
 		let records = BeamioPasscodeKeychainRecords(service: service)
 		let hardware = BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.d117c2.h.\(suffix).",

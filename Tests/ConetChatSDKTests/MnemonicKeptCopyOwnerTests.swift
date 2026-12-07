@@ -31,7 +31,7 @@ final class MnemonicKeptCopyOwnerTests: SecurityFakeTestCase {
 		savedVault = BeamioPasscodeSession.shared.vault
 		BeamioPasscodeSession.shared.vault = nil
 		legacyService = "com.beamio.test.kept-owner.\(UUID().uuidString.lowercased())"
-		legacy = BeamioChatWalletKeychainStore(service: legacyService)
+		legacy = BeamioChatWalletKeychainStore(service: legacyService, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		spy = PasscodeRecordSpy()
 		records = MemoryRecords()
 		store = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)

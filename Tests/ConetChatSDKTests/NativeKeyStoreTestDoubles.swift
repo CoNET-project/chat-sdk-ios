@@ -19,6 +19,9 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 	/// Raw accounts that are not wallet items: the isolation copies, the marker and the audit of the PWA overwrite (r2.5.19 第 59(3)(e)).
 	var rawAccounts: [String: Data] = [:]
 
+	/// The directory of this double's mnemonic set files (I2-1): a fresh one per double, made on first use.
+	lazy var mnemonicDirectory: URL = ValidTestAccounts.makeTemporaryDirectory()
+
 	/// Test seam: raw accounts whose read fails (the marker of E9.10.3 G1-NK-S1, a read failure of MARK).
 	var failRawReadAccounts: Set<String> = []
 	/// Test seam (r1): raw accounts whose read fault a successful write repairs: an unreadable old record that the next write replaces.
@@ -213,4 +216,8 @@ extension MemoryNativeKeyStore: BeamioChatRawItemStoring {
 		}
 		return mnemonic.deleteItem(item.kind, eoa: item.owner)
 	}
+}
+
+extension MemoryNativeKeyStore: BeamioMnemonicFileProviding {
+	var mnemonicFiles: BeamioMnemonicFileStore? { BeamioMnemonicFileStore(dir: mnemonicDirectory) }
 }

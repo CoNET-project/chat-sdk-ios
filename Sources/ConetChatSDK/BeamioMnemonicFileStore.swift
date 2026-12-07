@@ -1,7 +1,7 @@
 import Foundation
 
-/// The mnemonic set store as files (SPEC-v5 section 8.1), aligned with the Android `mnemonic_sets_v1` store. This batch adds the store only: no reader uses it yet,
-/// and the keychain store stays the one the readers see until the reader switch.
+/// The mnemonic set store as files (SPEC-v5 section 8.1), aligned with the Android `mnemonic_sets_v1` store. I2-1 hardens it (one process-wide write lock, unique
+/// temp names, fsync before a move, a marker that cannot be released fails the write); no reader uses it yet. The readers switch in I2-2.
 ///
 /// Files, in one directory under Application Support:
 /// - `set.<eoa>.plain.<n>.v1`: the normalized phrase as text (PLAIN).
@@ -37,6 +37,9 @@ struct BeamioMnemonicFileStore {
 	static let pointerName = "current.v1"
 	static let identityClearedName = "identity_cleared.v1"
 
+	/// One lock for every write in the process: the version number, the move and the pointer move as one step for each writer.
+	private static let writeLock = NSLock()
+
 	/// The cipher fields in their canonical order. Any other field follows, sorted by name.
 	static let cipherFieldOrder = ["v", "mode", "eoa", "kdf", "salt", "iv", "alg", "ct"]
 
@@ -58,13 +61,22 @@ struct BeamioMnemonicFileStore {
 		write(kind: .plain, eoa: eoa, value: phrase)
 	}
 
-	/// The v3 envelope as the caller holds it: the fields are stored in the canonical order, and a field that is missing is not invented.
+	/// The v3 envelope as the caller holds it, with fields in the order `canonicalCipherJson` gives. This order is not `Envelope.canonical`'s, so it is not
+	/// the ciphertext entry: a ciphertext write goes through `writeCipher(eoa:canonical:)`.
 	func writeCipher(eoa: String, fields: [String: Any]) -> Write {
 		guard let json = Self.canonicalCipherJson(fields) else { return .failed("internal_state") }
 		return write(kind: .v3, eoa: eoa, value: json)
 	}
 
+	/// The ciphertext as `BeamioMnemonicCipherV3.Envelope.canonical` gives it. The bytes are stored as they are: nothing is re-ordered or re-escaped (J453 第 2 条).
+	func writeCipher(eoa: String, canonical: Data) -> Write {
+		guard let text = String(data: canonical, encoding: .utf8), Data(text.utf8) == canonical else { return .failed("internal_state") }
+		return write(kind: .v3, eoa: eoa, value: text)
+	}
+
 	private func write(kind: Kind, eoa rawEoa: String, value: String) -> Write {
+		Self.writeLock.lock()
+		defer { Self.writeLock.unlock() }
 		let eoa = rawEoa.lowercased()
 		guard Self.isAddressKey(eoa) else { return .refused }
 		do {
@@ -79,8 +91,8 @@ struct BeamioMnemonicFileStore {
 			// A new version: temp file, read back, then moved into place. A file that is already there is never replaced.
 			let n = (versions(eoa, kind).max() ?? 0) + 1
 			let target = fileOf(kind, eoa, n)
-			let tmp = dir.appendingPathComponent(target.lastPathComponent + ".tmp")
-			try Data(value.utf8).write(to: tmp, options: [.completeFileProtectionUntilFirstUserAuthentication])
+			let tmp = dir.appendingPathComponent(target.lastPathComponent + "." + UUID().uuidString.lowercased() + ".tmp")
+			try Self.writeDurably(Data(value.utf8), to: tmp)
 			guard readText(tmp) == value else {
 				try? FileManager.default.removeItem(at: tmp)
 				return .failed("internal_state")
@@ -101,12 +113,27 @@ struct BeamioMnemonicFileStore {
 	private func commitPointer(eoa: String, kind: Kind, version: Int, expected: String) throws -> Write {
 		guard readText(fileOf(kind, eoa, version)) == expected else { return .failed("internal_state") }
 		try replaceVerified(pointerURL, with: "\(eoa)|\(kind.rawValue)|\(version)")
-		try? FileManager.default.removeItem(at: markerURL)
+		// The pointer has moved. A marker that stays is reported as a failed write; the next write of the same text releases it.
+		guard releaseMarker() else { return .failed("storage_write") }
 		return .stored(eoa: eoa, kind: kind, version: version)
+	}
+
+	/// Removes the identity-cleared marker and checks that it is gone. false when it stays.
+	private func releaseMarker() -> Bool {
+		if FileManager.default.fileExists(atPath: markerURL.path) {
+			do {
+				try FileManager.default.removeItem(at: markerURL)
+			} catch {
+				return false
+			}
+		}
+		return !FileManager.default.fileExists(atPath: markerURL.path)
 	}
 
 	/// Writes the identity-cleared marker. It holds no secret and no set and no pointer is changed. True when the marker is written and read back.
 	func markIdentityCleared() -> Bool {
+		Self.writeLock.lock()
+		defer { Self.writeLock.unlock() }
 		do {
 			try ensureDirectory()
 			try replaceVerified(markerURL, with: "cleared")
@@ -206,8 +233,8 @@ struct BeamioMnemonicFileStore {
 
 	/// Writes `value` to a temp file beside `target`, reads it back, then puts it in place (replacing an existing file).
 	private func replaceVerified(_ target: URL, with value: String) throws {
-		let tmp = dir.appendingPathComponent(target.lastPathComponent + ".tmp")
-		try Data(value.utf8).write(to: tmp, options: [.completeFileProtectionUntilFirstUserAuthentication])
+		let tmp = dir.appendingPathComponent(target.lastPathComponent + "." + UUID().uuidString.lowercased() + ".tmp")
+		try Self.writeDurably(Data(value.utf8), to: tmp)
 		guard readText(tmp) == value else {
 			try? FileManager.default.removeItem(at: tmp)
 			throw CocoaError(.fileWriteUnknown)
@@ -218,6 +245,14 @@ struct BeamioMnemonicFileStore {
 			try FileManager.default.moveItem(at: tmp, to: target)
 		}
 		try Self.protect(target)
+	}
+
+	/// Writes the bytes under the protection class and flushes them to the disk before the caller moves the file (fsync, J453 第 1 条).
+	private static func writeDurably(_ data: Data, to url: URL) throws {
+		try data.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
+		let handle = try FileHandle(forUpdating: url)
+		defer { try? handle.close() }
+		try handle.synchronize()
 	}
 
 	private func readText(_ url: URL) -> String? {
@@ -256,4 +291,10 @@ struct BeamioMnemonicFileStore {
 	private func modificationDate(_ url: URL) -> Date? {
 		(try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
 	}
+}
+
+/// The seam by which a keychain store names its mnemonic-set directory (I2-1). It is not a bridge command and not an environment switch: the production path
+/// uses it too. nil means the directory cannot be opened; a reader then answers unreadable and never falls back to the keychain.
+protocol BeamioMnemonicFileProviding {
+	var mnemonicFiles: BeamioMnemonicFileStore? { get }
 }

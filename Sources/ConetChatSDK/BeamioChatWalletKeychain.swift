@@ -127,12 +127,23 @@ extension BeamioChatWalletKeyStoring {
 	}
 }
 
-public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring {
+public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring, BeamioMnemonicFileProviding {
 	public static let standard = BeamioChatWalletKeychainStore(service: "com.beamio.beamio.chat-wallet")
 	private let service: String
+	/// The directory of the mnemonic set files (I2-1). nil when the Application Support area cannot be opened.
+	private let mnemonicDirectory: URL?
 
 	public init(service: String) {
+		self.init(service: service, mnemonicDirectory: try? BeamioMnemonicFileStore.defaultDirectory())
+	}
+
+	init(service: String, mnemonicDirectory: URL?) {
 		self.service = service
+		self.mnemonicDirectory = mnemonicDirectory
+	}
+
+	var mnemonicFiles: BeamioMnemonicFileStore? {
+		mnemonicDirectory.map { BeamioMnemonicFileStore(dir: $0) }
 	}
 
 	private static func owner(_ eoa: String) -> String {
