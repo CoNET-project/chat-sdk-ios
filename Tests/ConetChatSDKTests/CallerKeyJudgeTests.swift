@@ -230,6 +230,10 @@ final class CallerKeyJudgeTests: XCTestCase {
 		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "s1", now: now)
 	}
 
+	private func judgeCall(_ callId: String, _ sessionId: String) -> BeamioCallerKeyJudge.Verdict {
+		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, now: now)
+	}
+
 	private func pin(fp: String, encFp: String = "", recordKeyId: String = "", pinnedAt: Int = 1) {
 		let doc = BeamioCallKeyStore.Document(eoa: local, updatedAt: 1, contacts: [caller: BeamioCallKeyStore.Contact(
 			fp: fp, encFp: encFp, recordKeyId: recordKeyId, chainId: 224422, pinnedAt: pinnedAt, via: "first_contact", prev: nil)], pendingNotes: [])
@@ -311,6 +315,65 @@ final class CallerKeyJudgeTests: XCTestCase {
 		let calls = chainCalls
 		XCTAssertEqual(judge(callId: callId), .passFirstContact)
 		XCTAssertEqual(chainCalls, calls)
+	}
+
+	/// The verdict cache is keyed by the call: the same callId in another session, and another callId in the same session, are judged again.
+	func testTheVerdictCacheIsKeyedByTheCallIdAndTheSession() {
+		let key = singleSubkeyKey()
+		chainRecord(armor: key.armor, keyID: String(key.subkeyFp.suffix(16)).uppercased())
+		XCTAssertEqual(judgeCall("call-1", "s1"), .passFirstContact)
+		let afterFirst = chainCalls
+		XCTAssertEqual(judgeCall("call-1", "s1"), .passFirstContact)
+		XCTAssertEqual(chainCalls, afterFirst, "the same callId and sessionId is a cache hit")
+		XCTAssertTrue(judgeCall("call-1", "s2").passes)
+		XCTAssertGreaterThan(chainCalls, afterFirst, "another sessionId is judged again")
+		let afterSession = chainCalls
+		XCTAssertTrue(judgeCall("call-2", "s1").passes)
+		XCTAssertGreaterThan(chainCalls, afterSession, "another callId is judged again")
+	}
+
+	/// Records, from any queue, whether each chain read runs on the main thread.
+	private final class ThreadLog {
+		private let lock = NSLock()
+		private var recorded: [Bool] = []
+
+		func record(_ onMain: Bool) {
+			lock.lock()
+			recorded.append(onMain)
+			lock.unlock()
+		}
+
+		var values: [Bool] {
+			lock.lock()
+			defer { lock.unlock() }
+			return recorded
+		}
+	}
+
+	/// The judgement runs off the main thread: every chain read is off it, and the verdict is delivered on it.
+	func testTheJudgementReadsTheChainOffTheMainThreadAndDeliversOnIt() {
+		let key = singleSubkeyKey()
+		chainRecord(armor: key.armor, keyID: String(key.subkeyFp.suffix(16)).uppercased())
+		let reads = ThreadLog()
+		let answerChain = AddressPGPChain.transport
+		AddressPGPChain.transport = { url, body in
+			reads.record(Thread.isMainThread)
+			return answerChain(url, body)
+		}
+		defer { AddressPGPChain.transport = answerChain }
+		let done = expectation(description: "verdict delivered")
+		var verdict: BeamioCallerKeyJudge.Verdict?
+		var deliveredOnMain = false
+		BeamioCallerKeyJudge.judgeAsync(callerEoa: caller, localEoa: local, callId: UUID().uuidString, sessionId: "s1") { result in
+			verdict = result
+			deliveredOnMain = Thread.isMainThread
+			done.fulfill()
+		}
+		wait(for: [done], timeout: 10)
+		XCTAssertEqual(verdict, .passFirstContact)
+		XCTAssertFalse(reads.values.isEmpty, "the judgement read the chain")
+		XCTAssertEqual(reads.values.filter { $0 }.count, 0, "no chain read ran on the main thread")
+		XCTAssertTrue(deliveredOnMain, "the verdict is delivered on the main queue")
 	}
 
 	func testAnUnknownVersionStoreIsNoRecordAndIsMovedAsideBeforeTheWrite() throws {
