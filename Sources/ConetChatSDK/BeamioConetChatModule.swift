@@ -5407,7 +5407,9 @@ public enum BeamioConetChatModule {
 			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt
 		) { verdict in
 			guard gen == BeamioInboxIO.generation else { return }
-			announceCallKeyVerdict(verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from)
+			announceCallKeyVerdict(
+				verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: (hit.object["createdAt"] as? NSNumber)?.intValue
+			)
 			guard verdict.passes else { return }
 			acceptVerifiedInbound(
 				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
@@ -5417,12 +5419,15 @@ public enum BeamioConetChatModule {
 
 	/// The verdict goes to the shell with the call it is about. A verdict that does not pass ends the call here: its call stage is ended,
 	/// so no later control for it is admitted.
-	private static func announceCallKeyVerdict(_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String) {
+	private static func announceCallKeyVerdict(
+		_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String, offerCreatedAt: Int?
+	) {
 		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		callKeyVerdictObserver?(callId, sessionId, from, verdict.rawValue)
-		let now = Int(Date().timeIntervalSince1970 * 1000)
+		// The note takes the offer's own time. Only the shell's cold-start entry has no offer, and there the time of the judgement is used.
+		let createdAt = offerCreatedAt ?? Int(Date().timeIntervalSince1970 * 1000)
 		BeamioCallKeyNotes.noteVerdict(
-			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: now,
+			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: createdAt,
 			target: keyNoteTarget(for: localEoa)
 		)
 	}
@@ -5486,11 +5491,11 @@ public enum BeamioConetChatModule {
 	/// announced through `callKeyVerdictObserver`; with no account the verdict is unconfirmed.
 	public static func beginIncomingCallKeyJudgement(callId: String, sessionId: String, callerEoa: String) {
 		guard case .account(let local) = BeamioInboxOwner.read() else {
-			announceCallKeyVerdict(.unconfirmed, localEoa: "", callId: callId, sessionId: sessionId, from: callerEoa)
+			announceCallKeyVerdict(.unconfirmed, localEoa: "", callId: callId, sessionId: sessionId, from: callerEoa, offerCreatedAt: nil)
 			return
 		}
 		BeamioCallerKeyJudge.judgeAsync(callerEoa: callerEoa, localEoa: local, callId: callId, sessionId: sessionId) { verdict in
-			announceCallKeyVerdict(verdict, localEoa: local, callId: callId, sessionId: sessionId, from: callerEoa)
+			announceCallKeyVerdict(verdict, localEoa: local, callId: callId, sessionId: sessionId, from: callerEoa, offerCreatedAt: nil)
 		}
 	}
 

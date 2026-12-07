@@ -148,6 +148,20 @@ final class CallKeyListenGateTests: XCTestCase {
 		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
 	}
 
+	func testADenyMismatchNoteTakesTheOffersOwnTime() throws {
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = "0000000000000001"
+		let offerTime = try XCTUnwrap((offer["createdAt"] as? NSNumber)?.intValue, "the positive offer carries its createdAt")
+		awaitVerdict { _ = routeOffer(offer) }
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch"])
+		guard case .loaded(let doc) = BeamioCallKeyStore.load(eoa: local) else {
+			return XCTFail("the note is not in the account's caller key file")
+		}
+		XCTAssertEqual(doc.pendingNotes.map { $0.createdAt }, [offerTime])
+	}
+
 	func testAPassingFirstContactOfferIsHandedOverAndTheVerdictIsAnnounced() {
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		var hash = ""
