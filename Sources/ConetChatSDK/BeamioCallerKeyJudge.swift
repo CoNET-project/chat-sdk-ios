@@ -16,7 +16,7 @@ import Foundation
 ///
 /// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
 /// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, caller, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later.
-/// Without the offer's createdAt a verdict is answered but not kept: there is no time base for its window, so the accept gate refuses until the offer is judged.
+/// Without the offer's createdAt the window starts at the judgement time.
 enum BeamioCallerKeyJudge {
 	enum Verdict: String, Equatable {
 		case passSame = "pass_same"
@@ -44,11 +44,11 @@ enum BeamioCallerKeyJudge {
 	/// Serializes every read and write of the account's caller key file (verdicts and history notes).
 	static let storeLock = NSLock()
 
-	/// The end of the window a verdict is kept: the offer's createdAt plus the replay window, or the offer's expiry when that is later. Nil without the
-	/// offer's createdAt (the I-2 cold start): no clock stands in for it, so nothing is kept.
-	static func keepUntil(offerCreatedAt: Date?, offerExpiresAt: Date?) -> Date? {
-		guard let created = offerCreatedAt else { return nil }
-		return max(created.addingTimeInterval(replayWindow), offerExpiresAt ?? created)
+	/// The end of the window a verdict is kept: the offer's createdAt plus the replay window, or the offer's expiry when that is later. Without the
+	/// offer's createdAt (the I-2 cold start) the base is the judgement time, `now`.
+	static func keepUntil(offerCreatedAt: Date?, offerExpiresAt: Date?, now: Date) -> Date {
+		let base = offerCreatedAt ?? now
+		return max(base.addingTimeInterval(replayWindow), offerExpiresAt ?? base)
 	}
 
 	/// The cache key of one judged offer. The caller is part of it: a verdict answers only the caller it was judged for.
@@ -69,11 +69,10 @@ enum BeamioCallerKeyJudge {
 		}
 		cacheLock.unlock()
 		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now)
-		if let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt) {
-			cacheLock.lock()
-			cache[key] = (verdict, until)
-			cacheLock.unlock()
-		}
+		let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now)
+		cacheLock.lock()
+		cache[key] = (verdict, until)
+		cacheLock.unlock()
 		return verdict
 	}
 
@@ -173,16 +172,14 @@ enum BeamioCallerKeyJudge {
 			switch BeamioPGPFingerprint.pinnedBindingResult(armor: armor, now: now) {
 			case .verified: return .passSame
 			case .notUsable: return .denyMismatch
-			case .unsupported: return .unconfirmed
 			}
 		}
 
-		// The encryption subkey is chosen and its binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
+		// The encryption subkey is chosen and its binding verified; a binding that does not verify is a proven mismatch (deny).
 		let encryption: String
 		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: armor, now: now) {
 		case .fingerprint(let fingerprint): encryption = fingerprint
 		case .notUsable: return .denyMismatch
-		case .unsupported: return .unconfirmed
 		}
 
 		let trusted = chainRecordTrusted(chainId: chainId, contract: addressPgp, queriedAddress: caller, contactAddress: caller,

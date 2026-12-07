@@ -174,7 +174,7 @@ final class OpenPgpHostWatchdogTestsIndependent: XCTestCase {
 	/// Kept skipped. Reason: the PGP decrypt script error path is removed (r3); there is no decrypt script left to fail. Non-normative
 	/// (不计入一致性结论): it is not a conformance result.
 	func testScriptErrorFailsWithoutRebuild() throws {
-		try XCTSkipIf(true, "\(BeamioPGPNative.pendingCode): the PGP decrypt script error path is removed (r3); non-normative, 不计入一致性结论")
+		try XCTSkipIf(true, "\(BeamioPGPNative.pendingCode): the PGP decrypt script error path has been removed; this case is not part of the consistency check")
 	}
 
 	// MARK: - Back from the background (RC3c first dial after resume waited 8–10 s)

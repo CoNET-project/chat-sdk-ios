@@ -216,13 +216,14 @@ final class CallKeyListenGateTests: XCTestCase {
 		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: other, now: created), "the same ids from another caller are refused")
 	}
 
-	/// Without the offer's createdAt the verdict is answered but not kept: no clock stands in for its window, so the accept gate refuses it.
-	func testAVerdictWithoutTheOffersCreatedAtIsAnsweredButNotKept() {
+	/// Without the offer's createdAt the window starts at the judgement time: the verdict is kept for one replay window from `now`, then not.
+	func testAVerdictWithoutTheOffersCreatedAtIsKeptFromTheJudgementTime() {
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		let now = Date()
 		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, now: now), .passFirstContact)
-		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId, now: now))
-		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer, now: now), "no kept verdict, no accept")
+		let end = now.addingTimeInterval(BeamioCallerKeyJudge.replayWindow)
+		XCTAssertNotNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId, now: end.addingTimeInterval(-1)))
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId, now: end.addingTimeInterval(1)))
 	}
 
 	// MARK: - observer not yet registered: the waiting queue

@@ -14,10 +14,9 @@ enum BeamioPGPBinding {
 	enum Check: Equatable {
 		/// The signature verifies under the primary key.
 		case valid
-		/// The packets are readable and the algorithms are supported, but the signature does not verify, or a packet is malformed.
+		/// The binding does not verify. Every other outcome lands here too (deny): a malformed packet, an algorithm this device does not verify
+		/// (including an experimental ID or one that does not match the primary key), an unlisted hash, a key the framework refuses to load.
 		case invalid
-		/// An algorithm or hash this device does not verify.
-		case unsupported
 	}
 
 	/// The primary key body layout: version (1), creation time (4), algorithm 22 (1), the OID (length 9 and the ed25519Legacy OID, 10 octets), then the
@@ -29,15 +28,14 @@ enum BeamioPGPBinding {
 	private static let rsaAlgorithm: UInt8 = 1
 
 	static func check(primary: [UInt8], subkey: [UInt8], signature: [UInt8]) -> Check {
-		// A primary body under the fixed header is not a readable key: it is malformed (invalid, deny), not an algorithm this device lacks.
+		// A primary body under the fixed header is not a readable key: it is invalid (deny).
 		guard primary.count >= publicPointOffset else { return .invalid }
-		guard primary[5] == ed25519Algorithm || primary[5] == rsaAlgorithm else { return .unsupported }
-		guard primary[5] != ed25519Algorithm || primary[6 ..< 16].elementsEqual(ed25519LegacyOID) else { return .unsupported }
+		guard primary[5] == ed25519Algorithm || primary[5] == rsaAlgorithm else { return .invalid }
+		guard primary[5] != ed25519Algorithm || primary[6 ..< 16].elementsEqual(ed25519LegacyOID) else { return .invalid }
 		guard signature.count >= 6, signature[0] == 4 else { return .invalid }
-		// A signature made with another algorithm than the primary key's is not a binding of that key: an algorithm this device verifies is invalid here,
-		// one it does not verify is unsupported.
-		guard signature[2] == primary[5] else { return [ed25519Algorithm, rsaAlgorithm].contains(signature[2]) ? .invalid : .unsupported }
-		guard [8, 9, 10].contains(signature[3]) else { return .unsupported }
+		// A signature made with another algorithm than the primary key's is not a binding of that key (deny).
+		guard signature[2] == primary[5] else { return .invalid }
+		guard [8, 9, 10].contains(signature[3]) else { return .invalid }
 
 		let hashedEnd = 6 + (Int(signature[4]) << 8 | Int(signature[5]))
 		guard signature.count >= hashedEnd + 2 else { return .invalid }
@@ -45,7 +43,7 @@ enum BeamioPGPBinding {
 		let prefixOffset = hashedEnd + 2 + unhashedLength
 		let mpiStart = prefixOffset + 2
 		let input = hashedInput(primary: primary, subkey: subkey, hashed: Array(signature[0 ..< hashedEnd]))
-		guard let digest = digest(algorithm: signature[3], of: input) else { return .unsupported }
+		guard let digest = digest(algorithm: signature[3], of: input) else { return .invalid }
 		// The two-octet digest prefix (RFC 4880 §5.2.3.2) is the first two octets of the digest. It sits outside the signed values, so it is compared here.
 		guard mpiStart <= signature.count, Array(digest.prefix(2)) == Array(signature[prefixOffset ..< mpiStart]) else { return .invalid }
 		if primary[5] == rsaAlgorithm {
@@ -61,12 +59,12 @@ enum BeamioPGPBinding {
 	}
 
 	/// The RSA case: the signature is one MPI, and the system Security framework verifies it with the primary key's modulus and exponent (PKCS #1 v1.5
-	/// over the digest). A key the framework cannot load is unsupported; a signature that does not verify is invalid.
+	/// over the digest). A key the framework cannot load is invalid, as is a signature that does not verify.
 	private static func rsaCheck(primary: [UInt8], signature: [UInt8], mpiStart: Int, hash: UInt8, digest: Data) -> Check {
 		guard let modulus = mpi(primary, at: 6), let exponent = mpi(primary, at: modulus.next), exponent.next == primary.count,
 		      let s = mpi(signature, at: mpiStart), s.next == signature.count, s.value.count <= modulus.value.count
 		else { return .invalid }
-		guard let key = rsaPublicKey(modulus: modulus.value, exponent: exponent.value) else { return .unsupported }
+		guard let key = rsaPublicKey(modulus: modulus.value, exponent: exponent.value) else { return .invalid }
 		let algorithm: SecKeyAlgorithm
 		switch hash {
 		case 8: algorithm = .rsaSignatureDigestPKCS1v15SHA256

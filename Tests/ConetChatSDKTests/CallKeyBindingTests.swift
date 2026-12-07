@@ -4,7 +4,8 @@ import XCTest
 @testable import ConetChatSDK
 
 /// The binding signature of the encryption subkey is verified with the primary key (Ed25519, digest SHA-256, SHA-384 or SHA-512). A binding that does
-/// not verify is not usable: deny_mismatch. An algorithm or hash this device does not support is unconfirmed. The positive cases are real openpgp.js
+/// not verify is not usable: deny_mismatch. An algorithm or hash this device does not support is also not usable (deny): the check has two outcomes,
+/// valid and invalid. The positive cases are real openpgp.js
 /// signatures from the temporary fixture keys; the negative cases change one byte, or move a subkey and its binding to another key.
 /// 本端夹具，非共享向量：cv、cV、ev、eV 取自共享 voice-v4 夹具文件 test-only-pgp.json，仅供本端测试，不是三端共用向量 v3 的用例。
 final class CallKeyBindingTests: XCTestCase {
@@ -405,7 +406,7 @@ final class CallKeyBindingTests: XCTestCase {
 	// MARK: - a primary body under sixteen octets
 
 	/// 本端夹具，非共享向量
-	/// A primary body under sixteen octets is not a key this device can read: its binding is invalid, so the subkey is not usable (deny), never unsupported.
+	/// A primary body under sixteen octets is not a key this device can read: its binding is invalid, so the subkey is not usable (deny).
 	func testAPrimaryBodyUnderSixteenOctetsIsNotUsable() throws {
 		let primary: [UInt8] = [4] + bigEndian(1_700_000_000) + [22] + [UInt8](repeating: 0, count: 9)
 		let subkey: [UInt8] = [4] + bigEndian(1_700_000_000) + [18] + [UInt8](repeating: 0x5A, count: 32)
@@ -439,31 +440,31 @@ final class CallKeyBindingTests: XCTestCase {
 	// MARK: - an experimental public-key algorithm
 
 	/// 本端夹具，非共享向量
-	/// An experimental public-key algorithm (100 to 110) this device does not verify is unconfirmed and never passes: in the primary key, in the binding
+	/// An experimental public-key algorithm (100 to 110) this device does not verify is denied and never passes: in the primary key, in the binding
 	/// signature, and in a subkey whose binding does verify.
-	func testAnExperimentalPublicKeyAlgorithmIsUnconfirmed() throws {
+	func testAnExperimentalPublicKeyAlgorithmIsDenied() throws {
 		for algorithm in [UInt8(100), 110] {
 			let primaryText = try armorChanging("cv") { list in
 				let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
 				list[i].body[5] = algorithm
 			}
-			XCTAssertEqual(result(primaryText), .unsupported, "primary key algorithm \(algorithm)")
+			XCTAssertEqual(result(primaryText), .notUsable, "primary key algorithm \(algorithm)")
 			let signatureText = try armorChanging("cv") { list in
 				let i = try bindingIndex(list)
 				list[i].body[2] = algorithm
 			}
-			XCTAssertEqual(result(signatureText), .unsupported, "signature algorithm \(algorithm)")
+			XCTAssertEqual(result(signatureText), .notUsable, "signature algorithm \(algorithm)")
 			let key = try syntheticKey(subkeyAlgorithm: algorithm)
-			XCTAssertEqual(result(key.armor), .unsupported, "subkey algorithm \(algorithm)")
-			XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .unsupported, "pinned subkey algorithm \(algorithm)")
+			XCTAssertEqual(result(key.armor), .notUsable, "subkey algorithm \(algorithm)")
+			XCTAssertEqual(BeamioPGPFingerprint.pinnedBindingResult(armor: key.armor, now: now), .notUsable, "pinned subkey algorithm \(algorithm)")
 			_ = BeamioCallKeyStore.remove(eoa: local)
 			chain.exists = true
 			chain.armor = key.armor
 			chain.keyID = "0000000000000000"
-			XCTAssertEqual(judge(), .unconfirmed, "first contact, subkey algorithm \(algorithm)")
+			XCTAssertEqual(judge(), .denyMismatch, "first contact, subkey algorithm \(algorithm)")
 			_ = BeamioCallKeyStore.remove(eoa: local)
 			let verdict = try judgeWithPin(key.armor)
-			XCTAssertEqual(verdict, .unconfirmed, "pinned, subkey algorithm \(algorithm)")
+			XCTAssertEqual(verdict, .denyMismatch, "pinned, subkey algorithm \(algorithm)")
 			_ = BeamioCallKeyStore.remove(eoa: local)
 		}
 	}
@@ -491,7 +492,7 @@ final class CallKeyBindingTests: XCTestCase {
 		BeamioPGPFingerprint.pinnedBindingResult(armor: text)
 	}
 
-	/// A signature version other than 4, or a signature too short for its header, cannot be parsed: invalid (deny), never unsupported.
+	/// A signature version other than 4, or a signature too short for its header, cannot be parsed: invalid (deny).
 	/// 本端夹具，非共享向量
 	func testASignatureVersionThatIsNotFourIsInvalid() throws {
 		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
@@ -533,23 +534,23 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
-	/// A hash ID this device does not compute (not SHA-256, SHA-384 or SHA-512) is unsupported: unconfirmed, never a pass.
+	/// A hash ID this device does not compute (not SHA-256, SHA-384 or SHA-512) is invalid: denied, never a pass.
 	/// 本端夹具，非共享向量
-	func testAHashAlgorithmOutsideSHA2IsUnsupported() throws {
+	func testAHashAlgorithmOutsideSHA2IsDenied() throws {
 		for hash in [UInt8(1), 2, 11] {
 			let text = try cvBindingByte(3, hash)
-			XCTAssertEqual(result(text), .unsupported, "hash \(hash)")
-			XCTAssertEqual(pinnedResult(text), .unsupported, "hash \(hash)")
+			XCTAssertEqual(result(text), .notUsable, "hash \(hash)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "hash \(hash)")
 		}
 	}
 
-	/// A public-key algorithm ID this device does not verify is unsupported: unconfirmed, never a pass.
+	/// A public-key algorithm ID this device does not verify is invalid: denied, never a pass.
 	/// 本端夹具，非共享向量
-	func testAPublicKeyAlgorithmThisDeviceDoesNotVerifyIsUnsupported() throws {
-		for algorithm in [UInt8(17), 19] {
+	func testAPublicKeyAlgorithmThisDeviceDoesNotVerifyIsDenied() throws {
+		for algorithm in [UInt8(3), 17, 19] {
 			let text = try cvBindingByte(2, algorithm)
-			XCTAssertEqual(result(text), .unsupported, "algorithm \(algorithm)")
-			XCTAssertEqual(pinnedResult(text), .unsupported, "algorithm \(algorithm)")
+			XCTAssertEqual(result(text), .notUsable, "algorithm \(algorithm)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "algorithm \(algorithm)")
 		}
 	}
 
@@ -682,7 +683,7 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(pinnedResult(text), .notUsable)
 	}
 
-	// MARK: - an algorithm or hash this device does not support: unconfirmed
+	// MARK: - an algorithm or hash this device does not support: denied
 
 	/// 本端夹具，非共享向量
 	/// An algorithm ID this device verifies (RSA, ID 1), but not the primary key's: the binding is not a binding of that key, so it is not usable.
@@ -728,36 +729,36 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// 本端夹具，非共享向量
-	/// An algorithm ID this device does not verify: unsupported (unconfirmed). RSA (ID 1) is verified, so the other-algorithm cases use ID 17.
-	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
+	/// An algorithm ID this device does not verify: invalid (deny). RSA (ID 1) is verified, so the other-algorithm cases use ID 17.
+	func testAnUnverifiedSignatureAlgorithmIsDenied() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[2] = 17
 		}
-		XCTAssertEqual(result(text), .unsupported)
+		XCTAssertEqual(result(text), .notUsable)
 	}
 
 	/// 本端夹具，非共享向量
-	func testAnUnsupportedHashAlgorithmIsUnsupported() throws {
+	func testAnUnverifiedHashAlgorithmIsDenied() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[3] = 99
 		}
-		XCTAssertEqual(result(text), .unsupported)
+		XCTAssertEqual(result(text), .notUsable)
 	}
 
 	/// 本端夹具，非共享向量
-	func testAnUnsupportedPrimaryKeyAlgorithmIsUnsupported() throws {
+	func testAnUnverifiedPrimaryKeyAlgorithmIsDenied() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
 			list[i].body[5] = 17
 		}
-		XCTAssertEqual(result(text), .unsupported)
+		XCTAssertEqual(result(text), .notUsable)
 	}
 
 	/// 本端夹具，非共享向量
-	/// An algorithm ID this device does not verify, judged: unconfirmed, and nothing is written.
-	func testAnUnsupportedSignatureAlgorithmIsUnconfirmedAndWritesNothing() throws {
+	/// An algorithm ID this device does not verify, judged: denied, and nothing is written.
+	func testAnUnverifiedSignatureAlgorithmIsDeniedAndWritesNothing() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[2] = 17
@@ -765,7 +766,7 @@ final class CallKeyBindingTests: XCTestCase {
 		chain.exists = true
 		chain.armor = text
 		chain.keyID = try cvKeyId()
-		XCTAssertEqual(judge(), .unconfirmed)
+		XCTAssertEqual(judge(), .denyMismatch)
 	}
 
 	// MARK: - keep window of a verdict
@@ -780,35 +781,35 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(1)))
 	}
 
-	// MARK: - current verdicts of the algorithm-byte cases (recorded as observed, not decided here)
+	// MARK: - algorithm-byte and OID cases (checked against the two-outcome rule)
 
-	/// Pins the current answer of the choice and of the pinned path for one armor (the observed behaviour, not a decision of the rule).
+	/// Pins the answer of the choice and of the pinned path for one armor.
 	private func pinVerdicts(_ text: String, choice: BeamioPGPFingerprint.EncryptionSubkeyResult, pinned: BeamioPGPFingerprint.PinnedBindingResult) {
 		XCTAssertEqual(result(text), choice)
 		XCTAssertEqual(pinnedResult(text), pinned)
 	}
 
-	/// Algorithm byte 22 on an RSA primary's algorithm byte is changed to 22 (EdDSA) while its data is RSA.
-	func testRecordRsaPrimaryAlgorithmByteSetToEdDsa() throws {
+	/// The algorithm byte of an RSA primary is changed to 22 (EdDSA) while its data is RSA: invalid, so not usable.
+	func testRecordRsaPrimaryAlgorithmByteSetToEdDsaIsNotUsable() throws {
 		let text = try armorChangingText(try rsaArmor()) { list in
 			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
 			list[p].body[5] = 22
 		}
-		pinVerdicts(text, choice: .unsupported, pinned: .unsupported)
+		pinVerdicts(text, choice: .notUsable, pinned: .notUsable)
 	}
 
-	/// OID octet changed on an EdDSA primary's OID is changed by one octet.
-	func testRecordEdDsaPrimaryOidChanged() throws {
+	/// One OID octet of an EdDSA primary is changed: invalid, so not usable.
+	func testRecordEdDsaPrimaryOidChangedIsNotUsable() throws {
 		let key = CallKeySynthetic.singleSubkeyKey()
 		let text = try armorChangingText(key.armor) { list in
 			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
 			list[p].body[8] ^= 0x01
 		}
-		pinVerdicts(text, choice: .unsupported, pinned: .unsupported)
+		pinVerdicts(text, choice: .notUsable, pinned: .notUsable)
 	}
 
-	/// One octet appended after the RSA exponent in the primary key body.
-	func testRecordRsaPrimaryTrailingOctetAfterExponent() throws {
+	/// One octet appended after the RSA exponent in the primary key body: not usable.
+	func testRecordRsaPrimaryTrailingOctetIsNotUsable() throws {
 		let text = try armorChangingText(try rsaArmor()) { list in
 			let p = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
 			list[p].body.append(0x00)
