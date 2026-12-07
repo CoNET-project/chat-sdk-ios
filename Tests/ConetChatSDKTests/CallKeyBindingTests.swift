@@ -384,15 +384,79 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
+	// MARK: - RSA primary key and subkey binding
+
+	/// The armored RSA-2048 primary key of the shared vector case that names it. The file is read unchanged; nothing here edits a vector.
+	private func rsaArmor() throws -> String {
+		let found = FileManager.default.enumerator(at: Bundle.module.bundleURL, includingPropertiesForKeys: nil)?
+			.compactMap { $0 as? URL }
+			.first { $0.path.hasSuffix("/call-key-v3/firstContactChainTrust.v3.json") }
+		let url = try XCTUnwrap(found)
+		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+		let row = try XCTUnwrap(cases.first { ($0["id"] as? String) == "FC-74" })
+		let read = try XCTUnwrap(row["read"] as? [String: Any])
+		return try XCTUnwrap(read["publicArmored"] as? String)
+	}
+
+	/// `text` with `change` applied to its packets.
+	private func armorChangingText(_ text: String, _ change: (inout [Packet]) throws -> Void) throws -> String {
+		var list = try packets(text)
+		try change(&list)
+		return armor(list)
+	}
+
+	/// An RSA primary key verifies the binding of its one encryption subkey: the subkey is selected and its binding is valid.
+	func testAnRSAPrimaryWithItsSubkeyBindingVerifies() throws {
+		let text = try rsaArmor()
+		let list = try packets(text)
+		let subkey = try XCTUnwrap(list.first { $0.tag == 14 })
+		XCTAssertEqual(result(text), .fingerprint(fingerprint(of: subkey.body)))
+		XCTAssertEqual(pinnedResult(text), .verified)
+	}
+
+	/// A one-octet change in the RSA binding (its digest prefix, its MPI bit count or its signature value) or in its hashed area does not verify.
+	func testAOneByteChangeInAnRSABindingIsNotUsable() throws {
+		let armorText = try rsaArmor()
+		let list = try packets(armorText)
+		let i = try bindingIndex(list)
+		let body = list[i].body
+		let hashedEnd = 6 + (Int(body[4]) << 8 | Int(body[5]))
+		let unhashedLength = Int(body[hashedEnd]) << 8 | Int(body[hashedEnd + 1])
+		let prefix = hashedEnd + 2 + unhashedLength
+		for offset in [hashedEnd + 1, prefix, prefix + 1, prefix + 2, prefix + 3, body.count - 1] {
+			let text = try armorChangingText(armorText) { changed in
+				changed[i].body[offset] ^= 0x01
+			}
+			XCTAssertEqual(result(text), .notUsable, "offset \(offset)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "offset \(offset)")
+		}
+	}
+
+	/// The primary key's modulus is part of the signed data and of the verification: a change to it does not verify.
+	func testAOneByteChangeInAnRSAPrimaryKeyIsNotUsable() throws {
+		let armorText = try rsaArmor()
+		let list = try packets(armorText)
+		let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+		let bits = Int(list[i].body[6]) << 8 | Int(list[i].body[7])
+		let middle = 8 + (bits + 7) / 16
+		let text = try armorChangingText(armorText) { changed in
+			changed[i].body[middle] ^= 0x01
+		}
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+	}
+
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
 	/// 本端夹具，非共享向量
-	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
+	/// An algorithm this device verifies, but not the primary key's: the binding is not a binding of that key, so it is not usable (deny).
+	func testASignatureAlgorithmOtherThanThePrimaryKeysIsNotUsable() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[2] = 1
 		}
-		XCTAssertEqual(result(text), .unsupported)
+		XCTAssertEqual(result(text), .notUsable)
 	}
 
 	/// 本端夹具，非共享向量
@@ -408,13 +472,14 @@ final class CallKeyBindingTests: XCTestCase {
 	func testAnUnsupportedPrimaryKeyAlgorithmIsUnsupported() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
-			list[i].body[5] = 1
+			list[i].body[5] = 17
 		}
 		XCTAssertEqual(result(text), .unsupported)
 	}
 
 	/// 本端夹具，非共享向量
-	func testAnUnsupportedSignatureAlgorithmIsUnconfirmedAndWritesNothing() throws {
+	/// The same as the other algorithm case, judged: deny_mismatch, not unconfirmed.
+	func testASignatureAlgorithmOtherThanThePrimaryKeysIsDenyMismatch() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[2] = 1
@@ -422,6 +487,6 @@ final class CallKeyBindingTests: XCTestCase {
 		chain.exists = true
 		chain.armor = text
 		chain.keyID = try cvKeyId()
-		XCTAssertEqual(judge(), .unconfirmed)
+		XCTAssertEqual(judge(), .denyMismatch)
 	}
 }
