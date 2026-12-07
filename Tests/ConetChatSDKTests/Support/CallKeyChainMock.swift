@@ -76,6 +76,8 @@ final class CallKeyChainMock {
 	var readable = true
 	/// The chain id the mock node reports. The whitelisted chain is 224422 (0x36ca6); another value makes the read fail.
 	var chainIdHex = "0x36ca6"
+	/// When set, the `_pgpKeys` call answers with this raw result instead of the encoded record (an answer that does not decode).
+	var keysAnswer: String?
 
 	/// Installs the mock as the chain transport. The test saves the previous transport and restores it.
 	func install() {
@@ -127,7 +129,7 @@ final class CallKeyChainMock {
 			let call = (params.first as? [String: Any]) ?? [:]
 			let data = (call["data"] as? String) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
-				return rpcResult(object["id"], hex(encodedKeys()))
+				return rpcResult(object["id"], keysAnswer ?? hex(encodedKeys()))
 			}
 			if data == hex(AddressPGPChain.selector("getEncryptedPrivateKey()")) {
 				return rpcResult(object["id"], hex(word(32) + encodedString("")))

@@ -121,10 +121,17 @@ final class CallKeyDenyMappingTests: XCTestCase {
 		XCTAssertEqual(pendingNotesAfter(verdict), 1)
 	}
 
-	/// The chain layer keeps its rule: a stored value that is not an armor at all is a malformed answer, a read failure (`unconfirmed`), not a
-	/// key that cannot be read. This pins the current behaviour; whether it should be a deny is an open question for the PM.
-	func testAStoredValueThatIsNotAnArmorIsAReadFailureForTheChainLayer() {
+	/// The chain answered and decoded, but the stored value is not a readable armor: the answer is final, a key that cannot be read (FC-43, rule (c)).
+	func testAStoredValueThatIsNotAnArmorIsDenyMismatchAndWaitsAsANote() {
 		recordArmor("not armor", keyId: "0000000000000001")
+		let verdict = judge()
+		XCTAssertEqual(verdict, .denyMismatch)
+		XCTAssertEqual(pendingNotesAfter(verdict), 1)
+	}
+
+	/// The node answered, but the answer does not decode as the `_pgpKeys` result: no answer was read, so `unconfirmed` and nothing is written.
+	func testAnAnswerThatDoesNotDecodeIsUnconfirmedAndWritesNothing() {
+		chain.keysAnswer = "0x1234"
 		let verdict = judge()
 		XCTAssertEqual(verdict, .unconfirmed)
 		XCTAssertEqual(pendingNotesAfter(verdict), 0)

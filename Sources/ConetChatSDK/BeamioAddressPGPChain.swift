@@ -175,7 +175,7 @@ public enum AddressPGPChain {
 	}
 
 	/// The result of `_pgpKeys(address)`: (string, string, string, bool).
-	static func decodePGPKeys(_ data: [UInt8]) -> (pgpKeyID: String, publicArmor: String, exists: Bool)? {
+	static func decodePGPKeysStored(_ data: [UInt8]) -> (pgpKeyID: String, stored: String, exists: Bool)? {
 		guard data.count >= 128, data.count % 32 == 0,
 		      let keyOffset = word(data, at: 0), keyOffset == 128,
 		      let (keyID, keyEnd) = decodedString(data, headOffset: 0, minimumOffset: 128),
@@ -185,10 +185,15 @@ public enum AddressPGPChain {
 		      let (encrypted, encryptedEnd) = decodedString(data, headOffset: 64, minimumOffset: 128), encryptedEnd == data.count,
 		      let existsWord = word(data, at: 96), existsWord == 0 || existsWord == 1,
 		      (existsWord == 0 && keyID.isEmpty && stored.isEmpty && encrypted.isEmpty) ||
-		      (existsWord == 1 && !keyID.isEmpty && !stored.isEmpty),
-		      let publicArmor = bareArmor(fromStored: stored)
+		      (existsWord == 1 && !keyID.isEmpty && !stored.isEmpty)
 		else { return nil }
-		return (keyID, publicArmor, existsWord == 1)
+		return (keyID, stored, existsWord == 1)
+	}
+
+	/// The result of `_pgpKeys(address)` as bare armor: the stored text must be a registered public key (`bareArmor(fromStored:)`), or nil.
+	static func decodePGPKeys(_ data: [UInt8]) -> (pgpKeyID: String, publicArmor: String, exists: Bool)? {
+		guard let keys = decodePGPKeysStored(data), let publicArmor = bareArmor(fromStored: keys.stored) else { return nil }
+		return (keys.pgpKeyID, publicArmor, keys.exists)
 	}
 
 	/// The registered public key as bare armor. The contract holds the armor either as it is or as the base64 text of the armor (the PWA registers the base64 form, which starts with
@@ -315,6 +320,45 @@ public enum AddressPGPChain {
 			backup = decoded
 		}
 		return .success(Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup, pgpKeyID: keys.pgpKeyID))
+	}
+
+	/// What the caller key judgement reads from one answer: the record text as stored, not yet checked as an armor, and the backup. Internal.
+/// Only the judgement uses this; `read` keeps failing on a stored text that is not a registered public key (the identity flows depend on that).
+struct StoredRead: Equatable {
+		var exists: Bool
+		var storedArmor: String
+		var backupBase64: String
+		var pgpKeyID: String
+	}
+
+	/// The same two calls as `read`, at the same block, in the same order. The record text is returned as stored: a text that is not a readable armor
+	/// is an answer the chain gave, so the judgement decides it (deny_mismatch). Only a failed call or an answer that does not decode is a read failure.
+	static func readStored(eoa rawEoa: String, at block: String, using configuration: Configuration) -> Result<StoredRead, Error> {
+		let eoa = rawEoa.lowercased()
+		guard configuration.isUsable else { return .failure(ReadError.unconfigured) }
+		// _pgpKeys(address)
+		let keysData = selector("_pgpKeys(address)") + addressWord(eoa)
+		let keys: (pgpKeyID: String, stored: String, exists: Bool)
+		switch rpc("eth_call", [["to": configuration.contract, "data": hex(keysData)], block], using: configuration) {
+		case .failure(let error): return .failure(error)
+		case .success(let value):
+			guard let text = value as? String, let raw = rpcBytes(fromHex: text), let decoded = decodePGPKeysStored(raw) else {
+				return .failure(ReadError.malformed)
+			}
+			keys = decoded
+		}
+		// getEncryptedPrivateKey, read from msg.sender: `from` is the account.
+		let backupData = selector("getEncryptedPrivateKey()")
+		let backup: String
+		switch rpc("eth_call", [["from": eoa, "to": configuration.contract, "data": hex(backupData)], block], using: configuration) {
+		case .failure(let error): return .failure(error)
+		case .success(let value):
+			guard let text = value as? String, let raw = rpcBytes(fromHex: text), let decoded = singleString(raw) else {
+				return .failure(ReadError.malformed)
+			}
+			backup = decoded
+		}
+		return .success(StoredRead(exists: keys.exists, storedArmor: keys.stored, backupBase64: backup, pgpKeyID: keys.pgpKeyID))
 	}
 
 	// MARK: - Compatibility shape for the former agreed read

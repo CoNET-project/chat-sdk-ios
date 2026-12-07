@@ -125,13 +125,15 @@ enum BeamioCallerKeyJudge {
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable,
 		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
-		      case .success(let chain) = AddressPGPChain.read(eoa: caller, at: block, using: config)
+		      case .success(let chain) = AddressPGPChain.readStored(eoa: caller, at: block, using: config)
 		else { return .unconfirmed }
 		// The chain was read, so the answer is final: no record or a key that cannot be read is a proven mismatch. The encryption subkey is chosen and its
 		// binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
-		guard let primary = BeamioPGPFingerprint.fingerprint(armor: chain.publicArmor) else { return .denyMismatch }
+		// A stored text that is not a readable public key armor is an answer the chain gave: a key that cannot be read (deny_mismatch).
+		guard let armor = AddressPGPChain.bareArmor(fromStored: chain.storedArmor), let primary = BeamioPGPFingerprint.fingerprint(armor: armor)
+		else { return .denyMismatch }
 		let encryption: String
-		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: chain.publicArmor, now: now) {
+		switch BeamioPGPFingerprint.encryptionSubkeyResult(armor: armor, now: now) {
 		case .fingerprint(let fingerprint): encryption = fingerprint
 		case .notUsable: return .denyMismatch
 		case .unsupported: return .unconfirmed
