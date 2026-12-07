@@ -25,7 +25,8 @@ enum BeamioPGPBinding {
 
 	static func check(primary: [UInt8], subkey: [UInt8], signature: [UInt8]) -> Check {
 		guard primary.count > publicPointOffset, primary[5] == 22, primary[6 ..< 16].elementsEqual(ed25519LegacyOID) else { return .unsupported }
-		guard signature.count >= 6, signature[0] == 4, signature[2] == 22 else { return .unsupported }
+		guard signature.count >= 6, signature[0] == 4 else { return .invalid }
+		guard signature[2] == 22 else { return .unsupported }
 		guard [8, 9, 10].contains(signature[3]) else { return .unsupported }
 
 		let hashedEnd = 6 + (Int(signature[4]) << 8 | Int(signature[5]))

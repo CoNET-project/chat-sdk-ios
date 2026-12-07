@@ -226,6 +226,106 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(judge(), .denyMismatch)
 	}
 
+	// MARK: - header bytes of the binding signature
+
+	/// The binding of the fixture key `cv`, with one byte of its signature set to `value`.
+	private func cvBindingByte(_ offset: Int, _ value: UInt8) throws -> String {
+		try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			list[i].body[offset] = value
+		}
+	}
+
+	/// The binding of the fixture key `cv`, with the lowest bit of one byte of its signature flipped.
+	private func cvBindingFlip(_ offset: Int) throws -> String {
+		try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			list[i].body[offset] ^= 0x01
+		}
+	}
+
+	/// The check of a pinned primary key over the same armor: every subkey binding under that primary.
+	private func pinnedResult(_ text: String) -> BeamioPGPFingerprint.PinnedBindingResult {
+		BeamioPGPFingerprint.pinnedBindingResult(armor: text)
+	}
+
+	/// A signature version other than 4, or a signature too short for its header, cannot be parsed: invalid (deny), never unsupported.
+	func testASignatureVersionThatIsNotFourIsInvalid() throws {
+		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
+		let i = try bindingIndex(list)
+		let body = list[i].body
+		let primary = try XCTUnwrap(list.first { $0.tag == 6 }).body
+		let subkey = try XCTUnwrap(list.first { $0.tag == 14 }).body
+		for version in [UInt8(3), 5] {
+			var signature = body
+			signature[0] = version
+			XCTAssertEqual(BeamioPGPBinding.check(primary: primary, subkey: subkey, signature: signature), .invalid, "version \(version)")
+		}
+		XCTAssertEqual(BeamioPGPBinding.check(primary: primary, subkey: subkey, signature: Array(body.prefix(5))), .invalid, "a header of five octets")
+	}
+
+	func testASignatureVersionOtherThanFourIsNotUsableInEitherPath() throws {
+		for version in [UInt8(3), 5] {
+			let text = try cvBindingByte(0, version)
+			XCTAssertEqual(result(text), .notUsable, "version \(version), chosen subkey")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "version \(version), pinned check")
+		}
+	}
+
+	func testASignatureTypeOtherThanTheBindingIsNotUsable() throws {
+		let text = try cvBindingByte(1, 0x19)
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+	}
+
+	/// A SHA-2 hash ID other than the one the signature was made with changes the digest, so the binding does not verify.
+	func testAHashAlgorithmChangedWithinSHA2IsNotUsable() throws {
+		for hash in [UInt8(8), 9] {
+			let text = try cvBindingByte(3, hash)
+			XCTAssertEqual(result(text), .notUsable, "hash \(hash)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "hash \(hash)")
+		}
+	}
+
+	/// A hash ID this device does not compute (not SHA-256, SHA-384 or SHA-512) is unsupported: unconfirmed, never a pass.
+	func testAHashAlgorithmOutsideSHA2IsUnsupported() throws {
+		for hash in [UInt8(1), 2, 11] {
+			let text = try cvBindingByte(3, hash)
+			XCTAssertEqual(result(text), .unsupported, "hash \(hash)")
+			XCTAssertEqual(pinnedResult(text), .unsupported, "hash \(hash)")
+		}
+	}
+
+	/// A public-key algorithm ID this device does not verify is unsupported: unconfirmed, never a pass.
+	func testAPublicKeyAlgorithmThisDeviceDoesNotVerifyIsUnsupported() throws {
+		for algorithm in [UInt8(17), 19] {
+			let text = try cvBindingByte(2, algorithm)
+			XCTAssertEqual(result(text), .unsupported, "algorithm \(algorithm)")
+			XCTAssertEqual(pinnedResult(text), .unsupported, "algorithm \(algorithm)")
+		}
+	}
+
+	/// The hashed-area length is part of the signed input and fixes where the unhashed area and the MPIs start. A change to it does not verify.
+	func testAHashedLengthTamperIsNotUsable() throws {
+		for offset in [4, 5] {
+			let text = try cvBindingFlip(offset)
+			XCTAssertEqual(result(text), .notUsable, "offset \(offset)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "offset \(offset)")
+		}
+	}
+
+	/// The MPI bit counts (offsets 121 and 123 in this fixture) are outside the signed data. A count that does not match its value is not a valid signature.
+	func testAnMPIBitCountFlipIsNotUsable() throws {
+		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
+		let i = try bindingIndex(list)
+		XCTAssertGreaterThan(list[i].body.count, 123)
+		for offset in [121, 123] {
+			let text = try cvBindingFlip(offset)
+			XCTAssertEqual(result(text), .notUsable, "offset \(offset)")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "offset \(offset)")
+		}
+	}
+
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
 	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
