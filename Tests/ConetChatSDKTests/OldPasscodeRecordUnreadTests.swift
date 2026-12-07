@@ -4,7 +4,7 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil: `appState` then reads no passcode layer, so this
+/// 续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil: `appState` then reads no passcode layer, so this
 /// account is `.noPasscode` (not locked) and the preset record is never read. This test covers that no-vault path only; the locked-owner write path is
 /// PwaCipherLockedOwnerWriteTests (real vault, locked).
 /// Plaintext and v3 `pwaWalletSync` both succeed. A wrong passcode is refused as `unlock_failed` (口令协议 §2): nothing is written, the earlier cipher item stays.
@@ -91,8 +91,8 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(cipherAnswer["ok"] as? Bool, true, "v3 sync: \(cipherAnswer)")
 		let result = cipherAnswer["result"] as? [String: Any]
-		XCTAssertEqual(result?["sync"] as? String, "updated", "D117: the cipher answer carries the sync word only")
-		XCTAssertEqual(result?.keys.sorted(), ["sync"], "D117: no code, stored, readback, decrypted or eoa in the answer")
+		XCTAssertEqual(result?["sync"] as? String, "updated", "the cipher answer carries the sync word only")
+		XCTAssertEqual(result?.keys.sorted(), ["sync"], "no code, stored, readback, decrypted or eoa in the answer")
 		guard case .present(let keptCipher) = store?.rawRead(account: cipherName) else {
 			XCTFail("the opened cipher item is missing")
 			return

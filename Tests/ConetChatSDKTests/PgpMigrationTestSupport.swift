@@ -10,7 +10,7 @@ enum PgpMigrationTestSupport {
 	static let account = BeamioChatPgpKeychain.accountKey(eoa: eoa)
 	static let now = "2026-11-14T00:00:00Z"
 
-	/// Sidecar keys for the derivation check (Q1,). The vectors use abstract placeholders for `privateKeyArmor`. In the
+	/// Sidecar keys for the derivation check. The vectors use abstract placeholders for `privateKeyArmor`. In the
 	/// harness, "EOA", "EOA2" and "NEW" are the account's own key (`armorA`), and "OTHER" is a key of another address (`armorOther`).
 	/// These are synthetic test keys; their addresses are checked by a test, and they are never printed.
 	static let armorA = "0x1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727"

@@ -251,7 +251,7 @@ final class InboundControlSingleHitTests: XCTestCase {
 		XCTAssertTrue(stored(hash), "a line beyond the walk depth is kept as an ordinary line")
 	}
 
-	/// Shape S1: a standard base64 end with a dash inserted in the middle. The strict decode fails in admission; the call layer must not decode it.
+	/// Shape a standard base64 end with a dash inserted in the middle. The strict decode fails in admission; the call layer must not decode it.
 	func testABase64EndWithADashInsertedIsNotDelivered() throws {
 		try retainSharedCall()
 		let encoded = Data(compact(try inner("positive_end_preconnect")).utf8).base64EncodedString()
@@ -260,7 +260,7 @@ final class InboundControlSingleHitTests: XCTestCase {
 		XCTAssertTrue(stored(hash), "it is kept as an ordinary line")
 	}
 
-	/// Shape S1: a standard base64 end with a byte-order mark inserted in the middle.
+	/// Shape a standard base64 end with a byte-order mark inserted in the middle.
 	func testABase64EndWithAByteOrderMarkInsertedIsNotDelivered() throws {
 		try retainSharedCall()
 		let encoded = Data(compact(try inner("positive_end_preconnect")).utf8).base64EncodedString()

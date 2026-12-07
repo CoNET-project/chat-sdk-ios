@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J71/J72 (iOS): the park registry, driven end by end. Pure: no module state.
+/// /(iOS): the park registry, driven end by end. Pure: no module state.
 final class HistoryParkRegistryTests: XCTestCase {
 	private final class Owner {}
 

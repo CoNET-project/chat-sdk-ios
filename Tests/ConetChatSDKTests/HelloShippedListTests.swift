@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-	/// The shipped `hello` list preserves parent capabilities in order, then adds V4 and (D34) the window wallet credential capability.
-	/// `shell.chat.local-first.v1` was removed (D79 / J228); tests assert that marker is absent.
+	/// The shipped `hello` list preserves parent capabilities in order, then adds V4 and the window wallet credential capability.
+	/// `shell.chat.local-first.v1` stays in the iOS list for this deployment (contract: kept as it is); tests assert that marker is present.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -26,6 +26,7 @@ final class HelloShippedListTests: XCTestCase {
 		"receipt.delivery.v1",
 		"identity.first.status.v1",
 		"voiceCallV4",
+		"shell.chat.local-first.v1",
 		"wallet.credential.v1",
 	]
 
@@ -35,14 +36,14 @@ final class HelloShippedListTests: XCTestCase {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
-		XCTAssertEqual(Self.shippedIosList.count, 20)
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
-		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
+		XCTAssertEqual(Self.shippedIosList.count, 21)
+		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertTrue(Self.shippedIosList.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		XCTAssertFalse(Self.shippedIosList.contains("wallet.passcode.v1"))
 		#else
 		XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(Self.shippedIosList.count)), Self.shippedIosList)
-		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		#endif
 	}
@@ -55,7 +56,7 @@ final class HelloShippedListTests: XCTestCase {
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
-		// Parent chat-daemon baseline (frozen SHA above) still lists wallet.passcode.v1; shipped iOS hello no longer does (D74续6).
+ // Parent chat-daemon baseline (frozen SHA above) still lists wallet.passcode.v1; shipped iOS hello no longer does (续6).
 		let chatDaemonIosBaseline: [String] = [
 			"identity.provision", "signing.local", "lifecycle.daemon", "inbound.deferAck", "inbound.generation.v1",
 			"history.v2", "call.control", "voice.delegated", "presence.query", "mailbox.command", "send.mailboxWrap",
@@ -65,8 +66,8 @@ final class HelloShippedListTests: XCTestCase {
 		XCTAssertEqual(ios["capabilities"] as? [String], chatDaemonIosBaseline, "the chat daemon vector stays at its own baseline")
 	}
 
-	/// Pins the frozen hello capability vector: iOS release must omit local-first and match releaseCount (D79 negctl3).
-	func testCapabilityJsonIosReleaseOmitsLocalFirst() throws {
+	/// Pins the frozen hello capability vector: iOS release lists local-first and matches releaseCount.
+	func testCapabilityJsonIosReleaseListsLocalFirst() throws {
 		// Bundle.module — sim host cannot read #filePath under Downloads (sandbox Code=257).
 		let url = try XCTUnwrap(
 			Bundle.module.url(
@@ -81,7 +82,7 @@ final class HelloShippedListTests: XCTestCase {
 		let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
 		let release = try XCTUnwrap(ios["release"] as? [String])
 		let releaseCount = try XCTUnwrap(ios["releaseCount"] as? Int)
-		XCTAssertFalse(release.contains("shell.chat.local-first.v1"), "capability.json must not list local-first")
+		XCTAssertTrue(release.contains("shell.chat.local-first.v1"), "capability.json must list local-first")
 		XCTAssertEqual(release.count, releaseCount)
 		XCTAssertEqual(release, Self.shippedIosList)
 	}

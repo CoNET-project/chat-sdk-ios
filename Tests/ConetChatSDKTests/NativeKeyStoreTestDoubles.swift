@@ -22,7 +22,7 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 	/// The directory of this double's mnemonic set files (I2-1): a fresh one per double, made on first use.
 	lazy var mnemonicDirectory: URL = ValidTestAccounts.makeTemporaryDirectory()
 
-	/// Test seam: raw accounts whose read fails (the marker of E9.10.3 G1-NK-S1, a read failure of MARK).
+	/// Test seam: raw accounts whose read fails (the marker of E9.10.3 G1-NK-, a read failure of MARK).
 	var failRawReadAccounts: Set<String> = []
 	/// Test seam (r1): raw accounts whose read fault a successful write repairs: an unreadable old record that the next write replaces.
 	var healingReadFaults: Set<String> = []
@@ -128,7 +128,7 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 
 	func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
 
-	/// Test seam (E9.10.3 WK-29a, G1-NK-S1): the key record (REC = walletKey:<eoa>) of these owners cannot be read (aead_failed in the vectors).
+	/// Test seam (E9.10.3 WK-29a, G1-NK-): the key record (REC = walletKey:<eoa>) of these owners cannot be read (aead_failed in the vectors).
 	var failKeyReadOwners: Set<String> = []
 
 	func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState {
@@ -193,7 +193,7 @@ extension MemoryNativeKeyStore: BeamioChatRawItemStoring {
 	}
 
 	func rawRead(account: String) -> BeamioChatRawItem {
-		// Test seam (E9.10.3 G1-NK-S1, MARK read failure): a raw account in this set cannot be read.
+ // Test seam (E9.10.3 G1-NK-, MARK read failure): a raw account in this set cannot be read.
 		if failRawReadAccounts.contains(account) { return .unreadable }
 		guard let item = walletItem(of: account) else {
 			return rawAccounts[account].map { .present($0) } ?? .absent

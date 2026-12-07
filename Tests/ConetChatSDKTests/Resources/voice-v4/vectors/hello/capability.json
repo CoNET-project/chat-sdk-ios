@@ -55,6 +55,7 @@
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
+        "shell.chat.local-first.v1",
         "wallet.credential.v1"
       ],
       "qa": [
@@ -80,7 +81,7 @@
         "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
-      "releaseCount": 20,
+      "releaseCount": 21,
       "qaCount": 21,
       "nativeApp": {
         "platform": "ios",

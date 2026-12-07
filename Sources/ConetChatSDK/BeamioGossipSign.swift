@@ -1,6 +1,6 @@
 import Foundation
 
-/// C2 `gossipSign`: the native EIP-191 signature for a caller's string, with the gossip shape
+/// `gossipSign`: the native EIP-191 signature for a caller's string, with the gossip shape
 /// checks of and the cross-purpose refusal of
 ///
 /// The signed bytes are the caller's UTF-8 exactly: no domain prefix, no re-serialisation, no trim, no normalisation.

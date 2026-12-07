@@ -40,20 +40,34 @@ struct BeamioMnemonicFileStore {
 	/// One lock for every write in the process: the version number, the move and the pointer move as one step for each writer.
 	private static let writeLock = NSLock()
 
+	#if BEAMIO_TEST_HOOKS
 	/// A step of a version write, reported to the test seam just before the next step runs.
 	enum WriteStep: Equatable {
 		/// The new version file is in place and protected; the pointer has not moved yet.
 		case versionInPlace
 	}
+	#endif
 
 	let dir: URL
-	/// Internal test seam for the write order. Production uses `init(dir:)`, which leaves it nil; it is not a runtime switch and not public.
+	#if BEAMIO_TEST_HOOKS
+	/// Internal test seam for the write order. Production has no seam; it is not a runtime switch and not public.
 	private let seam: ((WriteStep) -> Void)?
+	#endif
 
-	init(dir: URL, seam: ((WriteStep) -> Void)? = nil) {
+	init(dir: URL) {
+		self.dir = dir
+		#if BEAMIO_TEST_HOOKS
+		self.seam = nil
+		#endif
+	}
+
+	#if BEAMIO_TEST_HOOKS
+	/// Test build only: the same store with the write-order seam.
+	init(dir: URL, seam: ((WriteStep) -> Void)?) {
 		self.dir = dir
 		self.seam = seam
 	}
+	#endif
 
 	/// The store's directory under the app's Application Support area. Created on first use by a write.
 	static func defaultDirectory() throws -> URL {
@@ -102,7 +116,9 @@ struct BeamioMnemonicFileStore {
 			}
 			try FileManager.default.moveItem(at: tmp, to: target)
 			try Self.protect(target)
+			#if BEAMIO_TEST_HOOKS
 			seam?(.versionInPlace)
+			#endif
 			return try commitPointer(eoa: eoa, kind: kind, version: n, expected: value)
 		} catch {
 			return .failed("storage_write")

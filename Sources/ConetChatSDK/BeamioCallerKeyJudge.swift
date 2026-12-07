@@ -15,7 +15,8 @@ import Foundation
 /// 6. Any condition fails: `deny_mismatch`.
 ///
 /// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
-/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later.
+/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, caller, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later.
+/// Without the offer's createdAt a verdict is answered but not kept: there is no time base for its window, so the accept gate refuses until the offer is judged.
 enum BeamioCallerKeyJudge {
 	enum Verdict: String, Equatable {
 		case passSame = "pass_same"
@@ -43,18 +44,23 @@ enum BeamioCallerKeyJudge {
 	/// Serializes every read and write of the account's caller key file (verdicts and history notes).
 	static let storeLock = NSLock()
 
-	/// The end of the window a verdict is kept: the offer's createdAt plus the replay window, or the offer's expiry when that is later. Without the offer's
-	/// createdAt the base is the judgement time: that is the I-2 cold start, an open item (see the report), and the offer-based callers pass createdAt.
-	static func keepUntil(offerCreatedAt: Date?, offerExpiresAt: Date?, now: Date) -> Date {
-		let base = offerCreatedAt ?? now
-		return max(base.addingTimeInterval(replayWindow), offerExpiresAt ?? base)
+	/// The end of the window a verdict is kept: the offer's createdAt plus the replay window, or the offer's expiry when that is later. Nil without the
+	/// offer's createdAt (the I-2 cold start): no clock stands in for it, so nothing is kept.
+	static func keepUntil(offerCreatedAt: Date?, offerExpiresAt: Date?) -> Date? {
+		guard let created = offerCreatedAt else { return nil }
+		return max(created.addingTimeInterval(replayWindow), offerExpiresAt ?? created)
+	}
+
+	/// The cache key of one judged offer. The caller is part of it: a verdict answers only the caller it was judged for.
+	private static func cacheKey(localEoa: String, callerEoa: String, callId: String, sessionId: String) -> String {
+		"\(localEoa.lowercased())|\(callerEoa.lowercased())|\(callId)|\(sessionId)"
 	}
 
 	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one. The route is the
 	/// caller's own `searchKey` route, read by the judgement at the record's block.
 	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
 	                  now: Date = Date()) -> Verdict {
-		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
+		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > now }
 		if let hit = cache[key] {
@@ -63,26 +69,29 @@ enum BeamioCallerKeyJudge {
 		}
 		cacheLock.unlock()
 		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now)
-		let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now)
-		cacheLock.lock()
-		cache[key] = (verdict, until)
-		cacheLock.unlock()
+		if let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt) {
+			cacheLock.lock()
+			cache[key] = (verdict, until)
+			cacheLock.unlock()
+		}
 		return verdict
 	}
 
 	/// The verdict of `judge` for this call, while it is kept (the same window as the cache). Nil when none is kept.
-	static func keptVerdict(localEoa: String, callId: String, sessionId: String, now: Date = Date()) -> Verdict? {
-		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
+	static func keptVerdict(localEoa: String, callerEoa: String, callId: String, sessionId: String, now: Date = Date()) -> Verdict? {
+		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		defer { cacheLock.unlock() }
 		guard let hit = cache[key], hit.until > now else { return nil }
 		return hit.verdict
 	}
 
-	/// The gate of the accept entry: true only when this call has a kept passing verdict for the account. Anything else refuses the accept.
+	/// The gate of the accept entry: true only when this call has a kept passing verdict for the account and the offer's own caller (`from`).
+	/// Anything else refuses the accept.
 	static func admitsAccept(localEoa: String, offer: [String: Any], now: Date = Date()) -> Bool {
 		guard let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String,
-		      let verdict = keptVerdict(localEoa: localEoa, callId: callId, sessionId: sessionId, now: now)
+		      let callerEoa = offer["from"] as? String,
+		      let verdict = keptVerdict(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId, now: now)
 		else { return false }
 		return verdict.passes
 	}

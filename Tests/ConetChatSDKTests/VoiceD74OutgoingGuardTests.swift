@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续7 (PM 2026-12-06, after the D98 review; D101 cross finding). Outgoing voice guard parity with Android `VoiceV4OutgoingGuard`,
+/// 续7 (PM 2026-12-06, after the review; cross finding). Outgoing voice guard parity with Android `VoiceV4OutgoingGuard`,
 /// the four voice-bubble wire shapes, control and accept admission with a checksum outer address, and the init clear policy.
 /// Synthetic addresses, and the shared offer/accept wire vector only.
 final class VoiceD74OutgoingGuardTests: XCTestCase {
@@ -184,7 +184,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: oid, sessionId: osid, nowMs: mid))
 	}
 
-	// MARK: - D101: checksum outer address, lower-case inner `from`
+	// MARK: - checksum outer address, lower-case inner `from`
 
 	func testChecksumOuterAcceptWithLowerCaseInnerIsAdmitted() throws {
 		let accept = try XCTUnwrap(try vectorRoot()["accept"] as? [String: Any])
@@ -205,10 +205,10 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 		XCTAssertEqual(BeamioVoiceV4InboundAdmission.admit(body, outerFrom: eip55(stranger), localEoa: local, nowMs: now), "inner_from_mismatch")
 	}
 
-	/// Reserved slot (D101 / J269): the shared "checksum outer" vector bytes come from Android D91c6 and are checked by sha256 when they arrive (J271).
+	/// Reserved slot (/): the shared "checksum outer" vector bytes come from Android and are checked by sha256 when they arrive.
 	/// Until then this case only reserves the name and the assertion skeleton.
 	func testChecksumOuterSharedVectorSlot() throws {
-		throw XCTSkip("reserved slot: shared checksum-outer vector bytes pending from Android D91c6 (D101 / J269)")
+		throw XCTSkip("reserved slot: shared checksum-outer vector bytes pending from the Android side")
 	}
 
 	// MARK: - init clears the retained calls on an account change only

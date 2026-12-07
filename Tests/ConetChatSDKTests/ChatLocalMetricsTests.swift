@@ -123,10 +123,10 @@ final class ChatLocalMetricsTests: XCTestCase {
 		try data.write(to: URL(fileURLWithPath: out))
 		print("METRIC_JSON_PATH \(out)")
 		print(String(data: data, encoding: .utf8) ?? "")
-		XCTAssertLessThanOrEqual(percentile(warmMs, 0.5), 30, "D6 threshold: first-screen SDK P50")
-		XCTAssertLessThanOrEqual(percentile(warmMs, 0.95), 80, "D6 threshold: first-screen SDK P95")
-		XCTAssertLessThanOrEqual(percentile(olderMs, 0.95), 60, "D6 threshold: loadOlder P95")
-		XCTAssertGreaterThanOrEqual(hitRate, 0.95, "D6 threshold: layout hit rate")
+		XCTAssertLessThanOrEqual(percentile(warmMs, 0.5), 30, "threshold: first-screen SDK P50")
+		XCTAssertLessThanOrEqual(percentile(warmMs, 0.95), 80, "threshold: first-screen SDK P95")
+		XCTAssertLessThanOrEqual(percentile(olderMs, 0.95), 60, "threshold: loadOlder P95")
+		XCTAssertGreaterThanOrEqual(hitRate, 0.95, "threshold: layout hit rate")
 		XCTAssertEqual(dup, 0)
 	}
 }

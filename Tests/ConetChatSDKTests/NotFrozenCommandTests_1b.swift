@@ -68,7 +68,7 @@ final class NotFrozenCommandTestsIndependent: XCTestCase {
 	}
 
 	func testTheStubNamesAreNotTheImplementedOnes() {
-		// walletAddress (N0) and gossipSign (C2) are implemented and must not be swallowed by the stubs.
+ // walletAddress (N0) and gossipSign are implemented and must not be swallowed by the stubs.
 		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("walletAddress"))
 		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("gossipSign"))
 		XCTAssertFalse(BeamioNotFrozenCommands.names.contains("pgpDecryptInbound"))

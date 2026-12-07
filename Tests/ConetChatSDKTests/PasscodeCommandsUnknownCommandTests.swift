@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6 / Peter J246: retired shell passcode commands, including `passcodeRun`, answer `unknown_command`.
+/// 续6 / Peter retired shell passcode commands, including `passcodeRun`, answer `unknown_command`.
 final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 	static let retiredNames = [
 		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus",
@@ -39,6 +39,6 @@ final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 	func testHelloCapabilitiesOmitPasscodeAndKeepCredential() {
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains(BeamioWindowWallet.walletCredentialCapability))
-		XCTAssertEqual(BeamioConetChatProtocol.capabilities.count, 20)
+		XCTAssertEqual(BeamioConetChatProtocol.capabilities.count, 21)
 	}
 }

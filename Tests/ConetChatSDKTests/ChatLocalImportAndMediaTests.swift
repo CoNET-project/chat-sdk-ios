@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// Media body parser (spec 21, T-32) and native import (spec 11.1 M2–M3, 11.2). Synthetic data only.
+/// Media body parser (spec 21, T-32) and native import (spec 11.1 –, 11.2). Synthetic data only.
 final class ChatLocalImportAndMediaTests: XCTestCase {
 	private var roots: [URL] = []
 
@@ -47,7 +47,7 @@ final class ChatLocalImportAndMediaTests: XCTestCase {
 		}
 	}
 
-	/// M2 is idempotent; M3 digests agree across two independent libraries built from the same rows.
+	/// is idempotent; digests agree across two independent libraries built from the same rows.
 	func testImportIsIdempotentAndDigestMatches() throws {
 		let rows = importRows(20, seed: "a")
 		let first = BeamioConetChatLocalStore(rootDirectory: tempRoot())
@@ -55,7 +55,7 @@ final class ChatLocalImportAndMediaTests: XCTestCase {
 		let r1 = try first.importBatch(accountKey: account, rows: rows)
 		XCTAssertEqual(r1.imported, 20)
 		let again = try first.importBatch(accountKey: account, rows: rows)
-		XCTAssertEqual(again.imported, 0, "M2: a second import is a no-op")
+		XCTAssertEqual(again.imported, 0, "a second import is a no-op")
 		XCTAssertEqual(again.duplicates, 20)
 		let v1 = try first.verifyImport(accountKey: account)
 		XCTAssertEqual(v1.rows, 20)
@@ -64,7 +64,7 @@ final class ChatLocalImportAndMediaTests: XCTestCase {
 		try second.unlock(accountKey: account, localRoot: chatTestLocalRoot)
 		_ = try second.importBatch(accountKey: account, rows: rows.reversed())
 		let v2 = try second.verifyImport(accountKey: account)
-		XCTAssertEqual(v2.digest, v1.digest, "M3: the digest does not depend on the import order")
+		XCTAssertEqual(v2.digest, v1.digest, "the digest does not depend on the import order")
 
 		let page = first.openConversation(convKey: peer, viewport: viewport)
 		XCTAssertFalse(page.items.isEmpty)

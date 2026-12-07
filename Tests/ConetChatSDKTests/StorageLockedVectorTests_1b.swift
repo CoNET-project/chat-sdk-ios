@@ -82,7 +82,7 @@ final class StorageLockedVectorTestsIndependent: XCTestCase {
 		XCTAssertTrue(failures.isEmpty, "storage-derived Locked answers that differ from the vector: \(failures.joined(separator: "; "))")
 	}
 
-	/// T-133-C4: the native C4 function answers `not_ready` with no signature while the record is unreadable. `pgp_locked` is for the
+	/// T-133-the native function answers `not_ready` with no signature while the record is unreadable. `pgp_locked` is for the
 	/// passcode lock only.
 	func testTheC4FunctionAnswersNotReadyWhenTheRecordIsUnreadable() throws {
 		let section = try vectorUnwrap { try vectorRoot()["storageLocked"] as? [String: Any] }
@@ -92,8 +92,8 @@ final class StorageLockedVectorTestsIndependent: XCTestCase {
 		BeamioNativeWallet.keyStore = UnreadableStore()
 		defer { BeamioNativeWallet.keyStore = savedStore }
 		let result = BeamioNativeWallet.pgpSign(eoa: account, purposeId: "chatEnvelope", sigType: 0x00, data: Data([1]))
-		if case .success = result { XCTFail("C4 signed with an unreadable record") }
-		XCTAssertEqual(result.failureRefusalCode, "not_ready", "T-133-C4: the refusal is not_ready, not pgp_locked")
+		if case .success = result { XCTFail("signed with an unreadable record") }
+		XCTAssertEqual(result.failureRefusalCode, "not_ready", "T-133-the refusal is not_ready, not pgp_locked")
 	}
 
 	/// `walletStatus` answers `not_ready` with no accountKey, and never `unlocked`.
@@ -117,7 +117,7 @@ final class StorageLockedVectorTestsIndependent: XCTestCase {
 			restore()
 			if name == "historyRead" || name == "historyLoad" {
 				// F4: an unreadable key store is a read failure (not a lock): one answer, ok:false with the command's failure code. The storage-locked vector row
-				// (historyRead ok:true []) is superseded by J71 表 r3; the vector file is not edited.
+ // (historyRead ok:true []) is superseded by 表 r3; the vector file is not edited.
 				let answers = events.filter { $0["reqId"] as? Int == reqId }
 				XCTAssertEqual(answers.count, 1, "\(name): one answer")
 				XCTAssertEqual(answers.first?["ok"] as? Bool, false, "\(name): ok false")

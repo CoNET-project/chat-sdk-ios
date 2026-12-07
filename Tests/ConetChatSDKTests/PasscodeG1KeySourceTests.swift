@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// D74c8 G1 and D74c9 key-source rules: only a mnemonic set (its phrase) or a v3 envelope is a key source. The published walletKey item alone is absent.
+/// G1 and key-source rules: only a mnemonic set (its phrase) or a v3 envelope is a key source. The published walletKey item alone is absent.
 /// The old passcode layer is never read, so the key store makes zero calls to it (`PasscodeRecordSpy`). Each call site of the enumerations has a case
 /// that locks its conclusion. Synthetic data only.
 final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
@@ -137,7 +137,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 			["type": "pwaWalletSync", "reqId": 7502, "seq": 2, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
 			snapshotKnown: true, storageLocked: false)
 		XCTAssertEqual(answer["ok"] as? Bool, true, "v3 sync with the passcode: \(answer)")
-		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated", "D117: the cipher answer carries the sync word only")
+		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated", "the cipher answer carries the sync word only")
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
 		XCTAssertTrue(derivesTo(store.read(eoa: eoa), eoa: eoa))
 		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")
@@ -202,14 +202,14 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertEqual(s.enumerateKeyEntries()?.count, 0)
 	}
 
-	/// The key's name is the legacy name, never the passcode prefix (Q2).
+	/// The key's name is the legacy name, never the passcode prefix.
 	func testAccountNameForKeyIsLegacyNameNotPasscodePrefix() throws {
 		let (eoa, _, _) = try account()
 		XCTAssertEqual(store.accountName(.key, eoa: eoa), legacy.accountName(.key, eoa: eoa))
 		XCTAssertFalse(store.accountName(.key, eoa: eoa).hasPrefix("__beamio_passcode"))
 	}
 
-	/// A write to a retired-layer name is refused, and is not redirected to another layer (Q2).
+	/// A write to a retired-layer name is refused, and is not redirected to another layer.
 	func testRawWriteToPasscodeAccountNameIsRefused() throws {
 		let (eoa, _, _) = try account()
 		let records = PasscodeMemRecords()
@@ -218,7 +218,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertNil(records.values[eoa])
 	}
 
-	/// The store refuses a write to a name it does not own, whatever the legacy layer would accept (Q2). The legacy layer alone writes any name it is given.
+	/// The store refuses a write to a name it does not own, whatever the legacy layer would accept. The legacy layer alone writes any name it is given.
 	func testRawWriteToAnUnknownNameIsRefusedByTheStore() {
 		XCTAssertFalse(store.rawWrite(account: "unknown-name:\(UUID().uuidString)", bytes: Data([1])))
 		XCTAssertTrue(spy.calls.isEmpty)

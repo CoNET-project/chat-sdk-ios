@@ -235,7 +235,7 @@ final class ShellRecordWalletTypeTests: XCTestCase {
 		XCTAssertNotEqual(BeamioShellRecord.productionAddress(PgpMigrationTestSupport.armorOther)?.lowercased(), PgpMigrationTestSupport.eoa)
 	}
 
-	/// The derivation check (Q1,): a page write whose key does not derive the account is refused, and nothing is stored.
+	/// The derivation check: a page write whose key does not derive the account is refused, and nothing is stored.
 	func testAPageKeyThatDoesNotDeriveTheAccountIsRefused() {
 		let store = Store()
 		let answer = write(["rev": 0, "schemaVersion": 2, "profiles": [profile(["privateKeyArmor": PgpMigrationTestSupport.armorOther])]], store: store)
@@ -244,7 +244,7 @@ final class ShellRecordWalletTypeTests: XCTestCase {
 		XCTAssertTrue(store.records.isEmpty)
 	}
 
-	/// The canonical form is required on write (Q1): an armor without `0x`, or in upper case, is refused even when it derives the account.
+	/// The canonical form is required on write: an armor without `0x`, or in upper case, is refused even when it derives the account.
 	func testANonCanonicalKeyIsRefusedOnWrite() {
 		let bare = String(PgpMigrationTestSupport.armorA.dropFirst(2))
 		let forms = [bare, "0X" + bare, PgpMigrationTestSupport.armorA.uppercased()]

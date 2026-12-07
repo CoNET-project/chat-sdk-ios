@@ -36,7 +36,7 @@ public enum BeamioConetChatProtocol {
 		// 25.52Y.93 第 2 条, 25.52Y.121 第 1 条: the native key pair is declared together, kpresent first, in every build (Release included).
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
-		// wallet.passcode.v1 retired (Peter J246 / D74续6): passcode set/unlock/change/disable/status run in PWA only;
+ // wallet.passcode.v1 retired (Peter / 续6): passcode set/unlock/change/disable/status run in PWA only;
 		// SDK accepts pwaWalletSync (phrase or v3 cipher+passcode). Six bridge commands answer unknown_command.
 		// Native delivery receipts: declared only because setRoutes validation and answers, the eoa check,
 		// the whitelist, the (from, sendId) and armorHash dedupe, the two in-flight places, the 128 / 10-minute queue, the locks and the clear
@@ -46,7 +46,9 @@ public enum BeamioConetChatProtocol {
 		"identity.first.status.v1",
 		// V4 wire validation, EIP-191 signing/recovery, temporary inner PGP, and the four ephemeral entries are implemented and tested.
 		"voiceCallV4",
-		// wallet.credential.v1 (D34, outline 2026-12-06): declared in every build, Release included. The window-channel walletCredential
+		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
+		"shell.chat.local-first.v1",
+ // wallet.credential.v1 (outline 2026-12-06): declared in every build, Release included. The window-channel walletCredential
 		// answers (obtain and unseal) are implemented in BeamioWindowWallet and BeamioConetChatModule; the name is not in the command table.
 		BeamioWindowWallet.walletCredentialCapability,
 	]

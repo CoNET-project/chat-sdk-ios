@@ -19,14 +19,14 @@ public enum BeamioChatLocalError: Error, Equatable {
 	case badRow
 }
 
-/// One row of `historyImportBatch` (11.2, M2). `ts` is the sender time and is required.
+/// One row of `historyImportBatch` (11.2). `ts` is the sender time and is required.
 public struct BeamioChatImportRow {
 	public var convKey: String
 	public var dir: String
 	public var ts: Int64?
 	public var sendId: String?
 	public var body: String
-	/// Not yet published on the old side: `pending_publish = 1` (M2).
+	/// Not yet published on the old side: `pending_publish = 1`.
 	public var pending: Bool
 
 	public init(convKey: String, dir: String, ts: Int64?, sendId: String?, body: String, pending: Bool = false) {
@@ -63,7 +63,7 @@ public enum BeamioChatKind: String {
 	case file
 	case system
 	case unknown
-	/// ChatMessage kinds without media (spec 21.2 R7).
+	/// ChatMessage kinds without media (spec 21.2).
 	case voice
 	case call
 	case payment
@@ -226,7 +226,7 @@ public struct BeamioChatSyncReport: Equatable {
 	public var updated = 0
 	public var tombstones = 0
 	public var tsMismatch = 0
-	/// D16 corrections: a sender-time row replaced a receive-time row with the same sendKey (5.1, rule 4).
+	/// corrections: a sender-time row replaced a receive-time row with the same sendKey (5.1, rule 4).
 	public var tsCorrected = 0
 	public var failed = 0
 	public var cidUpdated = 0
@@ -317,8 +317,8 @@ enum BeamioChatLocalLayoutModel {
 	static func r1(_ x: Double) -> Double { (x * 10).rounded() / 10 }
 }
 
-/// Media body parser. Input is the stored UTF-8 bytes, never re-serialised (R8).
-/// ChatMessage (21.1) is the main form; the `{"v":1,…}` envelope is kept for read compatibility (R4).
+/// Media body parser. Input is the stored UTF-8 bytes, never re-serialised.
+/// ChatMessage (21.1) is the main form; the `{"v":1,…}` envelope is kept for read compatibility.
 struct BeamioChatManifest: Equatable {
 	var kind: BeamioChatKind
 	var mime: String?
@@ -332,7 +332,7 @@ struct BeamioChatManifest: Equatable {
 }
 
 /// One classification. `text` is the display text: the `text` field of a ChatMessage (the caption for media),
-/// or the whole body for plain text (R2, R3, R5). `reason` and `parseError` are set only for `.unknown`.
+/// or the whole body for plain text. `reason` and `parseError` are set only for `.unknown`.
 struct BeamioChatMediaParse: Equatable {
 	var kind: BeamioChatKind
 	var media: BeamioChatMedia?
@@ -343,27 +343,27 @@ struct BeamioChatMediaParse: Equatable {
 }
 
 enum BeamioChatMediaBody {
-	/// Keys that make a JSON object a ChatMessage (21.1). With no `v`, one of them selects R6 or R7.
+	/// Keys that make a JSON object a ChatMessage (21.1). With no `v`, one of them selects or.
 	static let chatMessageKeys: Set<String> = [
 		"text", "fileMessage", "voiceMessage", "callRecord", "paymentCard", "reply",
 		"sendId", "from", "createdAt", "id", "status", "claimedFrom", "quote",
 	]
 
-	/// Classifies the stored bytes (R1–R9). Never nil: plain text is `.text` with the whole body as `text`.
+	/// Classifies the stored bytes. Never nil: plain text is `.text` with the whole body as `text`.
 	static func classify(_ bytes: Data) -> BeamioChatMediaParse {
-		// R1: strict UTF-8.
+ // strict UTF-8.
 		guard let text = String(data: bytes, encoding: .utf8) else {
 			return failure("utf8", parseError: true)
 		}
-		// R2, R3: not an object → plain text.
+ //not an object → plain text.
 		guard text.utf8.first == UInt8(ascii: "{"),
 		      let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
 		else { return plain(text) }
-		// R4: a `v` member makes it the legacy envelope.
+ // a `v` member makes it the legacy envelope.
 		if obj["v"] != nil { return legacy(obj) }
-		// R5: no `v` and no ChatMessage key → plain text.
+ // no `v` and no ChatMessage key → plain text.
 		guard obj.keys.contains(where: { chatMessageKeys.contains($0) }) else { return plain(text) }
-		// R6, R7.
+ //.
 		return chatMessage(obj)
 	}
 
@@ -387,7 +387,7 @@ enum BeamioChatMediaBody {
 		                     manifest: nil, reason: reason, parseError: parseError)
 	}
 
-	/// R4: legacy envelope. `v` must be 1; kind, text, media.mime, media.size and media.blob are checked.
+	/// legacy envelope. `v` must be 1; kind, text, media.mime, media.size and media.blob are checked.
 	private static func legacy(_ obj: [String: Any]) -> BeamioChatMediaParse {
 		guard let v = obj["v"] as? NSNumber, CFGetTypeID(v) != CFBooleanGetTypeID(), v.doubleValue == 1 else {
 			return failure("version")
@@ -412,7 +412,7 @@ enum BeamioChatMediaBody {
 		return BeamioChatMediaParse(kind: kind, media: media, text: text, manifest: manifest, reason: nil, parseError: false)
 	}
 
-	/// R6, R7: ChatMessage. A non-null `fileMessage` is checked and classified as media or file. Otherwise the
+	///ChatMessage. A non-null `fileMessage` is checked and classified as media or file. Otherwise the
 	/// voice, call, payment or reply key decides, and a bare ChatMessage is text.
 	private static func chatMessage(_ obj: [String: Any]) -> BeamioChatMediaParse {
 		let text = obj["text"] as? String ?? ""

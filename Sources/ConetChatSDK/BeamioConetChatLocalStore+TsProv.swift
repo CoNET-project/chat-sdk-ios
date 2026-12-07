@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// D16 provenance of this device's own writes, kept until the record is ingested.
+/// provenance of this device's own writes, kept until the record is ingested.
 ///
 /// Written when the write is made, before the record is published, so that a kill between the write and the ingest
 /// keeps the provenance. Stored only in the account's encrypted database: the value is sealed with DEK, the key is the

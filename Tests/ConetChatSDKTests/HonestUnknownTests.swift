@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// Unknown and missing are different answers (D74c8 G1). Each real case is paired with a control that really is missing and is reported as missing:
+/// Unknown and missing are different answers (G1). Each real case is paired with a control that really is missing and is reported as missing:
 /// a damaged mnemonic set, a v3 account whose session is locked, a published walletKey that cannot be read (not a key source, so missing), and an old
 /// passcode record, which is neither read nor judged. Synthetic data only.
 final class HonestUnknownTests: SecurityFakeTestCase {
@@ -110,7 +110,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")
 	}
 
-	/// 5 (D74c10, J294②): a pointer that cannot be read names no envelope we can see, so the key is unreadable, never absent (fail closed).
+	/// 5 (②): a pointer that cannot be read names no envelope we can see, so the key is unreadable, never absent (fail closed).
 	/// Control: once the pointer reads, with no set and no envelope, the account is absent again.
 	func testAPointerThatCannotBeReadIsUnreadableNotAbsent() {
 		SecurityFakeStore.armFailingRead("\(legacyService)|\(BeamioMnemonicSets.currentName)", from: 1)
@@ -122,7 +122,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		XCTAssertTrue(spy.calls.isEmpty)
 	}
 
-	/// 5b (D74c10): the pointer reads once and fails on its second read (a change between the two reads). The envelope it names is then unknown: unreadable,
+	/// 5b: the pointer reads once and fails on its second read (a change between the two reads). The envelope it names is then unknown: unreadable,
 	/// never absent. Without the second-read branch of `keyRecordState` this case reads as absent.
 	func testAPointerThatFailsOnItsSecondReadIsUnreadableNotAbsent() throws {
 		let entropy = Array(UUID().uuidString.utf8.prefix(16))
@@ -143,7 +143,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		XCTAssertTrue(spy.calls.isEmpty)
 	}
 
-	/// 6 (D74c10, J294②): a damaged envelope (its item bytes no longer open) is absent, and its bytes are kept: nothing is deleted or rewritten.
+	/// 6 (②): a damaged envelope (its item bytes no longer open) is absent, and its bytes are kept: nothing is deleted or rewritten.
 	/// Control: the intact envelope is unreadable while it is locked (case 2).
 	func testADamagedV3EnvelopeIsAbsentAndItsBytesAreKept() throws {
 		let entropy = Array(UUID().uuidString.utf8.prefix(16))

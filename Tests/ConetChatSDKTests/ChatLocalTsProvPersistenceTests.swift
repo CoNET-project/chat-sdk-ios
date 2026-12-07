@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D16 provenance of this device's own writes is kept until the ingest.
+/// provenance of this device's own writes is kept until the ingest.
 /// Black-box check: a row whose provenance was kept (ts_prov 1) is corrected by a later sender-time row with the same
 /// sendKey. A row without it (unknown_inbound) is not. Synthetic data only.
 final class ChatLocalTsProvPersistenceTests: XCTestCase {

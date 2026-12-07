@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// D117c2, SPEC-v2 section 2 step 7 and section 4 I3. The same sync starts the session from the key it holds, whatever its write result is, and that start
+///SPEC-v2 section 2 step 7 and section 4 I3. The same sync starts the session from the key it holds, whatever its write result is, and that start
 /// writes nothing. Synthetic phrase and passcode only. In a test build the start stops at the recorder (`heldKeyStartRecorderForTests`), so no session is built.
 final class PwaHeldKeyStartTests: XCTestCase {
 	private final class Recorder {

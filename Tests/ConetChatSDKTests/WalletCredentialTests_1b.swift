@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D34 (outline 2026-12-06): walletCredential through the window route, with the negative controls of the outline that need no Sources seam.
+/// (outline 2026-12-06): walletCredential through the window route, with the negative controls of the outline that need no Sources seam.
 /// The Keychain is the Security fake (generic-password items, reset per test), so the blob key K is the product code on a fake store. The record
 /// store is `MnemonicIntentStorageTestsIndependent.MemStore`; its `accesses` counter is the vault-access spy. Synthetic data only.
 /// Not in this file: the failure injections of the K write and of the clear (they need seams the strip branch does not carry; those seams are out of this file), and the

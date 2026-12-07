@@ -188,7 +188,7 @@ final class CallKeyListenGateTests: XCTestCase {
 
 	func testTheAcceptEntryLetsAPassingVerdictThroughToTheBuilder() {
 		recordNames(CallKeySynthetic.singleSubkeyKey())
-		let judged = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, now: Date())
+		let judged = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, offerCreatedAt: Date(), now: Date())
 		XCTAssertEqual(judged, .passFirstContact)
 		let made = BeamioVoiceV4.buildVerifiedAccept(
 			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
@@ -199,6 +199,30 @@ final class CallKeyListenGateTests: XCTestCase {
 		}
 		// The gate let the call through: the builder itself refuses the empty channels, a different error from the gate's.
 		XCTAssertEqual(error, .invalidChannels)
+	}
+
+	/// A kept verdict answers only the caller it was judged for: an offer with the same ids from another caller is refused by the accept gate.
+	func testAKeptVerdictAdmitsOnlyTheCallerItWasJudgedFor() {
+		recordNames(CallKeySynthetic.singleSubkeyKey())
+		let created = Date()
+		XCTAssertEqual(
+			BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerCreatedAt: created, now: created),
+			.passFirstContact
+		)
+		XCTAssertEqual(offer["from"] as? String, caller, "the positive offer is from the judged caller")
+		XCTAssertTrue(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer, now: created), "the judged caller is admitted")
+		var other = offer
+		other["from"] = "0x2222222222222222222222222222222222222222"
+		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: other, now: created), "the same ids from another caller are refused")
+	}
+
+	/// Without the offer's createdAt the verdict is answered but not kept: no clock stands in for its window, so the accept gate refuses it.
+	func testAVerdictWithoutTheOffersCreatedAtIsAnsweredButNotKept() {
+		recordNames(CallKeySynthetic.singleSubkeyKey())
+		let now = Date()
+		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, now: now), .passFirstContact)
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId, now: now))
+		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer, now: now), "no kept verdict, no accept")
 	}
 
 	// MARK: - observer not yet registered: the waiting queue
@@ -352,7 +376,7 @@ final class CallKeyListenGateTests: XCTestCase {
 		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		XCTAssertEqual(
-			BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, now: Date()),
+			BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, offerCreatedAt: Date(), now: Date()),
 			.passFirstContact
 		)
 		XCTAssertTrue(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer), "before the clear the passing verdict is kept")
@@ -362,7 +386,7 @@ final class CallKeyListenGateTests: XCTestCase {
 			cleared.fulfill()
 		}
 		wait(for: [cleared], timeout: 10)
-		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: sessionId))
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId))
 		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer), "after the clear the accept gate refuses")
 	}
 }

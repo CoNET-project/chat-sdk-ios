@@ -90,7 +90,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 
 	private var storedText: String { String(describing: store.rawAccounts.values.map { String(decoding: $0, as: UTF8.self) }) }
 
-	/// J387 C and J389: the passcode state is synced with its passcode. Without a passcode the envelope cannot be opened: unlock_failed, and nothing is written.
+	/// C and the passcode state is synced with its passcode. Without a passcode the envelope cannot be opened: unlock_failed, and nothing is written.
 	func testWithoutAPasscodeTheEnvelopeIsRefusedAndNothingIsWritten() throws {
 		let before = store.rawAccounts
 		let answer = sync(["cipher": try envelope("MCF3-01")])
@@ -125,7 +125,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertFalse(storedText.contains("fog spot notable"), "the plaintext is not stored")
 	}
 
-	/// J387 C: an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD bound to another account) is refused as unlock_failed and writes nothing.
+	/// C: an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD bound to another account) is refused as unlock_failed and writes nothing.
 	/// A shape problem is bad_request, judged before any decryption, and writes nothing.
 	func testAnEnvelopeThePasscodeDoesNotOpenIsRefusedAndAShapeFailureWritesNothing() throws {
 		let before = store.rawAccounts
@@ -155,9 +155,9 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		// _ = sync(["cipher": e, "passcode": passcode])
 		// XCTAssertEqual(store.rawAccounts, first, "the same bytes change nothing")
 		// var other = e
-		// other["iv"] = Data(repeating: 9, count: 12).base64EncodedString()
+		// other["iv"] = Data(repeating: 9, count: 12).base64EncodedString
 		// XCTAssertTrue(isWritten(sync(["cipher": other, "passcode": passcode])))
-		// XCTAssertEqual(canonical(try XCTUnwrap(preread())["cipher"]), canonical(other), "the new envelope is current")
+		// XCTAssertEqual(canonical(try XCTUnwrap(preread)["cipher"]), canonical(other), "the new envelope is current")
 		// XCTAssertEqual(store.rawAccounts.keys.filter { $0.contains(".c.") }.count, 2, "the older version is kept beside it")
 	}
 
@@ -218,14 +218,14 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertEqual(read["error"] as? String, "untrusted_source", "the preread is refused the same way")
 	}
 
-	/// the credential fields: a field of another key is not refused; a phrase together with a cipher is a bad request (J429); a passcode of another type is absent
+	/// the credential fields: a field of another key is not refused; a phrase together with a cipher is a bad request; a passcode of another type is absent
 	func testCredentialFieldsAndShapes() throws {
 		let e = try envelope("MCF3-01")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode, "privateKeyArmor": "x"])), "a field of another key is not refused")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode, "mnemonicPhrase": "x"])), "a field of another key is not refused")
 		let before = store.rawAccounts
-		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": passcode, "phrase": phraseA])), "bad_request", "J429: a phrase beside a cipher is refused")
-		XCTAssertEqual(store.rawAccounts, before, "J429: nothing is written")
+		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": passcode, "phrase": phraseA])), "bad_request", "a phrase beside a cipher is refused")
+		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
 		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": 482913])), "unlock_failed", "a passcode of another type is absent, so nothing is opened")
 		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
 		XCTAssertEqual(errorCode(sync(["cipher": "not an object"])), "bad_request", "the shape is still judged")
@@ -243,7 +243,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		}
 	}
 
-	/// the first sync after a passcode is set carries the passcode and is saved; a later sync of the same envelope without it is refused, and nothing is written (J387 C; J389)
+	/// the first sync after a passcode is set carries the passcode and is saved; a later sync of the same envelope without it is refused, and nothing is written (C;)
 	func testTheFirstSyncAfterASetCarriesThePasscodeAndALaterOneWithoutItIsRefused() throws {
 		let e = try envelope("MCF3-01")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode])), "the conversion is complete when the shell opened the envelope")

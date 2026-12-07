@@ -231,11 +231,11 @@ public enum BeamioPGPRegistrar {
 
 /// The first identity of a new account, made by the SDK on its own once the account is unlocked and the chain shows no identity for it (0.1.15).
 ///
-/// S0 the local state (an unreadable key is never overwritten); S1 one read of the chain: the same key is the identity already (no event); a registration of
+/// the local state (an unreadable key is never overwritten); one read of the chain: the same key is the identity already (no event); a registration of
 /// another key is recovered from the chain backup under the account key when its original route is known. Explicit missing backup, authenticated
 /// decryption failure, invalid private key or fingerprint mismatch may authorize one replacement after a fresh chain read. A local key is retained
-/// even if the chain says unregistered. A trusted absence with no local key makes one key; S2 the prepared key is kept; S3 the chain is read again before the
-/// submission; S4 sign and post; S5 read back the key; S6 activate. A recovery that cannot be decided now (the read fails, the key is not available) rotates nothing.
+/// even if the chain says unregistered. A trusted absence with no local key makes one key; the prepared key is kept; the chain is read again before the
+/// submission; sign and post; read back the key; activate. A recovery that cannot be decided now (the read fails, the key is not available) rotates nothing.
 /// The lock of the passcode does not stop the run (r3, decision 15): the key of the account is the one the SDK holds.
 public enum BeamioFirstIdentityCoordinator {
 	public enum Outcome: Equatable {
@@ -283,15 +283,15 @@ public enum BeamioFirstIdentityCoordinator {
 			onWork(reason)
 		}
 
-		// S0: the local state. A key that cannot be read is neither used nor replaced.
+ // the local state. A key that cannot be read is neither used nor replaced.
 		if BeamioChatPgpKeychain.recordState(eoa: eoa) == .unreadable { return .retryLater("local_key_unreadable") }
 		let record = BeamioChatPgpKeychain.load(eoa: eoa)
 			.flatMap { $0.hasUserPrivate ? $0 : nil }
 		var pending = BeamioChatPgpKeychain.loadPending(eoa: eoa)
-		// a prepared identity whose private key is lost: it is not used; the chain is read before anything is made (S1)
+ // a prepared identity whose private key is lost: it is not used; the chain is read before anything is made 
 		if let lost = pending, lost.privateArmor.isEmpty { pending = nil }
 
-		// S1: one read of the chain. A kept prepared key with no local record is not read here: its chain read is S3, before the submission (one read fewer).
+ // one read of the chain. A kept prepared key with no local record is not read here: its chain read is, before the submission (one read fewer).
 		var firstRead: AddressPGPChain.Single?
 		if record != nil || pending == nil {
 			guard case .success(let read) = readChain(eoa) else { return .retryLater("chain_read") }
@@ -315,7 +315,7 @@ public enum BeamioFirstIdentityCoordinator {
 			if record != nil { return .retryLater("record_unregistered") }
 		}
 
-		// S2: the prepared key is kept and submitted; without one, one key is made
+ // the prepared key is kept and submitted; without one, one key is made
 		let held: BeamioChatPgpKeychain.PendingIdentity
 		if let kept = pending {
 			held = kept
@@ -336,7 +336,7 @@ public enum BeamioFirstIdentityCoordinator {
 			held = created
 		}
 
-		// S3: the chain again, before the submission
+ // the chain again, before the submission
 		guard case .success(let again) = readChain(eoa) else { return .retryLater("chain_read") }
 		guard isCurrent() else { return .retryLater("stale_owner") }
 		let before = again.snapshot
@@ -347,7 +347,7 @@ public enum BeamioFirstIdentityCoordinator {
 			return recoverOrRotate(eoa: eoa, chain: before, record: record, pending: held, announce: announce, isCurrent: isCurrent)
 		}
 
-		// S4 and S5: sign, post, read back
+ // and sign, post, read back
 		announce(nil)
 		switch BeamioPGPRegistrar.submitAndVerify(eoa: eoa, pending: held, isCurrent: isCurrent) {
 		case .verified(let armor):
@@ -500,7 +500,7 @@ public enum BeamioFirstIdentityCoordinator {
 		}
 	}
 
-	/// S6: the registered key becomes the local record with the route it was registered with.
+	/// the registered key becomes the local record with the route it was registered with.
 	private static func activated(eoa: String, pending: BeamioChatPgpKeychain.PendingIdentity, routeArmor: String, reason: String?,
 	                              isCurrent: () -> Bool = { true }) -> Outcome {
 		// a route that was never chosen (the key was found on the chain after a restart without it) is not guessed, and nothing is activated. The held key is
@@ -562,7 +562,7 @@ enum BeamioFirstIdentityScheduler {
 		guard !eoa.isEmpty, BeamioPGPRegistrar.isConfigured else { return }
 		guard let isCurrent = captureOwner(eoa) else { return }
 		lock.lock()
-		// R1 (addendum-4 S5): the run is no longer dropped. The same token is already running: merged, nothing starts.
+ // (addendum-4): the run is no longer dropped. The same token is already running: merged, nothing starts.
 		if running[eoa] == token {
 			lock.unlock()
 			return
@@ -663,11 +663,11 @@ enum BeamioFirstIdentityScheduler {
 			}, isCurrent)
 			switch outcome {
 			case .active:
-				// an identity that already exists: nothing is reported. The session takes its record (S6) when it has no route yet.
+ // an identity that already exists: nothing is reported. The session takes its record when it has no route yet.
 				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				return
 			case .activated(let reason):
-				// S6: the session takes the new record's route and mailbox, and its listen starts when it can (the roster is there)
+ // the session takes the new record's route and mailbox, and its listen starts when it can (the roster is there)
 				BeamioConetChatModule.adoptFirstIdentityRecord(eoa: eoa, isCurrent: isCurrent)
 				schedule.report("registered", reason: reason)
 				return

@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D117c3, task J396: the page's init key check (`identityKeyCheckWithReason`). Under the cold-start unique-variable rule only a qualifying key decides the
+///task the page's init key check (`identityKeyCheckWithReason`). Under the cold-start unique-variable rule only a qualifying key decides the
 /// account, so an account whose key the session holds (the sync has just opened it in memory) is never answered as "no key" (absent), even when its
 /// stored records are missing. An account with neither a stored record nor a held key stays absent. Synthetic test phrase only; nothing here logs a phrase or a key.
 final class PwaHeldKeyCheckTests: SecurityFakeTestCase {

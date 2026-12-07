@@ -163,7 +163,7 @@ final class OpenPgpHostWatchdogTestsIndependent: XCTestCase {
 		XCTAssertTrue(Host.isHostGone(wk(.javaScriptExceptionOccurred)))  // no message: the page died mid-call
 		XCTAssertTrue(Host.isHostGone(wk(.javaScriptExceptionOccurred, "ReferenceError: Can't find variable: openpgp")))
 		XCTAssertTrue(Host.isHostGone(NSError(domain: "SomeOtherDomain", code: 1)))
-		// What a real iPhone returns for a call on a killed page (R14): every script
+ // What a real iPhone returns for a call on a killed page: every script
 		// here returns a string, so a live page never gives it.
 		XCTAssertTrue(Host.isHostGone(wk(.javaScriptResultTypeIsUnsupported)))
 		// The script itself failed: keep the error, no rebuild.
@@ -177,7 +177,7 @@ final class OpenPgpHostWatchdogTestsIndependent: XCTestCase {
 		try XCTSkipIf(true, "\(BeamioPGPNative.pendingCode): the PGP decrypt script error path is removed (r3); non-normative, 不计入一致性结论")
 	}
 
-	// MARK: - Back from the background (RC3c R12: first dial after resume waited 8–10 s)
+	// MARK: - Back from the background (RC3c first dial after resume waited 8–10 s)
 
 	func testForegroundCheckRule() {
 		// Never started: nothing to check.

@@ -25,7 +25,7 @@ extension BeamioChatWalletKeychainStore: BeamioNativeMarkReading {}
 ///
 /// The full validation (the unseal of each key record, its structure, and the address its key derives) runs only at those events, through the
 /// same judgement the store always had (`enumerateKeyEntries`). A record that cannot be checked is never counted as present.
-/// While the snapshot is unknown (`current()` is nil), every command answers without reading a payload and without writing.
+/// While the snapshot is unknown (`current` is nil), every command answers without reading a payload and without writing.
 enum BeamioNativeKeySnapshot {
 	/// How the gate of a judgement is decided: a fixed value, or the live session (`presentGate`: a G0 reads as G1).
 	enum GateRule: Equatable {
@@ -254,7 +254,7 @@ enum BeamioNativeKeySnapshot {
 		// An account of the shell passcode protocol (a passcode record, or the device record that passcodeDisable leaves) keeps its mnemonic item as the v3 header or as the device-bound phrase,
 		// and never writes a commit mark: that layout is not the key-record path either. A plain mnemonic item beside such a record is therefore not a half-written key-record account.
 		let hasVaultRecord: Bool = {
-			// D74续6: the read-only protection state of the injected vault (production has none, so this is false there).
+ // 续6: the read-only protection state of the injected vault (production has none, so this is false there).
 			switch BeamioPasscodeSession.shared.vault?.protectionState(eoa: pointer) {
 			case .some(.passcode), .some(.device): return true
 			default: return false

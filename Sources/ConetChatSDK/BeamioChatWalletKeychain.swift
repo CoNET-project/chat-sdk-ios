@@ -545,7 +545,7 @@ public struct BeamioChatWalletKeychainStore: BeamioChatWalletKeyStoring, BeamioM
 	}
 }
 
-/// Secure Enclave wrap of the wallet key bytes (D21). Returns nil when no Secure Enclave key can be created or used,
+/// Secure Enclave wrap of the wallet key bytes. Returns nil when no Secure Enclave key can be created or used,
 /// in which case the caller stores the bytes in the Keychain item (mode "keychain"). Not verified on a device here.
 enum SecureEnclaveWrap {
 	private static let tag = Data("com.beamio.chat-wallet.se-wrap.v1".utf8)

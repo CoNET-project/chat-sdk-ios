@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D74c8 G1: a passcode-layer store that the key store must never touch. Every call is recorded and fails the test. The answers are the
+/// G1: a passcode-layer store that the key store must never touch. Every call is recorded and fails the test. The answers are the
 /// safe ones ("unavailable" or nothing), so a regression shows as a red test and cannot pass silently. Synthetic data only.
 final class PasscodeRecordSpy: BeamioPasscodeRecordStoring {
 	private(set) var calls: [String] = []

@@ -31,8 +31,8 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		super.tearDown()
 	}
 
-	// J395 退役：testImportsAKeyThatDerivesTheAccount。以私钥导入成功为前提；只有私钥的账户不再导入。
-	// J395 退役：testAcceptsPrefixAndSurroundingWhitespace。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// 退役：testImportsAKeyThatDerivesTheAccount。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// 退役：testAcceptsPrefixAndSurroundingWhitespace。以私钥导入成功为前提；只有私钥的账户不再导入。
 
 	func testRejectsMalformedText() {
 		let store = InjectedStore()
@@ -49,10 +49,10 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		XCTAssertTrue(store.keys.isEmpty, "nothing is written for a mismatched key")
 	}
 
-	// J395 退役：testNeverOverwritesAnExistingKey。以私钥导入成功后的已存在应答为前提。
+	// 退役：testNeverOverwritesAnExistingKey。以私钥导入成功后的已存在应答为前提。
 	// 不覆盖的不变式由 testAPrivateKeyAloneIsNotImportedAndWritesNothing 覆盖（含已有记录的情形）。
-	// J395 退役：testWriteFailureIsReported。以私钥导入的写入步骤为前提。
-	// J395 退役：testFailedReadBackDeletesTheWrite。以私钥导入的写入与读回步骤为前提。
+	// 退役：testWriteFailureIsReported。以私钥导入的写入步骤为前提。
+	// 退役：testFailedReadBackDeletesTheWrite。以私钥导入的写入与读回步骤为前提。
 
 	func testWhitespaceInsideTheTextIsInvalidFormat() {
 		let store = InjectedStore()
@@ -70,9 +70,9 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		XCTAssertTrue(store.keys.isEmpty)
 	}
 
-	// J395 退役：testWithoutAnAccountTheKeyDerivesItsOwn。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// 退役：testWithoutAnAccountTheKeyDerivesItsOwn。以私钥导入成功为前提；只有私钥的账户不再导入。
 
-	/// J395（不再支持仅密钥账户）：只给私钥时不导入。经任一入口调用，都不写入，调用前后读回相等，应答既不是 imported 也不是 ok。
+	/// （不再支持仅密钥账户）：只给私钥时不导入。经任一入口调用，都不写入，调用前后读回相等，应答既不是 imported 也不是 ok。
 	/// 具体应答值不在此规定。
 	func testAPrivateKeyAloneIsNotImportedAndWritesNothing() {
 		for hasRecord in [false, true] {

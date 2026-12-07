@@ -57,6 +57,7 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 
 	// MARK: - F6: the pointer moves only after the version is in place (test seam)
 
+	#if BEAMIO_TEST_HOOKS
 	/// F6: when the new version is in place, the pointer still names the set in use. A pointer that moved first would name a version that is not there yet.
 	/// The seam is internal and is set only here; the production store is built by `init(dir:)`, which leaves it nil.
 	func testF6ThePointerDoesNotMoveBeforeTheVersionIsInPlace() {
@@ -75,6 +76,8 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 		XCTAssertEqual(store.current(), .found(eoa: eoaA, kind: .plain, value: phraseB, version: 2))
 	}
 
+	#endif
+
 	// MARK: - F5: concurrent writers (supporting evidence only)
 
 	/// F5: two writers of one account at the same time leave a pointer to a readable set whose text is one of the two.
@@ -88,7 +91,9 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 	}
 }
 
+#if BEAMIO_TEST_HOOKS
 /// What the write seam saw, in order (F6). A reference box so the escaping seam can record into it.
 private final class SeamLog {
 	var steps: [(step: BeamioMnemonicFileStore.WriteStep, pointer: String?, versionExists: Bool)] = []
 }
+#endif

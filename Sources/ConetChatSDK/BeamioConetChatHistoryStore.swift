@@ -132,7 +132,7 @@ public final class BeamioConetChatHistoryStore {
 		self.session = URLSession(configuration: config)
 	}
 
-	/// Account master for the local chat library (spec D1). nil until `prepare` succeeded.
+	/// Account master for the local chat library (spec). nil until `prepare` succeeded.
 	func localLibraryMaster() -> Data? {
 		stateLock.lock()
 		defer { stateLock.unlock() }
@@ -223,7 +223,7 @@ public final class BeamioConetChatHistoryStore {
 			do {
 				// storageFragment checks sign(wallet) against the `wallet` field we send (lowercase).
 				self.selfSign = try self.awaitEip191(self.eoa)
-				// C1: the protocol master is derived in the native wallet and stays in memory.
+ // the protocol master is derived in the native wallet and stays in memory.
 				guard let master = BeamioNativeWallet.historyMaster(eoa: self.eoa, chainId: self.chainId) else {
 					throw BeamioNativeWallet.Failure.signFailed
 				}
@@ -408,7 +408,7 @@ public final class BeamioConetChatHistoryStore {
 
 	// MARK: - Append / sync (queue only)
 
-	/// D10 sendKey for an empty sendId (spec 4.1, rule 2). K_id is derived from R_db in the native wallet layer, not from
+	/// sendKey for an empty sendId (spec 4.1, rule 2). K_id is derived from R_db in the native wallet layer, not from
 	/// the protocol master, so every device of the account derives the same key. nil when the native store has no key.
 	static func emptySendKey(eoa: String, peer: String, dir: String, ts: Int64, body: String,
 	                         store: BeamioChatWalletKeyStoring = BeamioConetChatSignBroker.keyStore) -> String? {
@@ -428,7 +428,7 @@ public final class BeamioConetChatHistoryStore {
 		let body = String(entry["body"] as? String ?? "")
 		let ts = Self.int64Value(entry["ts"]) ?? Int64(Date().timeIntervalSince1970 * 1000)
 		let tsGiven = Self.int64Value(entry["ts"]) != nil
-		// D10 (approved exception, spec v1.1 4.2): an empty sendId gets the deterministic sendKey instead of a
+ // (approved exception, spec v1.1 4.2): an empty sendId gets the deterministic sendKey instead of a
 		// random UUID, so the same message mirrored twice is one index record (T-22).
 		let sendId: String
 		if rawSendId.isEmpty {
@@ -442,7 +442,7 @@ public final class BeamioConetChatHistoryStore {
 		syncFromHead()
 		if records.contains(where: { $0.sendId == sendId }) { return true }
 
-		// D16: 0 sender time, 1 receive-time fallback (sendId set), 3 receive-time fallback with a derived sendKey.
+ // 0 sender time, 1 receive-time fallback (sendId set), 3 receive-time fallback with a derived sendKey.
 		localTsProvSink?(peer, sendId, tsGiven ? 0 : (rawSendId.isEmpty ? 3 : 1))
 		let seq = records.last.map { $0.seq + 1 } ?? 0
 		let prevCid = records.last?.cid ?? genesisCid

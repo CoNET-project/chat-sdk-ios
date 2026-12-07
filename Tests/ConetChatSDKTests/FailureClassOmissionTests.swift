@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J70 Q1: the bridge sends no failureClass for a corrupt, undecryptable or invalid backup. The page reads a missing class on a
+/// the bridge sends no failureClass for a corrupt, undecryptable or invalid backup. The page reads a missing class on a
 /// failed state as the generic failure row (nativePgpRestore.ts:96, 100, 103). The fine name stays inside the SDK for the
 /// first-identity coordinator only.
 final class FailureClassOmissionTests: XCTestCase {
@@ -10,7 +10,7 @@ final class FailureClassOmissionTests: XCTestCase {
 		let evaluation = BeamioPGPRestoreCommands.failedInternal("authentication_failed", code: "pgp_backup_undecryptable")
 		let result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
 		XCTAssertEqual(result["state"] as? String, "failed")
-		XCTAssertFalse(result.keys.contains("failureClass"), "the bridge carries no class key (omitted, J70 Q1)")
+		XCTAssertFalse(result.keys.contains("failureClass"), "the bridge carries no class key (omitted)")
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
 		XCTAssertNil(evaluation.failureClass)
 		XCTAssertEqual(evaluation.internalFailure, "authentication_failed")

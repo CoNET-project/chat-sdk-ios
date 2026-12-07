@@ -329,7 +329,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try setChain(identity: "P1", blob: "B_GCM_FAIL")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-09", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
 		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
-		XCTAssertNil(result["failureClass"] as? String, "no fine class on the bridge (J70 Q1)")
+		XCTAssertNil(result["failureClass"] as? String, "no fine class on the bridge ")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 

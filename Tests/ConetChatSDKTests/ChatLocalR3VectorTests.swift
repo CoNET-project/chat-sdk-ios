@@ -2,8 +2,8 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// Shared vectors for: the media manifest parser (spec 21, media-manifest-vectors.v1.json) and the M3 import
-/// digest (spec 11.1 M3, import-digest-vectors.v1.json). Reads the files from PROTOCOL_VECTORS_DIR; skips without it.
+/// Shared vectors for: the media manifest parser (spec 21, media-manifest-vectors.v1.json) and the import
+/// digest (spec 11.1, import-digest-vectors.v1.json). Reads the files from PROTOCOL_VECTORS_DIR; skips without it.
 final class ChatLocalR3VectorTests: XCTestCase {
 	private func vectorsDir() throws -> URL {
 		guard let p = ProcessInfo.processInfo.environment["PROTOCOL_VECTORS_DIR"], !p.isEmpty else {
@@ -87,12 +87,12 @@ final class ChatLocalR3VectorTests: XCTestCase {
 	}
 
 	func testDisplayTextForChatMessage() {
-		// `text` field of a ChatMessage is the body shown; the stored bytes are unchanged (R8).
+ // `text` field of a ChatMessage is the body shown; the stored bytes are unchanged.
 		let raw = #"{"sendId":"s-1","from":"them","text":"你好\n第二行","createdAt":1767225601234}"#
 		XCTAssertEqual(BeamioChatMediaBody.displayText(raw), "你好\n第二行")
 		XCTAssertNil(BeamioChatMediaBody.parse(raw), "ChatMessage text is stored as a text body")
-		XCTAssertEqual(BeamioChatMediaBody.displayText(#"{"foo":1}"#), #"{"foo":1}"#, "R5: whole body")
-		XCTAssertEqual(BeamioChatMediaBody.displayText("{hello"), "{hello", "R3: whole body")
+		XCTAssertEqual(BeamioChatMediaBody.displayText(#"{"foo":1}"#), #"{"foo":1}"#, "whole body")
+		XCTAssertEqual(BeamioChatMediaBody.displayText("{hello"), "{hello", "whole body")
 	}
 
 	func testImportDigestVectors() throws {

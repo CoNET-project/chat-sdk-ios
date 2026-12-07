@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// D74c13 (J311 item 1): the shared non-offer admission vector (Android 6b1d7af, byte copy under Resources/voice-v4/vectors/wire), read case by case
+/// (item 1): the shared non-offer admission vector (Android 6b1d7af, byte copy under Resources/voice-v4/vectors/wire), read case by case
 /// against the iOS gates. The bytes and the sha256 are not changed here.
 ///
 /// The known differences are listed exactly. Each listed case must still disagree, with the listed iOS result, and no other case may disagree:

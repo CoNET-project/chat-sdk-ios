@@ -130,7 +130,7 @@ public enum BeamioVoiceV4 {
         return signed(authCanonical(callId:call,sessionId:session,role:role,channel:channel),
                       signature:string(auth,"sig"),expected:owner)
     }
-    /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors (D79).
+ /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
     /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
     public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
         guard withinSize(offer) else { return "too_large" }
@@ -381,7 +381,7 @@ public enum BeamioVoiceV4 {
         guard keys(signal, expected), number(signal, "proto") == 4,
               let call = string(signal, "callId"), hex(call, count: 32),
               let session = string(signal, "sessionId"), hex(session, count: 32),
-              // D101 (Android D91c6): the outer recovery returns the EIP-55 checksum form, the inner `from` is lower case. Compare without case.
+ // (Android): the outer recovery returns the EIP-55 checksum form, the inner `from` is lower case. Compare without case.
               string(signal, "from")?.lowercased() == authenticatedFrom.lowercased(), address(authenticatedFrom.lowercased()),
               string(signal, "to") == localEoa, address(localEoa),
               let created = number(signal, "createdAt"),

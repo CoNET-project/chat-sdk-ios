@@ -776,7 +776,7 @@ final class CallKeyBindingTests: XCTestCase {
 		let callId = UUID().uuidString
 		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "sessionA", offerCreatedAt: created, now: now)
 		let end = created.addingTimeInterval(BeamioCallerKeyJudge.replayWindow)
-		XCTAssertNotNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(-1)))
-		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(1)))
+		XCTAssertNotNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(-1)))
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(1)))
 	}
 }

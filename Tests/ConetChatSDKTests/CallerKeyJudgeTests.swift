@@ -247,11 +247,11 @@ final class CallerKeyJudgeTests: XCTestCase {
 	}
 
 	private func judge(callId: String = UUID().uuidString) -> BeamioCallerKeyJudge.Verdict {
-		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "s1", now: now)
+		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "s1", offerCreatedAt: now, now: now)
 	}
 
 	private func judgeCall(_ callId: String, _ sessionId: String) -> BeamioCallerKeyJudge.Verdict {
-		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, now: now)
+		BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerCreatedAt: now, now: now)
 	}
 
 	private func pin(fp: String, encFp: String = "", recordKeyId: String = "", pinnedAt: Int = 1) {

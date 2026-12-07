@@ -15,7 +15,7 @@ enum BeamioPGPInbound {
 
 	/// Inputs the command needs from the native side. Injected so the order of checks can be tested without a key.
 	struct Context {
-		/// The account the device record names, with `:default` (D5), or nil when there is no record.
+ /// The account the device record names, with `:default`, or nil when there is no record.
 		var unlockedAccountKey: String?
 		/// The account is passcode-locked.
 		var locked: Bool

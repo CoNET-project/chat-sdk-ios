@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D117c3, task J396: a session key that a sync holds in memory is dropped by an account switch, by a logout and by clearIdentity (the pointer names the
+///task a session key that a sync holds in memory is dropped by an account switch, by a logout and by clearIdentity (the pointer names the
 /// account). Synthetic BIP-39 test phrases only. Nothing here logs or writes a phrase, a passcode or a key.
 /// System reclaim has no code path in this build: no willTerminate or memory-warning handler exists, and the held keys live in process memory only.
 final class PwaSessionKeyClearTests: SecurityFakeTestCase {

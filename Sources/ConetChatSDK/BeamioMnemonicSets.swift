@@ -396,7 +396,7 @@ enum BeamioMnemonicSets {
 
 	/// The write of a v3 envelope (the passcode state). The envelope goes in as the PWA sent it, without decryption. A new version is written and read back before `current`
 	/// moves; an older version, plaintext or cipher, stays. The same bytes are idempotent. A different envelope for the same address (a changed passcode) is a new version.
-	/// D117 (SPEC-v2 section 2): `owner` is the account the decrypted phrase derives. The record is named by it, whatever the envelope version.
+	/// (SPEC-v2 section 2): `owner` is the account the decrypted phrase derives. The record is named by it, whatever the envelope version.
 	static func saveCipher(envelope: BeamioMnemonicCipherV3.Envelope, owner rawOwner: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
 		let owner = rawOwner.lowercased()
 		let saved = saveCipherCore(envelope: envelope, owner: owner, store: store, utc: utc)
@@ -473,7 +473,7 @@ enum BeamioMnemonicSets {
 				itemExisted = true   // the same envelope bytes: not written again (decision 11)
 			} else {
 				// a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
-				// D117 (SPEC-v2 section 2 step 5): a copy that cannot be kept does not refuse the write
+ // (SPEC-v2 section 2 step 5): a copy that cannot be kept does not refuse the write
 				_ = keepBeforeOverwrite(name: item, bytes: existing, owner: eoa, store: store)
 			}
 		case .absent:
@@ -484,7 +484,7 @@ enum BeamioMnemonicSets {
 			// the read-back does not equal what was written: the state cannot be confirmed (a refused write is storage_write, above)
 			guard case .present(let back) = store.rawRead(account: item), back == wanted else { return .failed("internal_state") }
 		}
-		// D117 (SPEC-v2 section 2 step 6): the pointer is written over whatever it named. A pointer that cannot be confirmed is storage_write; the
+ // (SPEC-v2 section 2 step 6): the pointer is written over whatever it named. A pointer that cannot be confirmed is storage_write; the
 		// record written above stays, and nothing is rolled back.
 		switch store.rawRead(account: currentName) {
 		case .unreadable, .absent:
@@ -529,7 +529,7 @@ enum BeamioMnemonicSets {
 		guard var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: text) else { return .badRequest }
 		defer { BeamioNativeWallet.wipe(&derived.key) }
 		let eoa = derived.eoa
-		// MS-R1: a read fault writes nothing. The pointer is read first; when it cannot be read, no set is written (never a new set beside an unreadable pointer).
+ // MS-a read fault writes nothing. The pointer is read first; when it cannot be read, no set is written (never a new set beside an unreadable pointer).
 		// r1 (decision 4): a current pointer that cannot be read does not refuse the write (see saveCipherCore).
 		let name = setName(eoa)
 		guard var wanted = setBytes(eoa: eoa, phrase: normalized, utc: utc) else { return .failed("internal_state") }

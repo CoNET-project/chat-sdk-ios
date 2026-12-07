@@ -104,7 +104,7 @@ public enum BeamioShellRecord {
 			return load() == state
 		}
 
-		/// Excludes a file or directory from backup (D2).
+ /// Excludes a file or directory from backup.
 		private static func excludeFromBackup(_ url: URL) throws {
 			var target = url
 			var values = URLResourceValues()
@@ -646,7 +646,7 @@ public enum BeamioShellRecord {
 	}
 
 	/// the account has its native key and no page copy. The native side builds the copy from that key, in the canonical form
-	/// (Q1), stores it and answers the record, so the state moves on. The page never writes this copy. A failed store answers
+	///stores it and answers the record, so the state moves on. The page never writes this copy. A failed store answers
 	/// `migrating`, and the next read retries. The copy holds the EOA key only; other page fields are not created here.
 	/// True when every valid mnemonic account of the device has a key record that reads and derives its account (or has none), and the accounts can be listed. Reads no copy and writes nothing.
 	static func nativeAccountsReadable() -> Bool {
@@ -727,7 +727,7 @@ public enum BeamioShellRecord {
 	}
 
 	/// The "native key present" input of the read mapping (Android `nativeKeyPresent`). With an account: its key record exists, readable or not (`unreadable` counts as present,
-	/// fail closed). With no account known: any key record on the device, or an enumeration that cannot say (fail closed). A key-only record counts; `hasAnyRecord()` does not (Y.163 items 31, 32).
+	/// fail closed). With no account known: any key record on the device, or an enumeration that cannot say (fail closed). A key-only record counts; `hasAnyRecord` does not (Y.163 items 31, 32).
 	static func nativeKeyPresent(account: String?) -> Bool {
 		let keys = BeamioNativeWallet.keyStore
 		if let account { return keys.keyRecordState(eoa: account) != .absent }
@@ -1024,7 +1024,7 @@ public enum BeamioShellRecord {
 				]
 			}
 		}
-		// The derivation check (Q1, step 9): the EOA key that will be stored derives the account.
+ // The derivation check (step 9): the EOA key that will be stored derives the account.
 		// It applies to page and native writes alike, and to the merged value, not to the request alone.
 		if let names = derivationMismatch(next, account: account) {
 			return ["code": "bad_request", "names": names, "contentLevel": true, "reqId": reqId]
@@ -1138,7 +1138,7 @@ public enum BeamioShellRecord {
 		}
 	}
 
-	/// The derivation check (Q1). A profile whose keyID is the account carries a `privateKeyArmor` that must be the canonical form
+	/// The derivation check. A profile whose keyID is the account carries a `privateKeyArmor` that must be the canonical form
 	/// (`0x` and 64 lowercase hex digits) and must derive the account. Returns the W path when a value does not; nil when all do.
 	static func derivationMismatch(_ record: [String: Any], account: String) -> [String]? {
 		let owner = account.lowercased()
@@ -1151,7 +1151,7 @@ public enum BeamioShellRecord {
 		return nil
 	}
 
-	/// The read rule of a legacy key on import (Q1): a 64-digit hex key with or without `0x` becomes `0x` and 64 lower-case digits.
+	/// The read rule of a legacy key on import: a 64-digit hex key with or without `0x` becomes `0x` and 64 lower-case digits.
 	/// nil when the text is not 64 hex digits. The key is not changed, only its form.
 	static func normalizedImportArmor(_ text: String) -> String? {
 		var body = Substring(text)
@@ -1160,7 +1160,7 @@ public enum BeamioShellRecord {
 		return "0x" + body.lowercased()
 	}
 
-	/// The canonical form of a `privateKeyArmor` on write: `0x` and 64 lowercase hex digits (Q1).
+	/// The canonical form of a `privateKeyArmor` on write: `0x` and 64 lowercase hex digits.
 	static func isCanonicalArmor(_ text: String) -> Bool {
 		guard text.count == 66, text.hasPrefix("0x") else { return false }
 		return text.dropFirst(2).allSatisfy { ("0" ... "9").contains($0) || ("a" ... "f").contains($0) }
@@ -1238,7 +1238,7 @@ public enum BeamioShellRecord {
 	}
 
 	/// The copy of a record without its W-class fields: the EOA key of each profile, `mnemonicPhrase`, and `recoveryWords`, used for
-	/// the unregister and for the native observer (D11).
+	/// the unregister and for the native observer.
 	static func withoutWalletFields(_ record: [String: Any]) -> [String: Any] {
 		var out = record
 		if let profiles = record["profiles"] as? [Any] {
@@ -1783,7 +1783,7 @@ public enum BeamioShellRecord {
 			guard let profile = (record["profiles"] as? [Any])?.first(where: { profileMatches($0, account) }) as? [String: Any] else {
 				return .addressMismatch
 			}
-			// the legacy key is normalized by the read rule of Q1 before the write checks (a bare 64-hex key gets `0x`, and the hex is
+ // the legacy key is normalized by the read rule of before the write checks (a bare 64-hex key gets `0x`, and the hex is
 			// lower case). The key itself does not change. A value that cannot be normalized is import_failed; a derivation that does not match
 			// the account is address_mismatch. Nothing is written in either case.
 			guard let armorRaw = profile["privateKeyArmor"] as? String, let armor = normalizedImportArmor(armorRaw) else {
@@ -2042,7 +2042,7 @@ public enum BeamioShellRecord {
 	}
 
 
-	/// The Keychain item of the key (D1, D11): a generic password, `AfterFirstUnlockThisDeviceOnly`, never synchronized, not exported.
+	/// The Keychain item of the key: a generic password, `AfterFirstUnlockThisDeviceOnly`, never synchronized, not exported.
 	/// No extra wrapping. Items are only ever added, never updated, so an existing key is not replaced.
 	final class KeychainKeyStorage: KeyStorage {
 		static let service = "com.beamio.beamio.shell-record-key"
@@ -2161,7 +2161,7 @@ public enum BeamioShellRecord {
 			}
 		}
 
-		/// Excludes a file or directory from backup (D2).
+ /// Excludes a file or directory from backup.
 		private static func excludeFromBackup(_ url: URL) throws {
 			var target = url
 			var values = URLResourceValues()

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// Product `BeamioVoiceV4InboundAdmission` + retain registry (protocol §5A / Android D91c3).
+/// Product `BeamioVoiceV4InboundAdmission` + retain registry (protocol §5A / Android).
 final class VoiceV4InboundAdmissionTests: XCTestCase {
 	private let from = "0x" + String(repeating: "1", count: 40)
 	private let to = "0x" + String(repeating: "2", count: 40)
@@ -214,7 +214,7 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 	// MARK: - Retain cap / expiry
 
 	func testRetainCapEvictsOldest() {
-		// expiresAt must outlive `now` used by admitCode / admit().
+		// expiresAt must outlive `now` used by admitCode / admit.
 		let expiresAt = now + 60_000
 		for i in 0..<1001 {
 			let cid = String(format: "%032x", i)

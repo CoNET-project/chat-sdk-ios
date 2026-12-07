@@ -154,7 +154,7 @@ public final class BeamioConetChatListenSession {
 		defer { markLoopEnded(gen: gen) }
 		var failures = 0
 		while stillAlive(gen: gen) {
-			// J1: a storage-derived lock ends the run, not a retry: the signature gate would refuse every attempt.
+ // a storage-derived lock ends the run, not a retry: the signature gate would refuse every attempt.
 			if BeamioNativeWallet.storageDerivedLocked(eoa: session.eoa) {
 				endForStorageLock(gen: gen, onStatus: onStatus)
 				return
@@ -169,7 +169,7 @@ public final class BeamioConetChatListenSession {
 				}
 			}
 			if !stillAlive(gen: gen) { break }
-			// J1: a lock during the attempt ends the run now, not after the backoff.
+ // a lock during the attempt ends the run now, not after the backoff.
 			if BeamioNativeWallet.storageDerivedLocked(eoa: session.eoa) {
 				endForStorageLock(gen: gen, onStatus: onStatus)
 				return
@@ -188,7 +188,7 @@ public final class BeamioConetChatListenSession {
 		}
 	}
 
-	/// J1: the storage-derived lock arrived during a run. The run stops, the signer for this account is dropped, and the status
+	/// the storage-derived lock arrived during a run. The run stops, the signer for this account is dropped, and the status
 	/// says why (`idle`, detail `locked`, the same shape as the passcode lock). Only the run that is still current does this.
 	func endForStorageLock(gen: Int, onStatus: @escaping StatusHandler) {
 		lock.lock()
