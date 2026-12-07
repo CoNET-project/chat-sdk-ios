@@ -116,7 +116,9 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 			var path = "judge"
 			let actual: String
 			if whitelisted || want.hasPrefix("pass") {
-				actual = BeamioCallerKeyJudge.judge(callerEoa: contact, localEoa: local, callId: "v3-\(id)", sessionId: "s1", now: now).rawValue
+				// The route of the case is its `routersArmoreds`; a case that names none uses the judgement's own primary route.
+				let route = read["routersArmoreds"] as? String ?? BeamioCallerKeyJudge.primaryRoute
+				actual = BeamioCallerKeyJudge.judge(callerEoa: contact, localEoa: local, callId: "v3-\(id)", sessionId: "s1", route: route, now: now).rawValue
 			} else {
 				path = "component"
 				let trusted = BeamioCallerKeyJudge.chainRecordTrusted(

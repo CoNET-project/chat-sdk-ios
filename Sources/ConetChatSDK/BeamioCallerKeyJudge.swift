@@ -5,6 +5,7 @@ import Foundation
 /// the first contact (`chainRecordTrust`), with the SDK's own fingerprint store. It runs before the call is handed to the page.
 ///
 /// 1. One node reads the caller's AddressPGP record at one block (chain 224422, the whitelisted contract). A failed or timed-out read is `unconfirmed`.
+///    With no route (the primary endpoint, empty) the read is not made: `unconfirmed`, as the Android single-RPC read has no endpoint and is unknown.
 /// 2. The primary fingerprint is computed from that armor. When the chain was read but the key cannot be read, or there is no record: `deny_mismatch`.
 /// 3. The local pin equals the primary fingerprint: `pass_same`, with no encryption subkey choice and no record check (the PWA's rule). The chain is read before this step.
 /// 4. Otherwise the encryption subkey is chosen. The subkey choice is not unambiguous (no usable encryption subkey, several, a primary key alone, revoked,
@@ -41,8 +42,15 @@ enum BeamioCallerKeyJudge {
 	/// Serializes every read and write of the account's caller key file (verdicts and history notes).
 	static let storeLock = NSLock()
 
-	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one.
-	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, now: Date = Date()) -> Verdict {
+	/// The primary route of the chain read: the endpoint the judgement reads from (the shell's, or the SDK default). Never empty.
+	static var primaryRoute: String {
+		(AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint).absoluteString
+	}
+
+	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one. `route` is the
+	/// primary route of the read; an empty route is unconfirmed (no read).
+	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil,
+	                  route: String = primaryRoute, now: Date = Date()) -> Verdict {
 		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > now }
@@ -51,7 +59,7 @@ enum BeamioCallerKeyJudge {
 			return hit.verdict
 		}
 		cacheLock.unlock()
-		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now)
+		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, route: route, now: now)
 		let until = max(now.addingTimeInterval(replayWindow), offerExpiresAt ?? now)
 		cacheLock.lock()
 		cache[key] = (verdict, until)
@@ -120,9 +128,11 @@ enum BeamioCallerKeyJudge {
 		!text.isEmpty && text.allSatisfy { $0.isHexDigit && $0.isASCII }
 	}
 
-	private static func decide(callerEoa: String, localEoa: String, now: Date) -> Verdict {
+	private static func decide(callerEoa: String, localEoa: String, route: String, now: Date) -> Verdict {
 		let caller = callerEoa.lowercased()
 		let local = localEoa.lowercased()
+		// No route: no read is made (the Android single-RPC read returns unknown chain for an empty endpoint list, and the judgement is unconfirmed).
+		guard !route.isEmpty else { return .unconfirmed }
 		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable,
