@@ -153,10 +153,10 @@ final class CallerKeyJudgeTests: XCTestCase {
 		XCTAssertEqual(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: valid, now: now), v4Fingerprint(subkey))
 	}
 
-	func testAVersionSixSubkeyIsUnresolved() {
+	func testAVersionSixSubkeyIsNotUsable() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
 		let subkey = keyBody(creation: 1_700_000_000, material: 9, version: 6)
-		XCTAssertNil(BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C)])]), now: now))
+		XCTAssertEqual(BeamioPGPFingerprint.encryptionSubkeyResult(armor: armor(primary: primary, subkeys: [(subkey, [signature(flags: 0x0C)])]), now: now), .notUsable)
 	}
 
 	func testAMalformedArmorIsUnresolved() {

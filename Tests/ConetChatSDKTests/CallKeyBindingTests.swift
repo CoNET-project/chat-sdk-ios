@@ -450,13 +450,56 @@ final class CallKeyBindingTests: XCTestCase {
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
 	/// 本端夹具，非共享向量
-	/// An algorithm this device verifies, but not the primary key's: the binding is not a binding of that key, so it is not usable (deny).
+	/// An algorithm ID this device verifies (RSA, ID 1), but not the primary key's: the binding is not a binding of that key, so it is not usable.
 	func testASignatureAlgorithmOtherThanThePrimaryKeysIsNotUsable() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
 			list[i].body[2] = 1
 		}
 		XCTAssertEqual(result(text), .notUsable)
+	}
+
+	/// 本端夹具，非共享向量
+	/// The same, judged: deny_mismatch.
+	func testASignatureAlgorithmOtherThanThePrimaryKeysIsDenyMismatch() throws {
+		let text = try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			list[i].body[2] = 1
+		}
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = try cvKeyId()
+		XCTAssertEqual(judge(), .denyMismatch)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A key packet of version 6, as the primary key or as the subkey, is not a version this device parses: the judgement denies it.
+	func testAVersionSixKeyIsDenyMismatch() throws {
+		let primary = try armorChanging("cv") { list in
+			let i = try XCTUnwrap(list.firstIndex { $0.tag == 6 })
+			list[i].body[0] = 6
+		}
+		let subkey = try armorChanging("cv") { list in
+			let i = try XCTUnwrap(list.firstIndex { $0.tag == 14 })
+			list[i].body[0] = 6
+		}
+		for text in [primary, subkey] {
+			chain.exists = true
+			chain.armor = text
+			chain.keyID = try cvKeyId()
+			_ = BeamioCallKeyStore.remove(eoa: local)
+			XCTAssertEqual(judge(), .denyMismatch)
+		}
+	}
+
+	/// 本端夹具，非共享向量
+	/// An algorithm ID this device does not verify: unsupported (unconfirmed). RSA (ID 1) is verified, so the other-algorithm cases use ID 17.
+	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
+		let text = try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			list[i].body[2] = 17
+		}
+		XCTAssertEqual(result(text), .unsupported)
 	}
 
 	/// 本端夹具，非共享向量
@@ -478,15 +521,15 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// 本端夹具，非共享向量
-	/// The same as the other algorithm case, judged: deny_mismatch, not unconfirmed.
-	func testASignatureAlgorithmOtherThanThePrimaryKeysIsDenyMismatch() throws {
+	/// An algorithm ID this device does not verify, judged: unconfirmed, and nothing is written.
+	func testAnUnsupportedSignatureAlgorithmIsUnconfirmedAndWritesNothing() throws {
 		let text = try armorChanging("cv") { list in
 			let i = try bindingIndex(list)
-			list[i].body[2] = 1
+			list[i].body[2] = 17
 		}
 		chain.exists = true
 		chain.armor = text
 		chain.keyID = try cvKeyId()
-		XCTAssertEqual(judge(), .denyMismatch)
+		XCTAssertEqual(judge(), .unconfirmed)
 	}
 }
