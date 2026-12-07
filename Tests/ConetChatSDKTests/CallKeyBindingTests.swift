@@ -352,6 +352,25 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(pinnedResult(text), .notUsable)
 	}
 
+	/// 本端夹具，非共享向量
+	/// A primary body of exactly sixteen octets is read, not refused as short. Its fixed header is complete, so it has no public point: the binding is
+	/// invalid and the subkey is not usable (deny), on the first-contact path, the pinned path, and in the judgement (deny_mismatch).
+	func testAPrimaryBodyOfExactlySixteenOctetsIsReadAndDenied() throws {
+		let oid: [UInt8] = [0x09, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01]
+		let primary: [UInt8] = [4] + bigEndian(1_700_000_000) + [22] + oid
+		let subkey: [UInt8] = [4] + bigEndian(1_700_000_000) + [18] + [UInt8](repeating: 0x5A, count: 32)
+		XCTAssertEqual(primary.count, 16)
+		let binding = try signaturePacket(type: 0x18, signer: Curve25519.Signing.PrivateKey(), primary: primary, subkey: subkey, hashed: [2, 27, 0x0C])
+		XCTAssertEqual(BeamioPGPBinding.check(primary: primary, subkey: subkey, signature: binding), .invalid)
+		let text = armor([Packet(tag: 6, body: primary), Packet(tag: 14, body: subkey), Packet(tag: 2, body: binding)])
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = "0000000000000000"
+		XCTAssertEqual(judge(), .denyMismatch)
+	}
+
 	// MARK: - an experimental public-key algorithm
 
 	/// 本端夹具，非共享向量
