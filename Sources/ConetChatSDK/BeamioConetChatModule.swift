@@ -1559,10 +1559,7 @@ public enum BeamioConetChatModule {
 			listen.resume(
 				session: existing,
 				onStatus: { status, detail in emitStatus(status, detail) },
-				onInbound: { p, h, v, a in
-					guard listenFrameIsCurrent(existing, generation: resumeGeneration) else { return }
-					handleInbound(plaintext: p, armorHash: h, viaDomain: v, armor: a)
-				}
+				onInbound: listenInbound(for: existing, generation: resumeGeneration)
 			)
 		}
 	}
@@ -4875,6 +4872,15 @@ public enum BeamioConetChatModule {
 		currentSession() === session && BeamioInboxIO.generation == generation
 	}
 
+	/// The inbound callback of a listen. It carries the session it was started for and the generation it started in, and hands
+	/// a frame over only while both are still current. Every listen (start, reopen, resume, attach) takes its callback from here.
+	static func listenInbound(for session: Session, generation: Int) -> (String, String, String, String) -> Void {
+		return { plaintext, armorHash, viaDomain, armor in
+			guard listenFrameIsCurrent(session, generation: generation) else { return }
+			handleInbound(origin: session, plaintext: plaintext, armorHash: armorHash, viaDomain: viaDomain, armor: armor)
+		}
+	}
+
 	private static func startListen(session: Session) {
 		// S6 (addendum-4): a listen needs the own route (the PGP record's) and a roster.
 		// Without them it waits: the first-identity run, a roster refresh or a resume starts it. No status is sent for the wait.
@@ -4911,10 +4917,7 @@ public enum BeamioConetChatModule {
 				if let detail { payload["detail"] = detail }
 				emitEvent(["type": "event:status", "payload": payload])
 			},
-			onInbound: { plaintext, armorHash, viaDomain, armor in
-				guard listenFrameIsCurrent(session, generation: listenGeneration) else { return }
-				handleInbound(plaintext: plaintext, armorHash: armorHash, viaDomain: viaDomain, armor: armor)
-			}
+			onInbound: listenInbound(for: session, generation: listenGeneration)
 		)
 		checkOwnRoute(session: session, reason: "listen start")
 	}
@@ -5217,10 +5220,7 @@ public enum BeamioConetChatModule {
 				if let detail { payload["detail"] = detail }
 				emitEvent(["type": "event:status", "payload": payload])
 			},
-			onInbound: { plaintext, armorHash, viaDomain, armor in
-				guard listenFrameIsCurrent(session, generation: listenGeneration) else { return }
-				handleInbound(plaintext: plaintext, armorHash: armorHash, viaDomain: viaDomain, armor: armor)
-			}
+			onInbound: listenInbound(for: session, generation: listenGeneration)
 		)
 	}
 
@@ -5239,6 +5239,7 @@ public enum BeamioConetChatModule {
 			if quiet < resumeStaleSeconds { return }
 			NSLog("[BeamioConetChat] resume: mailbox quiet %.0fs; reopening the listen", quiet)
 		}
+		let resumeGeneration = BeamioInboxIO.generation
 		listen.resume(
 			session: s,
 			onStatus: { status, detail in
@@ -5247,9 +5248,7 @@ public enum BeamioConetChatModule {
 				if let detail { payload["detail"] = detail }
 				emitEvent(["type": "event:status", "payload": payload])
 			},
-			onInbound: { plaintext, armorHash, viaDomain, armor in
-				handleInbound(plaintext: plaintext, armorHash: armorHash, viaDomain: viaDomain, armor: armor)
-			}
+			onInbound: listenInbound(for: s, generation: resumeGeneration)
 		)
 	}
 
@@ -5355,15 +5354,27 @@ public enum BeamioConetChatModule {
 		var line = envelope
 		line["_beamioPgpArmorHash"] = hash
 		guard let data = try? JSONSerialization.data(withJSONObject: line) else { return false }
-		handleInbound(plaintext: String(decoding: data, as: UTF8.self), armorHash: hash, viaDomain: "", armor: armor)
+		handleInbound(origin: s, plaintext: String(decoding: data, as: UTF8.self), armorHash: hash, viaDomain: "", armor: armor)
 		return true
 	}
 
 	/// A frame the listen decrypted. The call-control signal goes first, and never depends on the store. Then the store, on
 	/// the inbox IO queue, one read and at most one write. A new frame is shown once stored, then acked. A copy
 	/// of a stored frame is acked, not shown. The ack is confirmed only by a 200 with ok:true.
-	private static func handleInbound(plaintext: String, armorHash: String, viaDomain: String, armor: String) {
-		guard let s = currentSession() else { return }
+#if BEAMIO_TEST_HOOKS
+	/// The session now current, for the tests of the listen guard. Compiled only with the test hooks flag.
+	static func currentSessionForTests() -> Session? { currentSession() }
+	/// Counts the frames that get past the guards in handleInbound. Compiled only with the test hooks flag.
+	static var testHandledInboundCount = 0
+#endif
+
+	/// `origin` is the session that decrypted the frame. A frame whose session is gone, replaced or destroyed is dropped here:
+	/// nothing is written, shown or acked, and the mailbox sends it again. Internal for the tests.
+	static func handleInbound(origin: Session, plaintext: String, armorHash: String, viaDomain: String, armor: String) {
+		guard let s = currentSession(), s === origin else { return }
+#if BEAMIO_TEST_HOOKS
+		testHandledInboundCount += 1
+#endif
 		// the flow carries the generation it started in. An identity clear after this point makes the flow stale.
 		let gen = BeamioInboxIO.generation
 		// a decrypted row that is not valid JSON is a dropped frame. It cannot be verified, so it is not shown and
