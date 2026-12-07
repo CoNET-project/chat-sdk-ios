@@ -532,4 +532,16 @@ final class CallKeyBindingTests: XCTestCase {
 		chain.keyID = try cvKeyId()
 		XCTAssertEqual(judge(), .unconfirmed)
 	}
+
+	// MARK: - keep window of a verdict
+
+	/// A verdict is kept until the offer's createdAt plus the replay window, not until the judgement time plus it.
+	func testKeepUntilEndsAtTheOfferCreatedAtPlusTheReplayWindow() throws {
+		let created = now.addingTimeInterval(-1000)
+		let callId = UUID().uuidString
+		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "sessionA", offerCreatedAt: created, now: now)
+		let end = created.addingTimeInterval(BeamioCallerKeyJudge.replayWindow)
+		XCTAssertNotNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(-1)))
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: "sessionA", now: end.addingTimeInterval(1)))
+	}
 }

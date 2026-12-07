@@ -15,7 +15,7 @@ import Foundation
 /// 6. Any condition fails: `deny_mismatch`.
 ///
 /// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
-/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, callId, sessionId) until the offer expires or the replay window ends.
+/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later.
 enum BeamioCallerKeyJudge {
 	enum Verdict: String, Equatable {
 		case passSame = "pass_same"
@@ -48,9 +48,16 @@ enum BeamioCallerKeyJudge {
 		(AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint).absoluteString
 	}
 
+	/// The end of the window a verdict is kept: the offer's createdAt plus the replay window, or the offer's expiry when that is later. Without the offer's
+	/// createdAt the base is the judgement time: that is the I-2 cold start, an open item (see the report), and the offer-based callers pass createdAt.
+	static func keepUntil(offerCreatedAt: Date?, offerExpiresAt: Date?, now: Date) -> Date {
+		let base = offerCreatedAt ?? now
+		return max(base.addingTimeInterval(replayWindow), offerExpiresAt ?? base)
+	}
+
 	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one. `route` is the
 	/// primary route of the read; an empty route is unconfirmed (no read).
-	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil,
+	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
 	                  route: String = primaryRoute, now: Date = Date()) -> Verdict {
 		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
 		cacheLock.lock()
@@ -61,7 +68,7 @@ enum BeamioCallerKeyJudge {
 		}
 		cacheLock.unlock()
 		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, route: route, now: now)
-		let until = max(now.addingTimeInterval(replayWindow), offerExpiresAt ?? now)
+		let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now)
 		cacheLock.lock()
 		cache[key] = (verdict, until)
 		cacheLock.unlock()
@@ -86,10 +93,10 @@ enum BeamioCallerKeyJudge {
 	}
 
 	/// `judge` on a background queue; `completion` runs on the main queue. The judgement reads the chain, so it never runs on the caller's queue.
-	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil,
+	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
 	                       completion: @escaping (Verdict) -> Void) {
 		DispatchQueue.global(qos: .userInitiated).async {
-			let verdict = judge(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: offerExpiresAt)
+			let verdict = judge(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: offerExpiresAt, offerCreatedAt: offerCreatedAt)
 			DispatchQueue.main.async { completion(verdict) }
 		}
 	}
