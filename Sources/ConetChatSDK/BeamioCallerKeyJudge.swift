@@ -88,6 +88,7 @@ enum BeamioCallerKeyJudge {
 	static func forgetVerdicts() {
 		cacheLock.lock()
 		cache.removeAll()
+		BeamioCallKeyVerdictQueue.forget()
 		cacheLock.unlock()
 	}
 

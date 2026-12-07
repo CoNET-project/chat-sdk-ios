@@ -171,7 +171,12 @@ public enum BeamioConetChatModule {
 	/// Shell call layer: the caller key verdict of an inbound call (callId, sessionId, the caller, verdict: `pass_same`, `pass_first_contact`,
 	/// `pass_changed`, `deny_mismatch` or `unconfirmed`). A verdict that does not pass has already ended the call in the SDK; the shell
 	/// closes its system call UI and sends no decline. Called on the main queue.
-	public static var callKeyVerdictObserver: ((_ callId: String, _ sessionId: String, _ from: String, _ verdict: String) -> Void)?
+	public static var callKeyVerdictObserver: ((_ callId: String, _ sessionId: String, _ from: String, _ verdict: String) -> Void)? {
+		didSet {
+			// A registration delivers the verdicts that waited for an observer, each once; a registration again delivers nothing new.
+			if let observer = callKeyVerdictObserver { BeamioCallKeyVerdictQueue.flush(to: observer) }
+		}
+	}
 
 	/// Shell call layer: a verified peer call-control message arrived over Chat
 	/// (type, callId, sessionId, recovered signer). Called on the main queue.
@@ -5423,7 +5428,7 @@ public enum BeamioConetChatModule {
 		_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String, offerCreatedAt: Int?
 	) {
 		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
-		callKeyVerdictObserver?(callId, sessionId, from, verdict.rawValue)
+		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
 		// The note takes the offer's own time. Only the shell's cold-start entry has no offer, and there the time of the judgement is used.
 		let createdAt = offerCreatedAt ?? Int(Date().timeIntervalSince1970 * 1000)
 		BeamioCallKeyNotes.noteVerdict(

@@ -200,6 +200,75 @@ final class CallKeyListenGateTests: XCTestCase {
 		XCTAssertEqual(error, .invalidChannels)
 	}
 
+	// MARK: - observer not yet registered: the waiting queue
+
+	/// Sets the observer to this test case's recorder, as `setUp` does.
+	private func registerRecorder() {
+		BeamioConetChatModule.callKeyVerdictObserver = { [unowned self] callId, sessionId, from, verdict in
+			self.announced.append(Announced(callId: callId, sessionId: sessionId, from: from, verdict: verdict))
+			self.onAnnounced?()
+		}
+	}
+
+	/// Spins the run loop until `count` verdicts wait for an observer, or the time is up.
+	private func waitForWaiting(_ count: Int) {
+		let deadline = Date().addingTimeInterval(10)
+		while BeamioCallKeyVerdictQueue.waitingCount < count, Date() < deadline {
+			RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+		}
+		XCTAssertEqual(BeamioCallKeyVerdictQueue.waitingCount, count)
+	}
+
+	func testAVerdictPastTheRingWindowIsNotDelivered() {
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		var clock = Date(timeIntervalSince1970: 1_800_000_000)
+		BeamioCallKeyVerdictQueue.now = { clock }
+		defer { BeamioCallKeyVerdictQueue.now = { Date() } }
+		BeamioCallKeyVerdictQueue.announce(callId: "c-old", sessionId: sessionId, from: caller, verdict: "deny_mismatch", to: nil)
+		clock = clock.addingTimeInterval(61)
+		BeamioCallKeyVerdictQueue.announce(callId: "c-new", sessionId: sessionId, from: caller, verdict: "deny_mismatch", to: nil)
+		registerRecorder()
+		XCTAssertEqual(announced.map { $0.callId }, ["c-new"], "the verdict 61 seconds old is past the 60-second ring window and is dropped")
+	}
+
+	func testOnlyTheNewestVerdictPerCallIdIsDelivered() {
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		BeamioCallKeyVerdictQueue.announce(callId: "c1", sessionId: sessionId, from: caller, verdict: "deny_mismatch", to: nil)
+		BeamioCallKeyVerdictQueue.announce(callId: "c2", sessionId: sessionId, from: caller, verdict: "pass_first_contact", to: nil)
+		BeamioCallKeyVerdictQueue.announce(callId: "c1", sessionId: sessionId, from: caller, verdict: "unconfirmed", to: nil)
+		registerRecorder()
+		XCTAssertEqual(announced.map { $0.callId + "=" + $0.verdict }, ["c2=pass_first_contact", "c1=unconfirmed"])
+	}
+
+	func testASecondRegistrationDoesNotRedeliver() {
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		BeamioCallKeyVerdictQueue.announce(callId: "c1", sessionId: sessionId, from: caller, verdict: "deny_mismatch", to: nil)
+		registerRecorder()
+		XCTAssertEqual(announced.count, 1)
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		registerRecorder()
+		XCTAssertEqual(announced.count, 1, "a registration again delivers nothing that was delivered")
+	}
+
+	func testADenyBeforeRegistrationStillRefusesAccept() {
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = "0000000000000001"
+		_ = routeOffer(offer)
+		waitForWaiting(1)
+		let made = BeamioVoiceV4.buildVerifiedAccept(
+			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
+		)
+		guard case .failure(let error) = made else {
+			return XCTFail("an accept was built after a deny that waits for an observer")
+		}
+		XCTAssertEqual(error, .invalidOffer)
+		XCTAssertEqual(announced.count, 0)
+	}
+
 	// MARK: - shell entry
 
 	func testTheShellEntryReportsTheVerdictOfTheInboxAccount() {
