@@ -210,6 +210,33 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		XCTAssertNil(prepare(offer: offer))
 	}
 
+	/// The verdict guard on its own. The caller's pin still equals the primary fingerprint of the chain record, so the record cross-check
+	/// passes, but the only encryption subkey is revoked: the judgement denies (the pinned binding is not usable). Only the verdict refuses.
+	func testARevokedCallerSubkeyRefusesOnTheVerdictAlone() throws {
+		let offer = try sharedOffer()
+		XCTAssertNotNil(prepare(offer: offer), "the first judgement pins the caller's primary key")
+		// The cached pass of the first judgement must not answer for the revoked key.
+		BeamioCallerKeyJudge.forgetVerdicts()
+		let revoked = revokedSubkeyArmor()
+		// Same primary key, so the pin still matches the record; only the subkey differs.
+		XCTAssertEqual(BeamioPGPFingerprint.fingerprint(armor: revoked), callerKey.primaryFp)
+		chain.armor = revoked
+		XCTAssertNil(prepare(offer: offer))
+	}
+
+	/// The caller's key as `CallKeySynthetic.singleSubkeyKey` builds it, with a subkey revocation (0x28) after the binding. Test only.
+	private func revokedSubkeyArmor() -> String {
+		let primary = CallKeySynthetic.keyBody(creation: 1_700_000_000, material: 3)
+		let subkey = CallKeySynthetic.keyBody(creation: 1_700_000_000, material: 9)
+		let revocation: [UInt8] = [4, 0x28, 22, 8, 0, 0, 0, 0, 0, 0]
+		var packets = CallKeySynthetic.packet(6, primary) + CallKeySynthetic.packet(13, Array("alice".utf8))
+		packets += CallKeySynthetic.packet(2, CallKeySynthetic.bindingSignature(flags: 0x03))
+		packets += CallKeySynthetic.packet(14, subkey)
+		packets += CallKeySynthetic.packet(2, CallKeySynthetic.signedBinding(flags: 0x0C, primaryMaterial: 3, primary: primary, subkey: subkey))
+		packets += CallKeySynthetic.packet(2, revocation)
+		return "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + Data(packets).base64EncodedString() + "\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n"
+	}
+
 	func testThePublicEntryPreparesNothingForAnEmptyAccount() throws {
 		BeamioNativeAccountPointer.set("")
 		let offer = try sharedOffer()
