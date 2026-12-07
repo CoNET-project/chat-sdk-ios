@@ -10,7 +10,7 @@ import XCTest
 /// a listed case that agrees with the vector turns this test red (the list is stale), and an unlisted disagreement turns it red too.
 /// The host_accept layer compares the verdict only: `BeamioVoiceV4.verifyAccept` returns Bool, so the vector's failureCode is not compared.
 final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
-	static let expectedSHA256 = "ad834624965cf9eed6560bbac7d931cf76e4fca76b97af154a827283c6a01a59"
+	static let expectedSHA256 = "642ab5175b27fdcaaa8b360a97acd4c4fc6c2a98bbf769692a58493f743b5536"
 
 	/// The exact list of known differences: case id → the iOS result (as this test prints it) and one reason line.
 	static let knownDifferences: [String: (ios: String, reason: String)] = [

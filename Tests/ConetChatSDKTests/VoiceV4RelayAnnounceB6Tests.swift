@@ -109,4 +109,74 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         XCTAssertNil(seqEnd.admitControl(endWithRelays, channelSid: sid, direction: "incoming", nowMs: at),
                      "end carrying ready relay keys must be refused")
     }
+
+    /// Builder: accept ev/eV relay is read from the channel dict; missing or non-conforming relay is refused as `.relay`.
+    private func builderInputs() throws -> (offer: [String: Any], ev: [String: Any], eV: [String: Any], callee: String) {
+        let (offer, accept) = try wireOfferAndAccept()
+        let ev = try XCTUnwrap(accept["ev"] as? [String: Any]).filter { $0.key != "auth" }
+        let eV = try XCTUnwrap(accept["eV"] as? [String: Any]).filter { $0.key != "auth" }
+        return (offer, ev, eV, try XCTUnwrap(offer["to"] as? String))
+    }
+
+    private func buildAccept(_ inputs: (offer: [String: Any], ev: [String: Any], eV: [String: Any], callee: String),
+                             ev: [String: Any]? = nil, eV: [String: Any]? = nil) -> Result<[String: Any], BeamioVoiceV4.AcceptBuildError> {
+        let generation = String(repeating: "a", count: 32)
+        let sign: (String) -> String? = {
+            BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
+        }
+        return BeamioVoiceV4.buildVerifiedAccept(offer: inputs.offer, ev: ev ?? inputs.ev, eV: eV ?? inputs.eV,
+            callee: inputs.callee, generation: generation, currentGeneration: { generation },
+            createdAt: nowMs, nowMs: nowMs, sign: sign)
+    }
+
+    /// b6 builder: a valid relay on both accept channels builds; the built accept carries relay on ev/eV.
+    func testB6BuilderAcceptsRelayOnEvAndEV() throws {
+        let inputs = try builderInputs()
+        let accept = try buildAccept(inputs).get()
+        let evChannel = try XCTUnwrap(accept["ev"] as? [String: Any])
+        let eVChannel = try XCTUnwrap(accept["eV"] as? [String: Any])
+        XCTAssertEqual(evChannel["relay"] as? String, inputs.ev["relay"] as? String)
+        XCTAssertEqual(eVChannel["relay"] as? String, inputs.eV["relay"] as? String)
+    }
+
+    /// b6 builder: missing relay on ev or eV is refused with `.relay`.
+    func testB6BuilderRefusesMissingRelay() throws {
+        let inputs = try builderInputs()
+        var evNoRelay = inputs.ev
+        evNoRelay.removeValue(forKey: "relay")
+        guard case .failure(let evFailure) = buildAccept(inputs, ev: evNoRelay) else { return XCTFail("ev without relay must fail") }
+        XCTAssertEqual(evFailure, .relay)
+
+        var eVNoRelay = inputs.eV
+        eVNoRelay.removeValue(forKey: "relay")
+        guard case .failure(let eVFailure) = buildAccept(inputs, eV: eVNoRelay) else { return XCTFail("eV without relay must fail") }
+        XCTAssertEqual(eVFailure, .relay)
+    }
+
+    /// b6 builder: a non-conforming relay on ev or eV is refused with `.relay`.
+    func testB6BuilderRefusesInvalidRelay() throws {
+        let inputs = try builderInputs()
+        var evBad = inputs.ev
+        evBad["relay"] = "bad_host"
+        guard case .failure(let evFailure) = buildAccept(inputs, ev: evBad) else { return XCTFail("ev with invalid relay must fail") }
+        XCTAssertEqual(evFailure, .relay)
+
+        var eVBad = inputs.eV
+        eVBad["relay"] = "-EDGE"
+        guard case .failure(let eVFailure) = buildAccept(inputs, eV: eVBad) else { return XCTFail("eV with invalid relay must fail") }
+        XCTAssertEqual(eVFailure, .relay)
+    }
+
+    /// b6_announce_signed: changing an accept relay value after signing breaks the accept signature.
+    func testB6AnnounceSignedRelayIsCoveredBySignature() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let caller = try XCTUnwrap(offer["from"] as? String)
+        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        var changed = accept
+        var eV = try XCTUnwrap(accept["eV"] as? [String: Any])
+        eV["relay"] = "TESTRELAY9"
+        changed["eV"] = eV
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(changed, offer: offer, recipient: caller, nowMs: nowMs),
+                       "a changed accept relay must fail the accept signature")
+    }
 }

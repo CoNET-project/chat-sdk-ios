@@ -216,7 +216,7 @@ public enum BeamioVoiceV4 {
     }
 
     public enum AcceptBuildError: Error, Equatable {
-        case staleGeneration, invalidOffer, invalidChannels, signingFailed, invalidAccept
+        case staleGeneration, invalidOffer, invalidChannels, signingFailed, invalidAccept, relay
     }
 
     /// The host supplies its live wait-ledger generation. It must retain the signed result
@@ -248,8 +248,12 @@ public enum BeamioVoiceV4 {
               createdAt >= 0, createdAt <= safeMax, createdAt <= nowMs + 300_000,
               createdAt <= expires, nowMs <= expires else { return .failure(.invalidOffer) }
         let unsignedKeys: Set<String> = ["sid", "key", "wk", "temp", "tempPgpFpr", "tempPgpArmor"]
-        guard Set(ev.keys) == unsignedKeys, Set(eV.keys) == unsignedKeys,
-              let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
+        // `relay` is carried in ev/eV (PROTOCOL-B6); a missing or invalid relay is its own refusal, other key drift is invalidChannels.
+        guard Set(ev.keys).subtracting(["relay"]) == unsignedKeys, Set(eV.keys).subtracting(["relay"]) == unsignedKeys else {
+            return .failure(.invalidChannels)
+        }
+        guard validRelay(string(ev, "relay")), validRelay(string(eV, "relay")) else { return .failure(.relay) }
+        guard let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
               hex(evSid, count: 32), hex(eVSid, count: 32), evSid != eVSid,
               let cv = offer["cv"] as? [String: Any], let cV = offer["cV"] as? [String: Any],
               let cvSid = string(cv, "sid"), let cVSid = string(cV, "sid"),
