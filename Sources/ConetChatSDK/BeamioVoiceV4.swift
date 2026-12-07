@@ -16,6 +16,27 @@ public enum BeamioVoiceV4 {
     private static let payKeys: Set<String> = ["role","temp","notAfter","maxBytes","maxSeconds","sig"]
     public static let chatTypes: Set<String> = ["voice_call_offer_v1","voice_call_accept_v1","voice_call_ringing_v1","voice_call_reject_v1","voice_call_timeout_v1","voice_end_v1"]
 
+    private static let readyKeys: Set<String> = ["type","callId","sessionId","from","at","seq","voiceRelay","videoRelay","sig"]
+    private static let endKeys: Set<String> = ["type","callId","sessionId","from","at","seq","sig"]
+    private static let readyType = "voice_channel_ready_v3"
+    private static let endType = "voice_end_v1"
+
+    /// PROTOCOL-B6 §1 node identifier: upper-case host label, 1 to 63 bytes, no leading or trailing hyphen.
+    public static func validRelay(_ text: String?) -> Bool {
+        guard let text, (1...63).contains(text.utf8.count) else { return false }
+        let bytes = Array(text.utf8)
+        guard let first = bytes.first, let last = bytes.last, first != 45, last != 45 else { return false }
+        return bytes.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || $0 == 45 }
+    }
+    /// Accept `ev`/`eV` channels carry `relay`; offer `cv`/`cV` channels must not (closed sets, §2).
+    private static func channelFieldsOK(_ channel: [String: Any], role: String) -> Bool {
+        let base = role.hasPrefix("e") ? channelRequired.union(["relay"]) : channelRequired
+        let fields = Set(channel.keys)
+        return fields == base || fields == base.union(["tempPgpArmor"])
+    }
+    private static func relayOK(_ channel: [String: Any], role: String) -> Bool {
+        role.hasPrefix("e") ? validRelay(string(channel, "relay")) : true
+    }
     private static func keys(_ object: [String: Any], _ expected: Set<String>) -> Bool { Set(object.keys) == expected }
     private static func withinSize(_ object: [String: Any]) -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
@@ -71,7 +92,12 @@ public enum BeamioVoiceV4 {
         guard let sid = string(channel,"sid"), let key = string(channel,"key"), let wk = string(channel,"wk"),
               let temp = string(channel,"temp"), let fpr = string(channel,"tempPgpFpr") else { return nil }
         let armorHash = (channel["tempPgpArmor"] as? String).map(digest) ?? ""
-        return "role:\(role) sid:\(sid) key:\(key) wk:\(wk) temp:\(temp) tempPgpFpr:\(fpr) armorSha256:\(armorHash)"
+        var row = "role:\(role) sid:\(sid) key:\(key) wk:\(wk) temp:\(temp) tempPgpFpr:\(fpr) armorSha256:\(armorHash)"
+        if role.hasPrefix("e") {
+            guard let relay = string(channel, "relay"), validRelay(relay) else { return nil }
+            row += " relay:\(relay)"
+        }
+        return row
     }
     private static func channelsDigest(_ object: [String: Any], roles: [String]) -> String? {
         var rows: [String] = []
@@ -118,8 +144,7 @@ public enum BeamioVoiceV4 {
 
     private static func validChannel(_ channel: [String: Any], role: String, call: String, session: String,
                                      owner: String, expires: Int64, now: Int64) -> Bool {
-        let fields = Set(channel.keys)
-        guard fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"]),
+        guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
               let sid = string(channel,"sid"), hex(sid,count:32), base64(string(channel,"key")), base64(string(channel,"wk")),
               address(string(channel,"temp")), let fpr = string(channel,"tempPgpFpr"),
               let auth = channel["auth"] as? [String: Any], keys(auth,["from","validUntil","sig"]),
@@ -346,8 +371,7 @@ public enum BeamioVoiceV4 {
         else { return false }
         for role in ["ev", "eV"] {
             guard let channel = accept[role] as? [String: Any] else { return false }
-            let fields = Set(channel.keys)
-            guard fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"]),
+            guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
                   let sid = string(channel, "sid"), hex(sid, count: 32),
                   address(string(channel, "temp")),
                   base64(string(channel, "key")), base64(string(channel, "wk")),
@@ -403,8 +427,7 @@ public enum BeamioVoiceV4 {
         roles.allSatisfy { role in
             guard let channel = object[role] as? [String: Any], let sid = string(channel,"sid"),
                   let auth = channel["auth"] as? [String: Any], let fpr = string(channel,"tempPgpFpr") else { return false }
-            let fields = Set(channel.keys)
-            return (fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"])) && hex(sid,count:32) &&
+            return channelFieldsOK(channel, role: role) && relayOK(channel, role: role) && hex(sid,count:32) &&
                 base64(string(channel,"key")) && base64(string(channel,"wk")) && address(string(channel,"temp")) &&
                 keys(auth,["from","validUntil","sig"]) && address(string(auth,"from")) && number(auth,"validUntil") != nil &&
                 signature(string(auth,"sig")) && (channel["tempPgpArmor"] == nil ? fpr.isEmpty : hex(fpr,count:40)) &&
@@ -414,7 +437,18 @@ public enum BeamioVoiceV4 {
     public static func frameCanonical(_ frame: [String: Any]) -> String? {
         guard let type = string(frame,"type"), let call = string(frame,"callId"), let session = string(frame,"sessionId"),
               let from = string(frame,"from"), let at = number(frame,"at"), let seq = number(frame,"seq") else { return nil }
-        return ["CoNET voice_frame_v2",line("type",type),line("callId",call),line("sessionId",session),line("from",from),line("at",String(at)),line("seq",String(seq))].joined(separator:"\n")
+        var rows = ["CoNET voice_frame_v2",line("type",type),line("callId",call),line("sessionId",session),line("from",from),line("at",String(at)),line("seq",String(seq))]
+        if type == readyType {
+            guard let voiceRelay = string(frame,"voiceRelay"), let videoRelay = string(frame,"videoRelay") else { return nil }
+            rows.append(line("voiceRelay", voiceRelay))
+            rows.append(line("videoRelay", videoRelay))
+        }
+        return rows.joined(separator:"\n")
+    }
+    /// Relays from a verified ready frame, handed to the host (internal SDK API, not a bridge field).
+    public struct ReadyRelays: Equatable {
+        public let voiceRelay: String
+        public let videoRelay: String
     }
     public struct DecodedCVC2 {
         public let sid: String
@@ -516,6 +550,7 @@ public enum BeamioVoiceV4 {
         private var ended = false
         private var highestHeader: UInt32?
         private var seenHeaders: Set<UInt32> = []
+        private var lastReady: ReadyRelays?
         private let lock = NSLock()
         private let callId: String
         private let sessionId: String
@@ -567,19 +602,26 @@ public enum BeamioVoiceV4 {
             lock.lock(); defer { lock.unlock() }
             return admitSignedLocked(frame, channelSid: observedSid, direction: observedDirection, nowMs: nowMs)
         }
+        /// Latest relays from an admitted ready frame; nil until one is verified.
+        public func readyRelays() -> ReadyRelays? {
+            lock.lock(); defer { lock.unlock() }
+            return lastReady
+        }
         private func admitSignedLocked(_ frame: [String: Any], channelSid observedSid: String,
                                       direction observedDirection: String, nowMs: Int64) -> ControlKind? {
-            guard !ended, keys(frame,["type","callId","sessionId","from","at","seq","sig"]),
-                  let type = string(frame,"type"), ["voice_channel_ready_v3","voice_end_v1"].contains(type),
+            guard !ended, let type = string(frame,"type"), [readyType, endType].contains(type),
+                  keys(frame, type == readyType ? readyKeys : endKeys),
                   string(frame,"callId") == callId, string(frame,"sessionId") == sessionId, string(frame,"from") == peer,
                   observedSid == channelSid, observedDirection == direction, direction == "incoming",
                   hex(callId,count:32), hex(sessionId,count:32), hex(channelSid,count:32), address(peer),
                   nowMs >= 0, nowMs <= safeMax,
                   let at = number(frame,"at"), at >= nowMs - framePastToleranceMs, at <= nowMs + frameFutureToleranceMs,
                   let seq = number(frame,"seq"), seq > accepted,
+                  type != readyType || (validRelay(string(frame,"voiceRelay")) && validRelay(string(frame,"videoRelay"))),
                   signed(frameCanonical(frame),signature:string(frame,"sig"),expected:peer) else { return nil }
             accepted = seq
-            if type == "voice_end_v1" { ended = true; return .end }
+            if type == endType { ended = true; return .end }
+            lastReady = ReadyRelays(voiceRelay: string(frame,"voiceRelay") ?? "", videoRelay: string(frame,"videoRelay") ?? "")
             return .ready
         }
         /// Compatibility entry for callers only interested in a verified end.
