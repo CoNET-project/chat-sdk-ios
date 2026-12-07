@@ -74,7 +74,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 	private func enter(_ state: State) {
 		store.keys = [:]
 		switch state {
-		case .coldStart: BeamioConetChatSignBroker.clearSigner()
+		case .coldStart:
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioNativeAccountPointer.setRunAccountForTests(nil)   // a device that never synced has no run account
 		case .sessionWithoutRecord:
 			BeamioConetChatSignBroker.setSignerEoa(accountWithoutKey)
 			BeamioNativeAccountPointer.setRunAccountForTests(accountWithoutKey)   // the device has synced to this account; it has no record

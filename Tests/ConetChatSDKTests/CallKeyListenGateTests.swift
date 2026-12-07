@@ -33,6 +33,7 @@ final class CallKeyListenGateTests: XCTestCase {
 		chain.readable = true
 		chain.exists = false
 		BeamioCallerKeyJudge.forgetVerdicts()
+		BeamioNativeAccountPointer.setRunAccountForTests(nil)   // no account is synced at the start of each test
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		_ = BeamioInboxOwner.remove()
 		BeamioVoiceV4CallStage.clear()
