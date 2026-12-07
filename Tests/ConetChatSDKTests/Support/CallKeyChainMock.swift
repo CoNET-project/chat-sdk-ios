@@ -30,6 +30,14 @@ enum CallKeySynthetic {
 		return [4, 0x18, 22, 8, 0, UInt8(hashed.count)] + hashed + [0, 0, 0, 0]
 	}
 
+	/// An MPI of an unsigned integer as RFC 4880 §3.2 writes it: the bit count is the bit length of the value, and leading zero octets are dropped.
+	static func mpi(_ value: [UInt8]) -> [UInt8] {
+		let trimmed = Array(value.drop(while: { $0 == 0 }))
+		guard let first = trimmed.first else { return [0, 0] }
+		let bits = (trimmed.count - 1) * 8 + (8 - first.leadingZeroBitCount)
+		return [UInt8(bits >> 8), UInt8(bits & 0xFF)] + trimmed
+	}
+
 	/// A binding signature over the primary and subkey bodies, made with the primary key of seed `primaryMaterial`. `header` is the hashed area:
 	/// version, type 0x18, Ed25519, SHA-256, the 2-octet hashed length and its subpackets. Returns the whole signature body.
 	static func signBinding(header: [UInt8], primaryBody: [UInt8], subkeyBody: [UInt8], signer: Curve25519.Signing.PrivateKey) -> [UInt8] {
@@ -38,7 +46,7 @@ enum CallKeySynthetic {
 		input += header + [4, 0xFF] + be32(UInt32(header.count))
 		let digest = Data(SHA256.hash(data: Data(input)))
 		let signature = try! signer.signature(for: digest)
-		let rs: [UInt8] = [0x01, 0x00] + Array(signature.prefix(32)) + [0x01, 0x00] + Array(signature.suffix(32))
+		let rs: [UInt8] = mpi(Array(signature.prefix(32))) + mpi(Array(signature.suffix(32)))
 		return header + [0, 0] + Array(digest.prefix(2)) + rs
 	}
 
