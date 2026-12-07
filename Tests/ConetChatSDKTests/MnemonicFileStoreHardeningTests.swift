@@ -55,6 +55,26 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 		XCTAssertTrue(store.identityCleared(), "the marker that could not be released is still present")
 	}
 
+	// MARK: - F6: the pointer moves only after the version is in place (test seam)
+
+	/// F6: when the new version is in place, the pointer still names the set in use. A pointer that moved first would name a version that is not there yet.
+	/// The seam is internal and is set only here; the production store is built by `init(dir:)`, which leaves it nil.
+	func testF6ThePointerDoesNotMoveBeforeTheVersionIsInPlace() {
+		XCTAssertEqual(store.writePlain(eoa: eoaA, phrase: phraseA), .stored(eoa: eoaA, kind: .plain, version: 1))
+		let log = SeamLog()
+		let pointerURL = dir.appendingPathComponent(BeamioMnemonicFileStore.pointerName)
+		let versionTwo = dir.appendingPathComponent("set.\(eoaA).plain.2.v1")
+		let seamStore = BeamioMnemonicFileStore(dir: dir, seam: { step in
+			log.steps.append((step, try? String(contentsOf: pointerURL, encoding: .utf8), FileManager.default.fileExists(atPath: versionTwo.path)))
+		})
+		XCTAssertEqual(seamStore.writePlain(eoa: eoaA, phrase: phraseB), .stored(eoa: eoaA, kind: .plain, version: 2))
+		XCTAssertEqual(log.steps.count, 1, "the seam sees the version write once")
+		XCTAssertEqual(log.steps.first?.step, .versionInPlace)
+		XCTAssertEqual(log.steps.first?.pointer, "\(eoaA)|plain|1", "the pointer still names the set in use when the new version is in place")
+		XCTAssertEqual(log.steps.first?.versionExists, true)
+		XCTAssertEqual(store.current(), .found(eoa: eoaA, kind: .plain, value: phraseB, version: 2))
+	}
+
 	// MARK: - F5: concurrent writers (supporting evidence only)
 
 	/// F5: two writers of one account at the same time leave a pointer to a readable set whose text is one of the two.
@@ -66,4 +86,9 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 		guard case .found(_, _, let value, _) = store.current() else { return XCTFail("the set in use is readable: \(store.current())") }
 		XCTAssertTrue(texts.contains(value))
 	}
+}
+
+/// What the write seam saw, in order (F6). A reference box so the escaping seam can record into it.
+private final class SeamLog {
+	var steps: [(step: BeamioMnemonicFileStore.WriteStep, pointer: String?, versionExists: Bool)] = []
 }

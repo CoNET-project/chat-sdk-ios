@@ -40,10 +40,19 @@ struct BeamioMnemonicFileStore {
 	/// One lock for every write in the process: the version number, the move and the pointer move as one step for each writer.
 	private static let writeLock = NSLock()
 
-	let dir: URL
+	/// A step of a version write, reported to the test seam just before the next step runs.
+	enum WriteStep: Equatable {
+		/// The new version file is in place and protected; the pointer has not moved yet.
+		case versionInPlace
+	}
 
-	init(dir: URL) {
+	let dir: URL
+	/// Internal test seam for the write order. Production uses `init(dir:)`, which leaves it nil; it is not a runtime switch and not public.
+	private let seam: ((WriteStep) -> Void)?
+
+	init(dir: URL, seam: ((WriteStep) -> Void)? = nil) {
 		self.dir = dir
+		self.seam = seam
 	}
 
 	/// The store's directory under the app's Application Support area. Created on first use by a write.
@@ -58,7 +67,7 @@ struct BeamioMnemonicFileStore {
 		write(kind: .plain, eoa: eoa, value: phrase)
 	}
 
-	/// The ciphertext as `BeamioMnemonicCipherV3.Envelope.canonical` gives it. The bytes are stored as they are: nothing is re-ordered or re-escaped (J453 第 2 条).
+	/// The ciphertext as `BeamioMnemonicCipherV3.Envelope.canonical` gives it. The bytes are stored as they are: nothing is re-ordered or re-escaped.
 	func writeCipher(eoa: String, canonical: Data) -> Write {
 		guard let text = String(data: canonical, encoding: .utf8), Data(text.utf8) == canonical else { return .failed("internal_state") }
 		return write(kind: .v3, eoa: eoa, value: text)
@@ -93,6 +102,7 @@ struct BeamioMnemonicFileStore {
 			}
 			try FileManager.default.moveItem(at: tmp, to: target)
 			try Self.protect(target)
+			seam?(.versionInPlace)
 			return try commitPointer(eoa: eoa, kind: kind, version: n, expected: value)
 		} catch {
 			return .failed("storage_write")
