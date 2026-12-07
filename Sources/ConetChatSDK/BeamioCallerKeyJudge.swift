@@ -36,7 +36,8 @@ enum BeamioCallerKeyJudge {
 
 	private static let cacheLock = NSLock()
 	private static var cache: [String: (verdict: Verdict, until: Date)] = [:]
-	private static let storeLock = NSLock()
+	/// Serializes every read and write of the account's caller key file (verdicts and history notes).
+	static let storeLock = NSLock()
 
 	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one.
 	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, now: Date = Date()) -> Verdict {

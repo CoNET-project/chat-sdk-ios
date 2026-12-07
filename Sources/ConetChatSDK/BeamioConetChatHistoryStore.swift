@@ -155,6 +155,11 @@ public final class BeamioConetChatHistoryStore {
 		return readyFlag && !destroyed
 	}
 
+	/// True once a sync from the chain head has finished for this store. Read on the store's queue, where the sync sets it. Not from the queue itself.
+	func hasSyncedOnce() -> Bool {
+		queue.sync { everSyncedFlag }
+	}
+
 	/// A session lock: the history master and the index key are wiped and the store is no longer ready. The store itself stays; a new `init` after the
 	/// unlock builds it again. (`destroy` is the end of the session.)
 	public func lockKeys() {
