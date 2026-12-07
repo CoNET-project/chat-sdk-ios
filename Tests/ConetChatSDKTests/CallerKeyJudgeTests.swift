@@ -19,6 +19,8 @@ final class CallerKeyJudgeTests: XCTestCase {
 		var keyID = ""
 		var armor = ""
 		var readable = true
+		/// The caller's mailbox route that `searchKey` answers. Present by default; nil or empty: the account has no route on chain.
+		var route: String? = CallKeySynthetic.routeArmorText
 	}
 
 	override func setUp() {
@@ -185,6 +187,21 @@ final class CallerKeyJudgeTests: XCTestCase {
 		return word(head) + word(offset2) + word(offset3) + word(mock.exists ? 1 : 0) + s1 + s2 + s3
 	}
 
+	/// The `searchKey` answer: (userPgpKeyID, userPublicKeyArmored, routePgpKeyID, routePublicKeyArmored as base64, routeOnline). Same encoding as the
+	/// shared chain mock; an empty route answers with empty strings.
+	private func encodedRoute() -> [UInt8] {
+		let present = !(mock.route ?? "").isEmpty
+		let text0 = encodedString("")
+		let text1 = encodedString("")
+		let text2 = encodedString(present ? "0000000000000000" : "")
+		let text3 = encodedString(present ? Data((mock.route ?? "").utf8).base64EncodedString() : "")
+		let head = 5 * 32
+		let offset1 = head + text0.count
+		let offset2 = offset1 + text1.count
+		let offset3 = offset2 + text2.count
+		return word(head) + word(offset1) + word(offset2) + word(offset3) + word(1) + text0 + text1 + text2 + text3
+	}
+
 	private func hex(_ bytes: [UInt8]) -> String {
 		"0x" + bytes.map { String(format: "%02x", $0) }.joined()
 	}
@@ -214,6 +231,9 @@ final class CallerKeyJudgeTests: XCTestCase {
 			}
 			if data == hex(AddressPGPChain.selector("getEncryptedPrivateKey()")) {
 				return rpcResult(object["id"], hex(word(32) + encodedString("")))
+			}
+			if data.hasPrefix(hex(AddressPGPChain.selector("searchKey(address)"))) {
+				return rpcResult(object["id"], hex(encodedRoute()))
 			}
 			return .failure(AddressPGPChain.ReadError.rpc("unknown selector"))
 		default:
