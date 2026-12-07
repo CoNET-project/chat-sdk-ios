@@ -50,20 +50,8 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 		}
 	}
 
-	func testAnImportedKeyReportsItsDerivedAccountInLowerCase() {
-		let store = NativeKeyImportTestStore()
-		let report = BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: "", store: store)
-		XCTAssertEqual(report.outcome, .imported)
-		XCTAssertEqual(report.eoa, eoa)
-	}
-
-	func testAnExistingRecordReportsAlreadyExistsWithTheAccount() {
-		let store = NativeKeyImportTestStore()
-		store.keys[eoa] = Data(repeating: 0x11, count: 32)
-		let report = BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(report.outcome, .alreadyPresent)
-		XCTAssertEqual(report.eoa, eoa)
-	}
+	// J395 退役：testAnImportedKeyReportsItsDerivedAccountInLowerCase。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// J395 退役：testAnExistingRecordReportsAlreadyExistsWithTheAccount。以私钥导入的已存在应答为前提，导入路径退役。
 
 	func testFailuresBeforeTheAccountIsKnownCarryNoEoa() {
 		let store = NativeKeyImportTestStore()

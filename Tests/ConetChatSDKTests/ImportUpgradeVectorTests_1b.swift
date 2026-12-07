@@ -5,6 +5,17 @@ import XCTest
 final class ImportUpgradeVectorTestsIndependent: XCTestCase {
 	static let expectedSHA256 = "0e0a5c88657f1a519254aae8ef9b0218614430d006fd84e58c3415493a5e928b"
 
+	/// J395（不再支持仅密钥账户；只给私钥时不导入）。以下向量的期望都依赖私钥导入的写入、读回或已存在应答，逐个退役。
+	/// 向量文件是生成文件，不手改；其余用例照常断言。
+	static let retiredByJ395: [String: String] = [
+		"I-1": "J395: 只给私钥时不导入；写入并读回 ok 的期望退役（小写、带 0x）",
+		"I-2": "J395: 只给私钥时不导入；写入并读回 ok 的期望退役（无 0x 前缀）",
+		"I-3": "J395: 只给私钥时不导入；写入并读回 ok 的期望退役（大写、首尾空白）",
+		"F-7": "J395: 已存在应答只经由私钥导入得到，导入路径退役",
+		"F-8": "J395: 写入失败应答只经由私钥导入的写入得到，导入路径退役",
+		"F-9": "J395: 读回失败应答只经由私钥导入的写入得到，导入路径退役",
+	]
+
 	/// In-memory native store with the failure injections of the vectors (writeFail, readbackFail).
 	final class Store: BeamioChatWalletKeyStoring {
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
@@ -94,9 +105,17 @@ final class ImportUpgradeVectorTestsIndependent: XCTestCase {
 		return ack
 	}
 
-	func testAllNineteenCasesMatchTheVectors() throws {
+	/// The retired list names only cases that the vector file contains, so a retirement cannot silently point at nothing.
+	func testTheRetiredByJ395CasesExistInTheVectorFile() throws {
+		let ids = Set(try cases().compactMap { $0["id"] as? String })
+		XCTAssertTrue(Set(Self.retiredByJ395.keys).isSubset(of: ids), "every retired id is a case of the vector file")
+	}
+
+	/// Every case not retired by J395 answers the vector's code (the retired ones are listed in retiredByJ395).
+	func testTheCasesNotRetiredByJ395MatchTheVectors() throws {
 		for c in try cases() {
 			let id = c["id"] as? String ?? "?"
+			if Self.retiredByJ395[id] != nil { continue }
 			let expect = c["expect"] as? [String: Any] ?? [:]
 			let code = expect["code"] as? String ?? ""
 			store = Store()

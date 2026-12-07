@@ -7,23 +7,18 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		NativeAccountPointerIsolation.begin()
 	}
 
-	/// Store with failure injection for the write and read-back paths.
+	/// In-memory store that counts its writes.
 	final class InjectedStore: BeamioChatWalletKeyStoring {
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 		var keys: [String: Data] = [:]
-		var failWrite = false
-		var corruptReadBack = false
-		var deletes = 0
+		var writes = 0
 		func write(eoa: String, key: Data) -> Bool {
-			if failWrite { return false }
+			writes += 1
 			keys[eoa.lowercased()] = key
 			return true
 		}
-		func read(eoa: String) -> Data? {
-			guard let k = keys[eoa.lowercased()] else { return nil }
-			return corruptReadBack ? Data(repeating: 0xEE, count: k.count) : k
-		}
-		func delete(eoa: String) { deletes += 1; keys[eoa.lowercased()] = nil }
+		func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
+		func delete(eoa: String) { keys[eoa.lowercased()] = nil }
 		func migrationMarkerExists(eoa: String) -> Bool { false }
 		func setMigrationMarker(eoa: String) -> Bool { true }
 	}
@@ -36,17 +31,8 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		super.tearDown()
 	}
 
-
-	func testImportsAKeyThatDerivesTheAccount() {
-		let store = InjectedStore()
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: eoa, store: store), .imported)
-		XCTAssertEqual(store.keys[eoa], Data(repeating: 0x11, count: 32))
-	}
-
-	func testAcceptsPrefixAndSurroundingWhitespace() {
-		let store = InjectedStore()
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: "  0x\(keyHex)\n", expectedEoa: eoa, store: store), .imported)
-	}
+	// J395 退役：testImportsAKeyThatDerivesTheAccount。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// J395 退役：testAcceptsPrefixAndSurroundingWhitespace。以私钥导入成功为前提；只有私钥的账户不再导入。
 
 	func testRejectsMalformedText() {
 		let store = InjectedStore()
@@ -63,27 +49,10 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		XCTAssertTrue(store.keys.isEmpty, "nothing is written for a mismatched key")
 	}
 
-	func testNeverOverwritesAnExistingKey() {
-		let store = InjectedStore()
-		store.keys[eoa] = Data(repeating: 0x22, count: 32)
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: eoa, store: store), .alreadyPresent)
-		XCTAssertEqual(store.keys[eoa], Data(repeating: 0x22, count: 32))
-	}
-
-	func testWriteFailureIsReported() {
-		let store = InjectedStore()
-		store.failWrite = true
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: eoa, store: store), .writeFailed)
-		XCTAssertTrue(store.keys.isEmpty)
-	}
-
-	func testFailedReadBackDeletesTheWrite() {
-		let store = InjectedStore()
-		store.corruptReadBack = true
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: eoa, store: store), .readBackFailed)
-		XCTAssertNil(store.keys[eoa], "the write is removed when the read-back does not match")
-		XCTAssertEqual(store.deletes, 1)
-	}
+	// J395 退役：testNeverOverwritesAnExistingKey。以私钥导入成功后的已存在应答为前提。
+	// 不覆盖的不变式由 testAPrivateKeyAloneIsNotImportedAndWritesNothing 覆盖（含已有记录的情形）。
+	// J395 退役：testWriteFailureIsReported。以私钥导入的写入步骤为前提。
+	// J395 退役：testFailedReadBackDeletesTheWrite。以私钥导入的写入与读回步骤为前提。
 
 	func testWhitespaceInsideTheTextIsInvalidFormat() {
 		let store = InjectedStore()
@@ -101,10 +70,26 @@ final class BeamioNativeKeyImportTestsIndependent: XCTestCase {
 		XCTAssertTrue(store.keys.isEmpty)
 	}
 
-	func testWithoutAnAccountTheKeyDerivesItsOwn() {
-		let store = InjectedStore()
-		XCTAssertEqual(BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: "", store: store), .imported)
-		XCTAssertNotNil(store.keys[eoa])
+	// J395 退役：testWithoutAnAccountTheKeyDerivesItsOwn。以私钥导入成功为前提；只有私钥的账户不再导入。
+
+	/// J395（不再支持仅密钥账户）：只给私钥时不导入。经任一入口调用，都不写入，调用前后读回相等，应答既不是 imported 也不是 ok。
+	/// 具体应答值不在此规定。
+	func testAPrivateKeyAloneIsNotImportedAndWritesNothing() {
+		for hasRecord in [false, true] {
+			for viaReport in [false, true] {
+				let store = InjectedStore()
+				if hasRecord { store.keys[eoa] = Data(repeating: 0x22, count: 32) }
+				let before = store.read(eoa: eoa)
+				let outcome = viaReport
+					? BeamioNativeKeyImport.importPrivateKeyReport(text: keyHex, expectedEoa: eoa, store: store).outcome
+					: BeamioNativeKeyImport.importPrivateKey(text: keyHex, expectedEoa: eoa, store: store)
+				let label = "hasRecord=\(hasRecord) viaReport=\(viaReport)"
+				XCTAssertNotEqual(outcome, .imported, label)
+				XCTAssertNotEqual(outcome.code, "ok", label)
+				XCTAssertEqual(store.read(eoa: eoa), before, "\(label): the record is the same before and after")
+				XCTAssertEqual(store.writes, 0, "\(label): nothing is written")
+			}
+		}
 	}
 
 	func testTheCancelledResultHasItsCodeAndNoMessage() {

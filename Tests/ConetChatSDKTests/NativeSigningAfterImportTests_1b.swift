@@ -2,10 +2,6 @@ import XCTest
 @testable import ConetChatSDK
 
 final class NativeSigningAfterImportTestsIndependent: XCTestCase {
-	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
-	/// The public BIP-39 test key of the derivation vectors (its address is `account`). Not a wallet key.
-	private let testKeyHex = "1ab42cc412b618bdea3a599e3c9bae199ebf030895b039e9db1e30dafb12b727"
-
 	final class ImportKeyStore: BeamioChatWalletKeyStoring {
 		var keys: [String: Data] = [:]
 		var phases: [String: BeamioChatMigrationPhase] = [:]
@@ -40,20 +36,8 @@ final class NativeSigningAfterImportTestsIndependent: XCTestCase {
 		super.tearDown()
 	}
 
-	func testTheImportedKeyIsReadBackAndSignsNatively() throws {
-		let restoreG2 = WalletG2Gate.enter(account: account)
-		defer { restoreG2() }
-		let store = try XCTUnwrap(BeamioNativeWallet.keyStore as? ImportKeyStore)
-		let imported = BeamioNativeKeyImport.importPrivateKey(text: "0x" + testKeyHex, expectedEoa: account, store: store)
-		XCTAssertEqual(imported, .imported)
-		XCTAssertNotNil(store.read(eoa: account), "the key is in the native store after the import")
-
-		// The native signing command reads the key from the store and signs in-process (C2 path, no WebView).
-		let domain = "beamio.chat.history.v1|224422|" + account
-		let key = try XCTUnwrap(AddressPGPChain.bytes(fromHex: testKeyHex))
-		let expected = try XCTUnwrap(BeamioNativeEthSigner.signEip191(privateKey: key, message: domain))
-		XCTAssertEqual(BeamioNativeWallet.signEip191(eoa: account, message: domain), .success(expected))
-	}
+	// J395 退役：testTheImportedKeyIsReadBackAndSignsNatively。以只给私钥后的导入成功为前提；只有私钥的账户不再导入，
+	// 因而不再以导入为签名前置。
 
 	func testAnAccountWithoutAStoredKeyCannotSign() {
 		let other = "0x1111111111111111111111111111111111111111"

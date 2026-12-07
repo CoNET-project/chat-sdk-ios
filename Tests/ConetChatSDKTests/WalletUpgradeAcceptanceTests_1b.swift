@@ -7,18 +7,12 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 		var keys: [String: Data] = [:]
 		var phases: [String: BeamioChatMigrationPhase] = [:]
 		var writes = 0
-		var failWrite = false
-		var corruptReadBack = false
 		func write(eoa: String, key: Data) -> Bool {
 			writes += 1
-			if failWrite { return false }
 			keys[eoa.lowercased()] = key
 			return true
 		}
-		func read(eoa: String) -> Data? {
-			guard let k = keys[eoa.lowercased()] else { return nil }
-			return corruptReadBack ? Data(repeating: 0xEE, count: k.count) : k
-		}
+		func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
 		func delete(eoa: String) { keys[eoa.lowercased()] = nil }
 		// Since the mnemonic ownership rule (Y.163 items 31 and 32) the account check lists mnemonic items; this double holds each key's account as a valid one.
 		func enumerateMnemonicCreations() -> [BeamioChatKeyCreation]? { enumerateKeyOwners()?.map { BeamioChatKeyCreation(owner: $0, created: nil) } }
@@ -32,7 +26,6 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 		}
 	}
 
-	private let keyHex = String(repeating: "11", count: 32)
 	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
 	private var store: Store!
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -92,16 +85,7 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 
 	// MARK: - Group: native import
 
-	func testImportSuccessUnlocksTheWalletAndNoImportIsAskedAfterwards() {
-		let restoreG2 = WalletG2Gate.enter(account: eoa)
-		defer { restoreG2() }
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .imported)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "已导入")
-		XCTAssertTrue(BeamioNativeWallet.hasKey(eoa: eoa))
-		XCTAssertTrue(canSign(), "signing works after the import")
-		RemovedImportHostHooks.assertAbsent()
-	}
+	// J395 退役：testImportSuccessUnlocksTheWalletAndNoImportIsAskedAfterwards。以只给私钥后的导入成功为前提；只有私钥的账户不再导入。
 
 	func testMalformedTextIsRefusedWithItsMessageAndStaysLocked() {
 		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "not-a-key", expectedEoa: eoa, store: store)
@@ -120,29 +104,8 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 		XCTAssertFalse(canSign())
 	}
 
-	func testAnExistingKeyIsNeverOverwrittenByAnImport() {
-		store.keys[eoa] = Data(repeating: 0x11, count: 32)
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .alreadyPresent)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "该账号已有密钥，未做更改")
-		XCTAssertEqual(store.keys[eoa], Data(repeating: 0x11, count: 32))
-	}
-
-	func testAWriteFailureIsShownAsASaveErrorAndStaysLocked() {
-		store.failWrite = true
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .writeFailed)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "保存失败，请重试")
-		XCTAssertNil(store.keys[eoa])
-		XCTAssertFalse(canSign())
-	}
-
-	func testAFailedReadBackIsShownAsASaveErrorAndTheWriteIsDeleted() {
-		store.corruptReadBack = true
-		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "0x" + keyHex, expectedEoa: eoa, store: store)
-		XCTAssertEqual(outcome, .readBackFailed)
-		XCTAssertEqual(BeamioNativeKeyImport.userMessage(for: outcome), "保存失败，请重试")
-		XCTAssertNil(store.keys[eoa], "a failed read-back deletes the write")
-		XCTAssertFalse(canSign())
-	}
+	// J395 退役：testAnExistingKeyIsNeverOverwrittenByAnImport。以私钥导入的已存在应答为前提；不覆盖的不变式由
+	// BeamioNativeKeyImportTests_1b 的守卫用例覆盖（含已有记录的情形）。
+	// J395 退役：testAWriteFailureIsShownAsASaveErrorAndStaysLocked。以私钥导入的写入步骤为前提。
+	// J395 退役：testAFailedReadBackIsShownAsASaveErrorAndTheWriteIsDeleted。以私钥导入的写入与读回步骤为前提。
 }
