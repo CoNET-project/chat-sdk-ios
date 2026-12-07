@@ -184,4 +184,14 @@ final class PwaSyncBothFormsRefusedTests: XCTestCase {
 		let alone = cipherOnly(envelope, passcode: passcode)
 		XCTAssertEqual((alone["result"] as? [String: Any])?["sync"] as? String, "updated", "the same envelope alone is written: \(alone)")
 	}
+
+	/// REQ-CIPHER-AND-PHRASE-16: a pwaWalletSync request that carries a phrase and a cipher in one request is refused as bad_request, and it writes nothing
+	/// (no record, no pointer). The phrase and the envelope here belong to the same account, so the refusal is for the shape of the request, not for the account.
+	func testREQ_CIPHER_AND_PHRASE_16_PhraseAndCipherInOneRequestAreBadRequestAndWriteNothing() throws {
+		let envelope = try v4(phraseA, passcode: passcode)
+		let answer = bothForms(envelope: envelope, phrase: phraseA, passcode: passcode)
+		assertBadRequest(answer)
+		XCTAssertTrue(store.rawAccounts.isEmpty, "written: false, nothing is stored")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "no current pointer is written")
+	}
 }
