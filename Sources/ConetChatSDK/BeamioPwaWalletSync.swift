@@ -152,7 +152,7 @@ enum BeamioPwaWalletSync {
 		if body["cipher"] != nil {
 			return cipherSync(body, echo: echo, seq: seq, snapshotKnown: snapshotKnown, storageLocked: storageLocked)
 		}
-		// 第 59(1)(a) 项, 第 59(3)(a) 项: the phrase must be a valid mnemonic; the optional `eoa` must be the account it derives.
+		// 第 59(1)(a) 项, 第 59(3)(a) 项: the phrase must be a valid mnemonic. A request `eoa` is not read, whether it is absent, empty, not a string or another account.
 		// r2 (decision 9): the phrase is not format-checked (the word count, the list, the checksum); the account is the one its seed derives.
 		// D117 (SPEC-v2 section 2 step 3, section 4 iOS SDK): the phrase is checked (word list, checksum, derivation); a phrase that fails is bad_request. The
 		// plaintext storage itself is unchanged (J389).
