@@ -344,4 +344,25 @@ final class CallKeyListenGateTests: XCTestCase {
 		}
 		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
 	}
+
+	// MARK: - clear of the identity
+
+	/// The identity clear drops the process-level verdict: a passing verdict kept for the account does not survive the clear, so the accept gate refuses.
+	func testAClearedAccountKeepsNoPassingVerdict() {
+		_ = BeamioInboxOwner.write(local)
+		recordNames(CallKeySynthetic.singleSubkeyKey())
+		XCTAssertEqual(
+			BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, now: Date()),
+			.passFirstContact
+		)
+		XCTAssertTrue(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer), "before the clear the passing verdict is kept")
+		let cleared = expectation(description: "inbound state cleared")
+		BeamioConetChatModule.clearInboundState { wiped in
+			XCTAssertTrue(wiped)
+			cleared.fulfill()
+		}
+		wait(for: [cleared], timeout: 10)
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callId: callId, sessionId: sessionId))
+		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer), "after the clear the accept gate refuses")
+	}
 }
