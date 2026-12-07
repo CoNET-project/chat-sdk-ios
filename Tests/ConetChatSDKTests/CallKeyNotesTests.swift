@@ -67,6 +67,22 @@ final class CallKeyNotesTests: XCTestCase {
 		XCTAssertEqual(pendingCount(), 0)
 	}
 
+	func testTheHintKeepUntilIsTheOffersCreatedAtPlusTheReplayWindow() {
+		XCTAssertEqual(BeamioCallKeyNotes.hintKeepUntil(createdAtMs: createdAt), createdAt + 1_200_000)
+	}
+
+	func testAHintWithoutAnOffersCreatedAtHasNoExpiryAndInventsNoTime() {
+		XCTAssertNil(BeamioCallKeyNotes.hintKeepUntil(createdAtMs: nil), "no time may stand in for an offer that is not seen")
+	}
+
+	func testAColdStartHintWithoutAnExpiryIsNotDroppedByTheClock() {
+		BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: callId, sessionId: sessionId, createdAt: nil,
+		                               keepUntil: BeamioCallKeyNotes.hintKeepUntil(createdAtMs: nil), target: nil)
+		XCTAssertEqual(pendingCount(), 1)
+		BeamioCallKeyNotes.flush(localEoa: local, target: nil, now: 9_999_999_999_999)
+		XCTAssertEqual(pendingCount(), 1, "a hint waits for its offer; a clock reading does not drop it")
+	}
+
 	func testWhileTheHistoryIsNotReadyTheNoteWaitsAndNothingIsWritten() {
 		let history = FakeHistory()
 		deny(history.target)

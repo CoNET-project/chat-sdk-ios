@@ -5408,13 +5408,13 @@ public enum BeamioConetChatModule {
 	) {
 		guard let callId = hit.object["callId"] as? String, let sessionId = hit.object["sessionId"] as? String else { return }
 		let expiresAt = (hit.object["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+		let createdAt = (hit.object["createdAt"] as? NSNumber)?.intValue
+		let createdDate = createdAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
 		BeamioCallerKeyJudge.judgeAsync(
-			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt
+			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
 		) { verdict in
 			guard gen == BeamioInboxIO.generation else { return }
-			announceCallKeyVerdict(
-				verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: (hit.object["createdAt"] as? NSNumber)?.intValue
-			)
+			announceCallKeyVerdict(verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: createdAt)
 			guard verdict.passes else { return }
 			acceptVerifiedInbound(
 				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
@@ -5429,10 +5429,10 @@ public enum BeamioConetChatModule {
 	) {
 		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
-		// The note takes the offer's own time. The cold-start entry has no offer: its hint waits for the offer, for the replay window, and no time is invented.
-		let hintKeepUntil = Int((Date().timeIntervalSince1970 + BeamioCallerKeyJudge.replayWindow) * 1000)
+		// The note takes the offer's own time. The cold-start entry has no offer: its hint waits for the offer, with no expiry and no time invented.
 		BeamioCallKeyNotes.noteVerdict(
-			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: offerCreatedAt, keepUntil: hintKeepUntil,
+			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: offerCreatedAt,
+			keepUntil: BeamioCallKeyNotes.hintKeepUntil(createdAtMs: offerCreatedAt),
 			target: keyNoteTarget(for: localEoa)
 		)
 	}

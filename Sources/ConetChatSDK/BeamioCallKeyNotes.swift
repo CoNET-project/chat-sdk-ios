@@ -14,6 +14,13 @@ enum BeamioCallKeyNotes {
 
 	static let failReason = "key_mismatch"
 
+	/// The `keepUntil` of a hint, in milliseconds: the offer's createdAt plus the replay window. Nil without the offer's createdAt: the hint waits for
+	/// its offer, and no time stands in for it. The clock is never the base of a hint.
+	static func hintKeepUntil(createdAtMs: Int?) -> Int? {
+		guard let createdAtMs else { return nil }
+		return createdAtMs + Int(BeamioCallerKeyJudge.replayWindow * 1000)
+	}
+
 	static func sendId(callId: String, sessionId: String) -> String {
 		"keyjudge:\(callId):\(sessionId)"
 	}
