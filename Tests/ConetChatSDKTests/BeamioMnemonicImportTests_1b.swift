@@ -8,8 +8,10 @@ final class BeamioMnemonicImportTestsIndependent: XCTestCase {
 		NativeAccountPointerIsolation.begin()
 	}
 
-	/// Store with failure injection for the write and read-back paths.
-	final class InjectedStore: BeamioChatWalletKeyStoring {
+	/// Store with failure injection for the write and read-back paths. A mnemonic-capable double: the key record is `keys`, and the
+	/// mnemonic, intent and commit items are `mnemonic` (TestMnemonicItems). A phrase import needs those items (the product stores keep them).
+	final class InjectedStore: BeamioChatMnemonicKeyStoring {
+		var mnemonic = TestMnemonicItems()
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 		var keys: [String: Data] = [:]
 		var failWrite = false
@@ -27,6 +29,24 @@ final class BeamioMnemonicImportTestsIndependent: XCTestCase {
 		func delete(eoa: String) { deletes += 1; keys[eoa.lowercased()] = nil }
 		func migrationMarkerExists(eoa: String) -> Bool { false }
 		func setMigrationMarker(eoa: String) -> Bool { true }
+		func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {
+			kind == .key ? (keys[eoa.lowercased()] == nil ? .absent : .present) : mnemonic.itemState(kind, eoa: eoa)
+		}
+		func writeItem(_ kind: BeamioChatWalletItemKind, eoa: String, value: Data) -> Bool {
+			if kind == .key { return write(eoa: eoa, key: value) }
+			if failWrite { return false }
+			return mnemonic.writeItem(kind, eoa: eoa, value: value)
+		}
+		func readItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Data? {
+			kind == .key ? read(eoa: eoa) : mnemonic.readItem(kind, eoa: eoa)
+		}
+		/// Only the key deletions count in `deletes` (the read-back case expects one).
+		func deleteItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Bool {
+			if kind == .key { delete(eoa: eoa); return keys[eoa.lowercased()] == nil }
+			return mnemonic.deleteItem(kind, eoa: eoa)
+		}
+		func intentOwners() -> [String]? { mnemonic.intentOwners() }
+		func mnemonicRecordCreations() -> [BeamioChatKeyCreation]? { mnemonic.mnemonicRecordCreations() }
 	}
 
 	private let twelveZero = wordPhrase("abandon", 12, then: "about")

@@ -23,11 +23,28 @@ final class RecoveryLegacyCompatTestsIndependent: XCTestCase {
 		func legacyRecordByAccountName(_ name: String) -> Result<String, Error> { .success("") }
 	}
 
-	final class LegacyKeyStore: BeamioChatWalletKeyStoring {
+	/// A mnemonic-capable double: the key record is `keys`; the mnemonic, intent and commit items are `mnemonic` (TestMnemonicItems).
+	final class LegacyKeyStore: BeamioChatMnemonicKeyStoring {
+		var mnemonic = TestMnemonicItems()
 		var keys: [String: Data] = [:]
 		var phases: [String: BeamioChatMigrationPhase] = [:]
 		func write(eoa: String, key: Data) -> Bool { keys[eoa.lowercased()] = key; return true }
 		func read(eoa: String) -> Data? { keys[eoa.lowercased()] }
+		func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {
+			kind == .key ? (keys[eoa.lowercased()] == nil ? .absent : .present) : mnemonic.itemState(kind, eoa: eoa)
+		}
+		func writeItem(_ kind: BeamioChatWalletItemKind, eoa: String, value: Data) -> Bool {
+			kind == .key ? write(eoa: eoa, key: value) : mnemonic.writeItem(kind, eoa: eoa, value: value)
+		}
+		func readItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Data? {
+			kind == .key ? read(eoa: eoa) : mnemonic.readItem(kind, eoa: eoa)
+		}
+		func deleteItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Bool {
+			if kind == .key { delete(eoa: eoa); return keys[eoa.lowercased()] == nil }
+			return mnemonic.deleteItem(kind, eoa: eoa)
+		}
+		func intentOwners() -> [String]? { mnemonic.intentOwners() }
+		func mnemonicRecordCreations() -> [BeamioChatKeyCreation]? { mnemonic.mnemonicRecordCreations() }
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 		func delete(eoa: String) { keys[eoa.lowercased()] = nil }
 		// Since the mnemonic ownership rule (Y.163 items 31 and 32) the account check lists mnemonic items; this double holds each key's account as a valid one.

@@ -8,9 +8,26 @@ final class NativeRecoveryVectorTestsIndependent: XCTestCase {
 	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let startTime = Date(timeIntervalSince1970: 1_800_000_000)
 
-	final class VectorKeyStore: BeamioChatWalletKeyStoring {
+	/// A mnemonic-capable double: the key record is `keys`; the mnemonic, intent and commit items are `mnemonic` (TestMnemonicItems).
+	final class VectorKeyStore: BeamioChatMnemonicKeyStoring {
+		var mnemonic = TestMnemonicItems()
 		func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 		var keys: [String: Data] = [:]
+		func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {
+			kind == .key ? (keys[eoa.lowercased()] == nil ? .absent : .present) : mnemonic.itemState(kind, eoa: eoa)
+		}
+		func writeItem(_ kind: BeamioChatWalletItemKind, eoa: String, value: Data) -> Bool {
+			kind == .key ? write(eoa: eoa, key: value) : mnemonic.writeItem(kind, eoa: eoa, value: value)
+		}
+		func readItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Data? {
+			kind == .key ? read(eoa: eoa) : mnemonic.readItem(kind, eoa: eoa)
+		}
+		func deleteItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Bool {
+			if kind == .key { delete(eoa: eoa); return keys[eoa.lowercased()] == nil }
+			return mnemonic.deleteItem(kind, eoa: eoa)
+		}
+		func intentOwners() -> [String]? { mnemonic.intentOwners() }
+		func mnemonicRecordCreations() -> [BeamioChatKeyCreation]? { mnemonic.mnemonicRecordCreations() }
 		var phases: [String: BeamioChatMigrationPhase] = [:]
 		var writeFail = false
 		var readbackFail = false
