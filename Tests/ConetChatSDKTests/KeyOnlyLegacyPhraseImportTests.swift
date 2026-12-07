@@ -36,7 +36,7 @@ final class KeyOnlyLegacyPhraseImportTests: XCTestCase {
 		let report = BeamioNativeKeyImport.importRecoveryPhraseReport(text: phrase, expectedEoa: eoa, store: store)
 		XCTAssertEqual(report.outcome, .imported, "a lone legacy key does not answer already_exists")
 		XCTAssertEqual(raw.keys[eoa.lowercased()], key, "the legacy key item is byte-identical")
-		XCTAssertEqual(raw.itemState(.mnemonic, eoa: eoa), .absent, "no mnemonic item is written: the phrase goes to the set")
+		XCTAssertEqual(raw.mnemonic.itemState(.mnemonic, eoa: eoa), .absent, "no mnemonic:<eoa> item is written at item level: the phrase goes to the set")
 		guard case .phrase(let stored) = BeamioMnemonicSets.readSet(store: raw, eoa: eoa) else {
 			XCTFail("the phrase set of the account is readable after the import")
 			return

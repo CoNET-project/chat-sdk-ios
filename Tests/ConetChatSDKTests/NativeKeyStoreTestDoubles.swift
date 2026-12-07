@@ -75,8 +75,19 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 	/// A raw write whose bytes contain this text fails and changes nothing.
 	var failRawWriteContaining: String?
 
+	/// As the product store (BeamioChatWalletKeychain.itemState, the mnemonic kind, lines 741–760): with no `mnemonic:<eoa>` item, the owner's no-passcode
+	/// set is the mnemonic of the account, and the current v3 envelope of the owner counts too.
 	func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {
-		kind == .key ? (keys[eoa.lowercased()] == nil ? .absent : .present) : mnemonic.itemState(kind, eoa: eoa)
+		if kind == .key { return keys[eoa.lowercased()] == nil ? .absent : .present }
+		let state = mnemonic.itemState(kind, eoa: eoa)
+		guard kind == .mnemonic, state == .absent else { return state }
+		switch BeamioMnemonicSets.readSet(store: self, eoa: eoa) {
+		case .absent:
+			if case .cipher(let held, _) = BeamioMnemonicSets.current(store: self), held == eoa.lowercased() { return .present }
+			return .absent
+		case .unreadable: return .unreadable
+		case .damaged, .phrase: return .present
+		}
 	}
 
 	func writeItem(_ kind: BeamioChatWalletItemKind, eoa: String, value: Data) -> Bool {
@@ -88,9 +99,16 @@ final class MemoryNativeKeyStore: BeamioChatMnemonicKeyStoring {
 		return mnemonic.writeItem(kind, eoa: eoa, value: value)
 	}
 
+	/// As the product store (BeamioChatWalletKeychain.readItem, lines 806–812): with no `mnemonic:<eoa>` item, the phrase of the owner's set is the mnemonic.
 	func readItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Data? {
 		if kind == .mnemonic, let bytes = scriptedBytes[eoa.lowercased()] { return bytes }
-		return kind == .key ? read(eoa: eoa) : mnemonic.readItem(kind, eoa: eoa)
+		if kind == .key { return read(eoa: eoa) }
+		let item = mnemonic.readItem(kind, eoa: eoa)
+		if kind == .mnemonic, item == nil, mnemonic.itemState(kind, eoa: eoa) == .absent,
+		   case .phrase(let phrase) = BeamioMnemonicSets.readSet(store: self, eoa: eoa) {
+			return phrase
+		}
+		return item
 	}
 
 	func deleteItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Bool {
