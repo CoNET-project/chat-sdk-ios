@@ -1,0 +1,211 @@
+import Foundation
+import XCTest
+@testable import ConetChatSDK
+
+/// The listen path and the accept entry act on the caller key verdict. The offer is the shared positive vector (a valid signature for the
+/// local account), routed through the routing seam. The chain is a mock transport. Negative cases: deny_mismatch, unconfirmed, and an
+/// accept without a passing verdict. Synthetic addresses only.
+final class CallKeyListenGateTests: XCTestCase {
+	private struct Announced {
+		let callId: String
+		let sessionId: String
+		let from: String
+		let verdict: String
+	}
+
+	private let local = "0x1563915e194d8cfba1943570603f7606a3115508"
+	private let caller = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+	private let callId = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+	private let sessionId = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
+	private let nowMs: Int64 = 1_796_256_001_000
+	private let generation = String(repeating: "a", count: 32)
+	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
+	private let chain = CallKeyChainMock()
+	private var offer: [String: Any] = [:]
+	private var announced: [Announced] = []
+	private var onAnnounced: (() -> Void)?
+	private var hashCount = 0
+
+	override func setUp() {
+		super.setUp()
+		savedTransport = AddressPGPChain.transport
+		chain.install()
+		chain.readable = true
+		chain.exists = false
+		BeamioCallerKeyJudge.forgetVerdicts()
+		_ = BeamioCallKeyStore.remove(eoa: local)
+		_ = BeamioInboxOwner.remove()
+		BeamioVoiceV4CallStage.clear()
+		_ = BeamioConetChatInboxStore.clear()
+		BeamioConetChatCallLedger.clear()
+		BeamioConetChatModule.callControlObserver = nil
+		announced = []
+		BeamioConetChatModule.callKeyVerdictObserver = { [unowned self] callId, sessionId, from, verdict in
+			self.announced.append(Announced(callId: callId, sessionId: sessionId, from: from, verdict: verdict))
+			self.onAnnounced?()
+		}
+		offer = try! positiveOffer()
+	}
+
+	override func tearDown() {
+		settle()
+		AddressPGPChain.transport = savedTransport
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		_ = BeamioCallKeyStore.remove(eoa: local)
+		_ = BeamioInboxOwner.remove()
+		BeamioCallerKeyJudge.forgetVerdicts()
+		_ = BeamioConetChatInboxStore.clear()
+		BeamioVoiceV4CallStage.clear()
+		BeamioConetChatCallLedger.clear()
+		super.tearDown()
+	}
+
+	// MARK: - helpers
+
+	private func positiveOffer() throws -> [String: Any] {
+		let url = try XCTUnwrap(
+			Bundle.module.url(forResource: "offer-admission-shared", withExtension: "json", subdirectory: "voice-v4/vectors/wire"),
+			"bundled voice-v4/vectors/wire/offer-admission-shared.json"
+		)
+		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+		let row = try XCTUnwrap(cases.first(where: { ($0["id"] as? String) == "positive_v4_offer" }))
+		return try XCTUnwrap(row["offer"] as? [String: Any])
+	}
+
+	private func compact(_ value: Any) -> String {
+		String(decoding: try! JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
+	}
+
+	/// Routes one verified offer frame from the caller through the routing seam, as the listen path receives it. Returns the armor hash.
+	private func routeOffer(_ offer: [String: Any]) -> String {
+		hashCount += 1
+		let hash = "0x" + String(format: "%064x", hashCount)
+		let plaintext = compact(["timestamp": 1, "text": compact(offer), "from": caller, "signMessage": "0x00"])
+		let session = BeamioConetChatModule.Session()
+		session.eoa = local
+		session.ready = true
+		BeamioConetChatModule.routeVerifiedFrame(
+			session: session, plaintext: plaintext, from: caller, armorHash: hash,
+			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\n-----END PGP MESSAGE-----", viaDomain: "d",
+			generation: BeamioInboxIO.generation, nowMs: nowMs
+		)
+		return hash
+	}
+
+	/// Installs the waiter before the trigger runs: the verdict is announced on the main queue, after this test code returns to the run loop.
+	private func awaitVerdict(_ trigger: () -> Void) {
+		let done = expectation(description: "verdict announced")
+		var count = 0
+		onAnnounced = {
+			count += 1
+			if count == 1 { done.fulfill() }
+		}
+		trigger()
+		wait(for: [done], timeout: 10)
+		onAnnounced = nil
+	}
+
+	private func settle(rounds: Int = 6) {
+		for _ in 0..<rounds {
+			let done = expectation(description: "inbox IO round")
+			BeamioInboxIO.perform(generation: BeamioInboxIO.generation, { true }) { _ in done.fulfill() }
+			wait(for: [done], timeout: 10)
+		}
+	}
+
+	/// The chain record of the caller names the subkey of `key` (its 16-hex key ID suffix) and carries its armor.
+	private func recordNames(_ key: (armor: String, primaryFp: String, subkeyFp: String)) {
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = String(key.subkeyFp.suffix(16))
+	}
+
+	// MARK: - listen path
+
+	func testAnUnconfirmedOfferIsClosedAndNeverReachesThePage() {
+		chain.readable = false
+		var hash = ""
+		awaitVerdict { hash = routeOffer(offer) }
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
+		XCTAssertEqual(announced.first?.callId, callId)
+		XCTAssertEqual(announced.first?.sessionId, sessionId)
+		settle()
+		XCTAssertFalse(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
+	}
+
+	func testADenyMismatchOfferIsClosedAndNeverReachesThePage() {
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = "0000000000000001"
+		var hash = ""
+		awaitVerdict { hash = routeOffer(offer) }
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch"])
+		settle()
+		XCTAssertFalse(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
+	}
+
+	func testAPassingFirstContactOfferIsHandedOverAndTheVerdictIsAnnounced() {
+		recordNames(CallKeySynthetic.singleSubkeyKey())
+		var hash = ""
+		awaitVerdict { hash = routeOffer(offer) }
+		XCTAssertEqual(announced.map { $0.verdict }, ["pass_first_contact"])
+		XCTAssertEqual(announced.first?.from, caller)
+		settle()
+		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
+	}
+
+	// MARK: - accept entry
+
+	func testTheAcceptEntryRefusesACallWithoutAPassingVerdict() {
+		let made = BeamioVoiceV4.buildVerifiedAccept(
+			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
+		)
+		guard case .failure(let error) = made else {
+			return XCTFail("an accept was built without a passing caller key verdict")
+		}
+		XCTAssertEqual(error, .invalidOffer)
+	}
+
+	func testTheAcceptEntryLetsAPassingVerdictThroughToTheBuilder() {
+		recordNames(CallKeySynthetic.singleSubkeyKey())
+		let judged = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, now: Date())
+		XCTAssertEqual(judged, .passFirstContact)
+		let made = BeamioVoiceV4.buildVerifiedAccept(
+			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
+		)
+		guard case .failure(let error) = made else {
+			return XCTFail("the builder should stop at the empty channels")
+		}
+		// The gate let the call through: the builder itself refuses the empty channels, a different error from the gate's.
+		XCTAssertEqual(error, .invalidChannels)
+	}
+
+	// MARK: - shell entry
+
+	func testTheShellEntryReportsTheVerdictOfTheInboxAccount() {
+		_ = BeamioInboxOwner.write(local)
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = "0000000000000001"
+		awaitVerdict {
+			BeamioConetChatModule.beginIncomingCallKeyJudgement(callId: callId, sessionId: sessionId, callerEoa: caller)
+		}
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch"])
+		XCTAssertEqual(announced.first?.from, caller)
+		XCTAssertEqual(announced.first?.callId, callId)
+	}
+
+	func testTheShellEntryWithoutAnAccountIsUnconfirmed() {
+		awaitVerdict {
+			BeamioConetChatModule.beginIncomingCallKeyJudgement(callId: callId, sessionId: sessionId, callerEoa: caller)
+		}
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
+	}
+}

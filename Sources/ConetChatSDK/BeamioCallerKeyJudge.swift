@@ -56,6 +56,39 @@ enum BeamioCallerKeyJudge {
 		return verdict
 	}
 
+	/// The verdict of `judge` for this call, while it is kept (the same window as the cache). Nil when none is kept.
+	static func keptVerdict(localEoa: String, callId: String, sessionId: String, now: Date = Date()) -> Verdict? {
+		let key = "\(localEoa.lowercased())|\(callId)|\(sessionId)"
+		cacheLock.lock()
+		defer { cacheLock.unlock() }
+		guard let hit = cache[key], hit.until > now else { return nil }
+		return hit.verdict
+	}
+
+	/// The gate of the accept entry: true only when this call has a kept passing verdict for the account. Anything else refuses the accept.
+	static func admitsAccept(localEoa: String, offer: [String: Any], now: Date = Date()) -> Bool {
+		guard let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String,
+		      let verdict = keptVerdict(localEoa: localEoa, callId: callId, sessionId: sessionId, now: now)
+		else { return false }
+		return verdict.passes
+	}
+
+	/// `judge` on a background queue; `completion` runs on the main queue. The judgement reads the chain, so it never runs on the caller's queue.
+	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil,
+	                       completion: @escaping (Verdict) -> Void) {
+		DispatchQueue.global(qos: .userInitiated).async {
+			let verdict = judge(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: offerExpiresAt)
+			DispatchQueue.main.async { completion(verdict) }
+		}
+	}
+
+	/// Drops every kept verdict. Called when the identity is cleared or the account switches: a verdict of a cleared account must not outlive it.
+	static func forgetVerdicts() {
+		cacheLock.lock()
+		cache.removeAll()
+		cacheLock.unlock()
+	}
+
 	/// The three conditions of the first contact (`chainRecordTrust`): the source is the whitelisted contract on chain 224422 and answered for the contact,
 	/// the record names a key ID, and that key ID is the ID of the encryption subkey in use.
 	static func chainRecordTrusted(chainId: Int, contract: String, queriedAddress: String, contactAddress: String, recordKeyId: String, encryptionFingerprint: String) -> Bool {

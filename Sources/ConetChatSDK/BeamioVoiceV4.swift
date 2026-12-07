@@ -200,7 +200,10 @@ public enum BeamioVoiceV4 {
                                            callee: String, generation: String,
                                            currentGeneration: () -> String?, createdAt: Int64,
                                            nowMs: Int64) -> Result<[String: Any], AcceptBuildError> {
-        buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee,
+        // The accept is built only for a call whose caller key verdict passed (the listen path or the shell's entry). Otherwise it is refused
+        // with the offer's own refusal, so no new refusal value is needed on this side.
+        guard BeamioCallerKeyJudge.admitsAccept(localEoa: callee, offer: offer) else { return .failure(.invalidOffer) }
+        return buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee,
             generation: generation, currentGeneration: currentGeneration,
             createdAt: createdAt, nowMs: nowMs, sign: { message in
                 try? BeamioConetChatSignBroker.requestEip191Sync(message: message,

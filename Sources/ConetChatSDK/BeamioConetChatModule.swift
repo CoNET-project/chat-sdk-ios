@@ -168,6 +168,11 @@ public enum BeamioConetChatModule {
 	/// Called on the main queue.
 	public static var keepListenWhile: (() -> Bool)?
 
+	/// Shell call layer: the caller key verdict of an inbound call (callId, sessionId, the caller, verdict: `pass_same`, `pass_first_contact`,
+	/// `pass_changed`, `deny_mismatch` or `unconfirmed`). A verdict that does not pass has already ended the call in the SDK; the shell
+	/// closes its system call UI and sends no decline. Called on the main queue.
+	public static var callKeyVerdictObserver: ((_ callId: String, _ sessionId: String, _ from: String, _ verdict: String) -> Void)?
+
 	/// Shell call layer: a verified peer call-control message arrived over Chat
 	/// (type, callId, sessionId, recovered signer). Called on the main queue.
 	public static var callControlObserver: ((_ type: String, _ callId: String, _ sessionId: String, _ from: String) -> Void)? {
@@ -1940,6 +1945,7 @@ public enum BeamioConetChatModule {
 		currentSession()?.clearReceiptState()
 		let wiped = BeamioInboxIO.wipeNow {
 			let callKeys = BeamioCallKeyStore.removeForOwner(BeamioInboxOwner.read())
+			BeamioCallerKeyJudge.forgetVerdicts()
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
 			return inbox && ledger && callKeys
@@ -1971,6 +1977,7 @@ public enum BeamioConetChatModule {
 		gossipRetry.clear()
 		BeamioInboxIO.wipe({
 			let callKeys = BeamioCallKeyStore.removeForOwner(BeamioInboxOwner.read())
+			BeamioCallerKeyJudge.forgetVerdicts()
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
 			let owner = BeamioInboxOwner.remove()
@@ -5373,9 +5380,43 @@ public enum BeamioConetChatModule {
 		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
 		let hit = signedCallSignalHit(plaintext: plaintext)
 		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else { return }
+		if let hit, (hit.object["type"] as? String) == "voice_call_offer_v1" {
+			// An admitted offer is judged before the page sees it: only a passing verdict is handed over.
+			judgeAdmittedOffer(
+				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+			)
+			return
+		}
 		acceptVerifiedInbound(
 			session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
 		)
+	}
+
+	/// The caller key judgement of an admitted offer, on a background queue. The verdict is announced first; only a passing one hands the
+	/// offer to the page. A frame that is not handed over is neither stored nor acked here.
+	private static func judgeAdmittedOffer(
+		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String, generation gen: Int,
+		hit: BeamioConetChatCallSignal.Hit
+	) {
+		guard let callId = hit.object["callId"] as? String, let sessionId = hit.object["sessionId"] as? String else { return }
+		let expiresAt = (hit.object["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+		BeamioCallerKeyJudge.judgeAsync(
+			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt
+		) { verdict in
+			guard gen == BeamioInboxIO.generation else { return }
+			announceCallKeyVerdict(verdict, callId: callId, sessionId: sessionId, from: from)
+			guard verdict.passes else { return }
+			acceptVerifiedInbound(
+				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+			)
+		}
+	}
+
+	/// The verdict goes to the shell with the call it is about. A verdict that does not pass ends the call here: its call stage is ended,
+	/// so no later control for it is admitted.
+	private static func announceCallKeyVerdict(_ verdict: BeamioCallerKeyJudge.Verdict, callId: String, sessionId: String, from: String) {
+		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
+		callKeyVerdictObserver?(callId, sessionId, from, verdict.rawValue)
 	}
 
 	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
@@ -5416,6 +5457,18 @@ public enum BeamioConetChatModule {
 	/// Host marks the call ended so later chat controls for the same ids are refused.
 	public static func voiceV4MarkEnded(callId: String, sessionId: String) {
 		BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+	}
+
+	/// The shell's entry for an offer the shell verified before the SDK ran (the push cold start). The account is the inbox owner. The verdict is
+	/// announced through `callKeyVerdictObserver`; with no account the verdict is unconfirmed.
+	public static func beginIncomingCallKeyJudgement(callId: String, sessionId: String, callerEoa: String) {
+		guard case .account(let local) = BeamioInboxOwner.read() else {
+			announceCallKeyVerdict(.unconfirmed, callId: callId, sessionId: sessionId, from: callerEoa)
+			return
+		}
+		BeamioCallerKeyJudge.judgeAsync(callerEoa: callerEoa, localEoa: local, callId: callId, sessionId: sessionId) { verdict in
+			announceCallKeyVerdict(verdict, callId: callId, sessionId: sessionId, from: callerEoa)
+		}
 	}
 
 	/// A verified frame: the call signal first, then the store, then the display, then the ack (to). Each step is checked
