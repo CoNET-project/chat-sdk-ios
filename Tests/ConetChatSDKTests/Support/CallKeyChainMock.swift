@@ -47,6 +47,8 @@ final class CallKeyChainMock {
 	var keyID = ""
 	var armor = ""
 	var readable = true
+	/// The chain id the mock node reports. The whitelisted chain is 224422 (0x36ca6); another value makes the read fail.
+	var chainIdHex = "0x36ca6"
 
 	/// Installs the mock as the chain transport. The test saves the previous transport and restores it.
 	func install() {
@@ -90,7 +92,7 @@ final class CallKeyChainMock {
 		if !readable { return .failure(AddressPGPChain.ReadError.transport("timeout")) }
 		switch method {
 		case "eth_chainId":
-			return rpcResult(object["id"], "0x36ca6")
+			return rpcResult(object["id"], chainIdHex)
 		case "eth_blockNumber":
 			return rpcResult(object["id"], "0x1f4")
 		case "eth_call":

@@ -5,7 +5,8 @@ import Foundation
 /// the first contact (`chainRecordTrust`), with the SDK's own fingerprint store. It runs before the call is handed to the page.
 ///
 /// 1. One node reads the caller's AddressPGP record at one block (chain 224422, the whitelisted contract). A failed or timed-out read is `unconfirmed`.
-/// 2. The primary fingerprint and the encryption subkey fingerprint are computed from that armor. When the subkey choice is not unambiguous: `unconfirmed`.
+/// 2. The primary fingerprint and the encryption subkey fingerprint are computed from that armor. When the chain was read but the key cannot be read,
+///    there is no record, or the subkey choice is not unambiguous (no usable encryption subkey, several, a primary key alone, revoked, expired): `deny_mismatch`.
 /// 3. The local pin equals the primary fingerprint: `pass_same`. The chain is read before this step, as in the rule above.
 /// 4. No pin, or a different pin: the three chain conditions. All hold: `pass_first_contact` (no pin) or `pass_changed` (the new fingerprint is pinned, the old kept as `prev`).
 /// 5. Any condition fails: `deny_mismatch`.
@@ -126,9 +127,9 @@ enum BeamioCallerKeyJudge {
 		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
 		      case .success(let chain) = AddressPGPChain.read(eoa: caller, at: block, using: config)
 		else { return .unconfirmed }
-		guard let primary = BeamioPGPFingerprint.fingerprint(armor: chain.publicArmor),
-		      let encryption = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: chain.publicArmor, now: now)
-		else { return .unconfirmed }
+		// The chain was read, so the answer is final: no record, a key that cannot be read, or no unambiguous encryption subkey is a proven mismatch.
+		guard let primary = BeamioPGPFingerprint.fingerprint(armor: chain.publicArmor) else { return .denyMismatch }
+		guard let encryption = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: chain.publicArmor, now: now) else { return .denyMismatch }
 
 		storeLock.lock()
 		defer { storeLock.unlock() }

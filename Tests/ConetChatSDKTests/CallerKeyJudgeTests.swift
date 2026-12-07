@@ -279,13 +279,13 @@ final class CallerKeyJudgeTests: XCTestCase {
 		XCTAssertNil(storedContact())
 	}
 
-	func testAnAmbiguousKeyIsUnconfirmedEvenWhenTheRecordNamesOneOfItsSubkeys() {
+	func testAnAmbiguousKeyIsDeniedEvenWhenTheRecordNamesOneOfItsSubkeys() {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
 		let first = keyBody(creation: 1_700_000_000, material: 9)
 		let second = keyBody(creation: 1_700_000_100, material: 10)
 		let text = armor(primary: primary, subkeys: [(first, [signature(flags: 0x0C)]), (second, [signature(flags: 0x0C)])])
 		chainRecord(armor: text, keyID: String(v4Fingerprint(first).suffix(16)).uppercased())
-		XCTAssertEqual(judge(), .unconfirmed)
+		XCTAssertEqual(judge(), .denyMismatch)
 		XCTAssertNil(storedContact())
 	}
 
