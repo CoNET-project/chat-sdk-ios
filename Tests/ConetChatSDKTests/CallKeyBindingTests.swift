@@ -337,6 +337,71 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(key.armor), .notUsable)
 	}
 
+	/// One subkey of a synthetic key: its key flags, its key expiry when given, whether it carries a revocation, and whether its binding is tampered.
+	private struct SubkeySpec {
+		var flags: UInt8 = 0x0C
+		var expirySeconds: UInt32?
+		var revoked = false
+		var tamperedBinding = false
+	}
+
+	/// A synthetic v4 key: one Ed25519 primary key and one subkey per spec, each with its own binding under the primary.
+	private func multiSubkeyArmor(_ specs: [SubkeySpec], creation: UInt32 = 1_700_000_000) throws -> String {
+		let signer = Curve25519.Signing.PrivateKey()
+		var primary: [UInt8] = [4] + bigEndian(creation) + [22]
+		primary += [0x09, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01]
+		primary += [0x01, 0x07, 0x40]
+		primary += [UInt8](signer.publicKey.rawRepresentation)
+		var list = [Packet(tag: 6, body: primary)]
+		for (index, spec) in specs.enumerated() {
+			var subkey: [UInt8] = [4] + bigEndian(creation) + [18]
+			subkey += [0x01, 0x07, 0x40]
+			subkey += [UInt8](repeating: UInt8(0x5A + index), count: 32)
+			var hashed: [UInt8] = [2, 27, spec.flags]
+			if let expirySeconds = spec.expirySeconds { hashed += [5, 9] + bigEndian(expirySeconds) }
+			var binding = try signaturePacket(type: 0x18, signer: signer, primary: primary, subkey: subkey, hashed: hashed)
+			if spec.tamperedBinding { binding[binding.count - 1] ^= 0x01 }
+			list.append(Packet(tag: 14, body: subkey))
+			list.append(Packet(tag: 2, body: binding))
+			if spec.revoked {
+				list.append(Packet(tag: 2, body: try signaturePacket(type: 0x28, signer: signer, primary: primary, subkey: subkey, hashed: [])))
+			}
+		}
+		return armor(list)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A pinned primary whose old encryption subkey has passed its key expiry still passes on the new encryption subkey, which is valid (pass_same).
+	func testAPinnedPrimaryWithAnExpiredOldSubkeyAndAValidNewSubkeyPassesSame() throws {
+		let text = try multiSubkeyArmor([SubkeySpec(expirySeconds: 86_400), SubkeySpec(expirySeconds: 315_360_000)])
+		XCTAssertEqual(pinnedResult(text), .verified)
+		XCTAssertEqual(try judgeWithPin(text), .passSame)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A revoked encryption subkey does not deny a pinned primary while another encryption subkey is usable (pass_same).
+	func testAPinnedPrimaryWithARevokedOldSubkeyAndAValidNewSubkeyPassesSame() throws {
+		let text = try multiSubkeyArmor([SubkeySpec(revoked: true), SubkeySpec()])
+		XCTAssertEqual(pinnedResult(text), .verified)
+		XCTAssertEqual(try judgeWithPin(text), .passSame)
+	}
+
+	/// 本端夹具，非共享向量
+	/// An expired subkey that is not for encryption does not count: the pinned primary is judged on its encryption subkeys (pass_same).
+	func testAPinnedPrimaryWithAnExpiredSignOnlySubkeyAndAValidEncryptionSubkeyPassesSame() throws {
+		let text = try multiSubkeyArmor([SubkeySpec(flags: 0x02, expirySeconds: 86_400), SubkeySpec()])
+		XCTAssertEqual(pinnedResult(text), .verified)
+		XCTAssertEqual(try judgeWithPin(text), .passSame)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A binding that does not verify on any subkey denies the pinned primary, even when another encryption subkey is valid (deny_mismatch).
+	func testAPinnedPrimaryWithATamperedBindingOnAnotherSubkeyIsDenied() throws {
+		let text = try multiSubkeyArmor([SubkeySpec(), SubkeySpec(tamperedBinding: true)])
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+		XCTAssertEqual(try judgeWithPin(text), .denyMismatch)
+	}
+
 	// MARK: - a primary body under sixteen octets
 
 	/// 本端夹具，非共享向量
