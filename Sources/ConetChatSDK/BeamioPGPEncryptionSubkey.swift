@@ -36,23 +36,8 @@ extension BeamioPGPFingerprint {
 	/// The one encryption subkey the shape rules select, before its binding is verified: the primary and subkey bodies, the binding signature, and
 	/// the subkey fingerprint. Nil for every shape the rules reject.
 	private static func selectedSubkey(armor: String, now: Date) -> (primary: [UInt8], subkey: [UInt8], binding: [UInt8], fingerprint: String)? {
-		guard let data = subkeyArmorBinary(armor), let packets = subkeyPackets(data),
-		      let primary = packets.first, primary.tag == 6, primary.body.first == 4
-		else { return nil }
-		var subkeys: [(body: [UInt8], signatures: [[UInt8]])] = []
-		var collecting = false
-		for packet in packets.dropFirst() {
-			switch packet.tag {
-			case 14:
-				subkeys.append((packet.body, []))
-				collecting = true
-			case 2:
-				// A signature belongs to the subkey it follows. After a user ID or any other packet it belongs to nothing counted here.
-				if collecting { subkeys[subkeys.count - 1].signatures.append(packet.body) }
-			default:
-				collecting = false
-			}
-		}
+		guard let layout = subkeyLayout(armor: armor) else { return nil }
+		let subkeys = layout.subkeys
 		guard subkeys.count == 1, let subkey = subkeys.first, subkey.body.first == 4, subkey.body.count >= 5, subkey.body.count <= 0xFFFF
 		else { return nil }
 		var binding: [UInt8]?
@@ -80,7 +65,61 @@ extension BeamioPGPFingerprint {
 		var hashedKey = Data([0x99, UInt8(subkey.body.count >> 8), UInt8(subkey.body.count & 0xFF)])
 		hashedKey.append(contentsOf: subkey.body)
 		let fingerprint = Insecure.SHA1.hash(data: hashedKey).map { String(format: "%02x", $0) }.joined()
-		return (primary.body, subkey.body, sig, fingerprint)
+		return (layout.primary, subkey.body, sig, fingerprint)
+	}
+
+	/// The primary body of an armored key and its subkeys, each with the signatures that follow it. Nil when the armor or the packets are malformed, or the
+	/// first packet is not a v4 public key.
+	private static func subkeyLayout(armor: String) -> (primary: [UInt8], subkeys: [(body: [UInt8], signatures: [[UInt8]])])? {
+		guard let data = subkeyArmorBinary(armor), let packets = subkeyPackets(data),
+		      let primary = packets.first, primary.tag == 6, primary.body.first == 4
+		else { return nil }
+		var subkeys: [(body: [UInt8], signatures: [[UInt8]])] = []
+		var collecting = false
+		for packet in packets.dropFirst() {
+			switch packet.tag {
+			case 14:
+				subkeys.append((packet.body, []))
+				collecting = true
+			case 2:
+				// A signature belongs to the subkey it follows. After a user ID or any other packet it belongs to nothing counted here.
+				if collecting { subkeys[subkeys.count - 1].signatures.append(packet.body) }
+			default:
+				collecting = false
+			}
+		}
+		return (primary.body, subkeys)
+	}
+
+	/// The result of checking every subkey of a key whose primary fingerprint is pinned.
+	enum PinnedBindingResult: Equatable {
+		case verified
+		case notUsable
+		case unsupported
+	}
+
+	/// The check of a key whose primary fingerprint is pinned (§2.5 step 1). The pinned primary does not name the subkey in use, so no subkey is left out:
+	/// each subkey carries exactly one binding signature (0x18), no subkey carries a revocation or another signature type, and every binding verifies under
+	/// the primary key. A binding that does not verify, a subkey without a binding, or a key without a subkey is `notUsable`. A binding this device cannot
+	/// verify is `unsupported`, unless another binding does not verify.
+	static func pinnedBindingResult(armor: String) -> PinnedBindingResult {
+		guard let layout = subkeyLayout(armor: armor), !layout.subkeys.isEmpty else { return .notUsable }
+		var result = PinnedBindingResult.verified
+		for subkey in layout.subkeys {
+			guard subkey.body.first == 4, subkey.body.count >= 5, subkey.body.count <= 0xFFFF else { return .notUsable }
+			var bindings = 0
+			for signature in subkey.signatures {
+				guard signature.count >= 6, signature[0] == 4, signature[1] == 0x18 else { return .notUsable }
+				bindings += 1
+				switch BeamioPGPBinding.check(primary: layout.primary, subkey: subkey.body, signature: signature) {
+				case .valid: continue
+				case .invalid: return .notUsable
+				case .unsupported: result = .unsupported
+				}
+			}
+			guard bindings == 1 else { return .notUsable }
+		}
+		return result
 	}
 
 	/// The packet bytes of a `-----BEGIN PGP PUBLIC KEY BLOCK-----` armor. Headers and the checksum line are skipped; anything else is nil.

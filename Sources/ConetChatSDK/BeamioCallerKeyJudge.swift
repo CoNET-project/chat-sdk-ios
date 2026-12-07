@@ -7,7 +7,8 @@ import Foundation
 /// 1. One node reads the caller's AddressPGP record at one block (chain 224422, the whitelisted contract). A failed or timed-out read is `unconfirmed`.
 ///    With no route (the primary endpoint, empty) the read is not made: `unconfirmed`, as the Android single-RPC read has no endpoint and is unknown.
 /// 2. The primary fingerprint is computed from that armor. When the chain was read but the key cannot be read, or there is no record: `deny_mismatch`.
-/// 3. The local pin equals the primary fingerprint: `pass_same`, with no encryption subkey choice and no record check (the PWA's rule). The chain is read before this step.
+/// 3. The local pin equals the primary fingerprint: every subkey binding under that primary must verify, then `pass_same`, with no record check (the PWA's rule).
+///    A binding that does not verify is `deny_mismatch`; one this device cannot verify is `unconfirmed`. The chain is read before this step.
 /// 4. Otherwise the encryption subkey is chosen. The subkey choice is not unambiguous (no usable encryption subkey, several, a primary key alone, revoked,
 ///    expired): `deny_mismatch`. A binding this device cannot verify: `unconfirmed`.
 /// 5. No pin, or a different pin: the three chain conditions. All hold: `pass_first_contact` (no pin) or `pass_changed` (the new fingerprint is pinned, the old kept as `prev`).
@@ -153,10 +154,16 @@ enum BeamioCallerKeyJudge {
 		case .missing, .unusable:
 			doc = BeamioCallKeyStore.Document(eoa: local, updatedAt: millis(now), contacts: [:], pendingNotes: [])
 		}
-		// A pin that equals the primary fingerprint is pass_same: no subkey choice and no record check (the PWA's rule).
+		// A pin that equals the primary fingerprint is pass_same without a record check, once every subkey binding verifies (§2.5 step 1).
 		let pinned = doc.contacts[caller]
 		let pinnedValue = "openpgp:" + primary
-		if pinned?.fp == pinnedValue { return .passSame }
+		if pinned?.fp == pinnedValue {
+			switch BeamioPGPFingerprint.pinnedBindingResult(armor: armor) {
+			case .verified: return .passSame
+			case .notUsable: return .denyMismatch
+			case .unsupported: return .unconfirmed
+			}
+		}
 
 		// The encryption subkey is chosen and its binding verified; a binding this device cannot verify is unconfirmed, not a proven mismatch.
 		let encryption: String

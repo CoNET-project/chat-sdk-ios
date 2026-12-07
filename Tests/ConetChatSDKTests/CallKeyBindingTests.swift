@@ -208,6 +208,24 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(judge(), .denyMismatch)
 	}
 
+	/// A pinned primary key whose encryption subkey binding does not verify is denied. The pin is the same primary fingerprint, so the binding check is
+	/// what stands between a forged subkey and `pass_same` (§2.5 step 1).
+	func testAPinnedPrimaryWithAForgedSubkeyBindingIsDenied() throws {
+		let original = try CallKeyRealFixtures.publicArmor(role: "cv")
+		let primary = try XCTUnwrap(BeamioPGPFingerprint.fingerprint(armor: original))
+		let text = try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			list[i].body[list[i].body.count - 1] ^= 0x01
+		}
+		let pin = BeamioCallKeyStore.Contact(fp: "openpgp:" + primary, encFp: "", recordKeyId: "", chainId: 224422, pinnedAt: 1,
+		                                     via: "first_contact", prev: nil)
+		XCTAssertTrue(BeamioCallKeyStore.save(BeamioCallKeyStore.Document(eoa: local, updatedAt: 1, contacts: [caller: pin], pendingNotes: [])))
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = try cvKeyId()
+		XCTAssertEqual(judge(), .denyMismatch)
+	}
+
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
 	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
