@@ -40,9 +40,6 @@ struct BeamioMnemonicFileStore {
 	/// One lock for every write in the process: the version number, the move and the pointer move as one step for each writer.
 	private static let writeLock = NSLock()
 
-	/// The cipher fields in their canonical order. Any other field follows, sorted by name.
-	static let cipherFieldOrder = ["v", "mode", "eoa", "kdf", "salt", "iv", "alg", "ct"]
-
 	let dir: URL
 
 	init(dir: URL) {
@@ -59,13 +56,6 @@ struct BeamioMnemonicFileStore {
 
 	func writePlain(eoa: String, phrase: String) -> Write {
 		write(kind: .plain, eoa: eoa, value: phrase)
-	}
-
-	/// The v3 envelope as the caller holds it, with fields in the order `canonicalCipherJson` gives. This order is not `Envelope.canonical`'s, so it is not
-	/// the ciphertext entry: a ciphertext write goes through `writeCipher(eoa:canonical:)`.
-	func writeCipher(eoa: String, fields: [String: Any]) -> Write {
-		guard let json = Self.canonicalCipherJson(fields) else { return .failed("internal_state") }
-		return write(kind: .v3, eoa: eoa, value: json)
 	}
 
 	/// The ciphertext as `BeamioMnemonicCipherV3.Envelope.canonical` gives it. The bytes are stored as they are: nothing is re-ordered or re-escaped (J453 第 2 条).
@@ -186,26 +176,6 @@ struct BeamioMnemonicFileStore {
 		let bytes = Array(eoa.utf8)
 		guard bytes.count == 42, bytes[0] == 0x30, bytes[1] == 0x78 else { return false }
 		return bytes.dropFirst(2).allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }
-	}
-
-	/// The canonical text of a cipher object: the present canonical fields in order, then the other fields sorted by name. Values are kept as given.
-	/// nil when a value is not a JSON value.
-	static func canonicalCipherJson(_ fields: [String: Any]) -> String? {
-		let others = fields.keys.filter { !cipherFieldOrder.contains($0) }.sorted()
-		var parts: [String] = []
-		for key in cipherFieldOrder.filter({ fields[$0] != nil }) + others {
-			guard let value = fields[key], let encodedKey = fragment(key), let encodedValue = fragment(value) else { return nil }
-			parts.append(encodedKey + ":" + encodedValue)
-		}
-		return "{" + parts.joined(separator: ",") + "}"
-	}
-
-	/// One JSON value as text, without escaped slashes (the store's text is read back byte for byte).
-	private static func fragment(_ value: Any) -> String? {
-		guard JSONSerialization.isValidJSONObject([value]),
-		      let data = try? JSONSerialization.data(withJSONObject: [value], options: [.withoutEscapingSlashes]),
-		      let text = String(data: data, encoding: .utf8), text.hasPrefix("["), text.hasSuffix("]") else { return nil }
-		return String(text.dropFirst().dropLast())
 	}
 
 	/// Applies the protection class and the backup exclusion to a file or a directory.

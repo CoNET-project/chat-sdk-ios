@@ -30,10 +30,9 @@ final class MnemonicFileStoreTests_1b: XCTestCase {
 		return String(data: data, encoding: .utf8)
 	}
 
-	/// A V4-shaped envelope without an account field (synthetic; the bytes are not opened here).
-	private var v4Fields: [String: Any] {
-		["v": 4, "mode": "passcode", "kdf": "argon2id/m=32768/t=3/p=1/dkLen=32", "salt": "c2FsdHNhbHRzYWx0c2FsdA==",
-		 "iv": "aXZpdml2aXZpdml2", "alg": "AES-256-GCM", "ct": "Y2lwaGVydGV4dC8rPT0="]
+	/// A V4-shaped envelope in `Envelope.canonical` form: sorted keys, no white space, slashes escaped (synthetic; the bytes are not opened here).
+	private var v4Canonical: Data {
+		Data(#"{"alg":"AES-256-GCM","ct":"Y2lwaGVydGV4dC8rPT0=","eoa":"\#(eoaA)","iv":"aXZpdml2aXZpdml2","kdf":"argon2id\/m=32768\/t=3\/p=1\/dkLen=32","mode":"passcode","salt":"c2FsdHNhbHRzYWx0c2FsdA==","v":4}"#.utf8)
 	}
 
 	// MARK: - Names and content (Android mnemonic_sets_v1)
@@ -45,23 +44,16 @@ final class MnemonicFileStoreTests_1b: XCTestCase {
 		XCTAssertEqual(text("current.v1"), "\(eoaA)|plain|1", "the pointer is eoa|kind|version")
 	}
 
-	func testAV3WriteUsesTheV3NameAndTheCanonicalCipherJson() {
-		XCTAssertEqual(store.writeCipher(eoa: eoaA, fields: v4Fields), .stored(eoa: eoaA, kind: .v3, version: 1))
+	func testAV3WriteUsesTheV3NameAndStoresTheCanonicalBytesUnchanged() {
+		XCTAssertEqual(store.writeCipher(eoa: eoaA, canonical: v4Canonical), .stored(eoa: eoaA, kind: .v3, version: 1))
 		XCTAssertEqual(names(), ["current.v1", "set.\(eoaA).v3.1.v1"])
-		XCTAssertEqual(text("set.\(eoaA).v3.1.v1"),
-		               "{\"v\":4,\"mode\":\"passcode\",\"kdf\":\"argon2id/m=32768/t=3/p=1/dkLen=32\",\"salt\":\"c2FsdHNhbHRzYWx0c2FsdA==\",\"iv\":\"aXZpdml2aXZpdml2\",\"alg\":\"AES-256-GCM\",\"ct\":\"Y2lwaGVydGV4dC8rPT0=\"}")
+		XCTAssertEqual(text("set.\(eoaA).v3.1.v1"), String(decoding: v4Canonical, as: UTF8.self), "the file holds the canonical bytes as given")
 		XCTAssertEqual(text("current.v1"), "\(eoaA)|v3|1")
-	}
-
-	func testTheCipherFieldsAreInTheCanonicalOrderThenTheOthersSortedAndSlashesAreNotEscaped() {
-		let fields: [String: Any] = ["zeta": 1, "ct": "x/y", "v": 4, "alpha": "a", "mode": "passcode", "eoa": eoaA]
-		XCTAssertEqual(BeamioMnemonicFileStore.canonicalCipherJson(fields),
-		               "{\"v\":4,\"mode\":\"passcode\",\"eoa\":\"\(eoaA)\",\"ct\":\"x/y\",\"alpha\":\"a\",\"zeta\":1}")
 	}
 
 	func testAKeyThatCannotNameAFileIsRefusedAndNothingIsWritten() {
 		XCTAssertEqual(store.writePlain(eoa: "0xnot-an-address", phrase: phraseA), .refused)
-		XCTAssertEqual(store.writeCipher(eoa: "0x" + String(repeating: "z", count: 40), fields: v4Fields), .refused)
+		XCTAssertEqual(store.writeCipher(eoa: "0x" + String(repeating: "z", count: 40), canonical: v4Canonical), .refused)
 		XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path), "a refused key creates nothing")
 	}
 
@@ -84,7 +76,7 @@ final class MnemonicFileStoreTests_1b: XCTestCase {
 
 	func testAPlainAndAV3OfOneAccountKeepTheirOwnVersions() {
 		_ = store.writePlain(eoa: eoaA, phrase: phraseA)
-		_ = store.writeCipher(eoa: eoaA, fields: v4Fields)
+		_ = store.writeCipher(eoa: eoaA, canonical: v4Canonical)
 		XCTAssertEqual(text("current.v1"), "\(eoaA)|v3|1")
 		XCTAssertEqual(store.writePlain(eoa: eoaA, phrase: phraseA), .stored(eoa: eoaA, kind: .plain, version: 1))
 		XCTAssertEqual(store.current(), .found(eoa: eoaA, kind: .plain, value: phraseA, version: 1))
