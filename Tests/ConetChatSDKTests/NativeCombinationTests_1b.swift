@@ -123,6 +123,7 @@ final class NativeCombinationTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(walletStatus(900)?["status"] as? String, "no_key", "before the restore there is no record (G0)")
 		store.keys[account] = keyData
 		BeamioNativeAccountPointer.set(account)
+		BeamioNativeAccountPointer.setRunAccountForTests(account)   // the restored device has synced to the account
 		XCTAssertEqual(walletStatus(901)?["status"] as? String, "not_ready", "the restored record, before init: G1")
 		XCTAssertEqual(walletStatus(901)?["notReadyReason"] as? String, "g1_uninitialized", "G1 names its reason (25.52Y.117, Y.118)")
 		BeamioConetChatModule.handleCommand(["type": "init", "reqId": 902, "payload": initPayload(account)], emit: { _ in })
@@ -151,23 +152,23 @@ final class NativeCombinationTestsIndependent: SecurityFakeTestCase {
 
 	// MARK: - declared, without a key, or refused
 
-	/// Declared, no native key: the gate answers no_key before any payload is read (G0).
+	/// Declared, no native key, a device that never synced: the answer is not_ready before any payload is read.
 	func testDeclaredWithoutAKeyIsNoKey() {
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioConetChatModule.handleCommand(["type": "init", "reqId": 920, "payload": initPayload(account)], emit: { _ in })
 		XCTAssertTrue(waitForAnswer(920, timeout: 5))
-		XCTAssertEqual(ackErrors(920).first ?? "unanswered", "no_key")
+		XCTAssertEqual(ackErrors(920).first ?? "unanswered", "not_ready")
 		XCTAssertEqual(store.writes, 0, "nothing is stored")
 	}
 
-	/// The payload's account is not the record's account: refused with address_mismatch (step 4), and the session stays not ready.
-	func testAnEoaThatDiffersFromTheRecordIsRefused() {
+	/// The payload's account is not compared: init answers for the device's own account, and the session is on that account (not the payload's).
+	func testAnEoaThatDiffersFromTheRecordIsNotCompared() {
 		store.keys[account] = keyData
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		BeamioConetChatModule.handleCommand(["type": "init", "reqId": 930, "payload": initPayload(other)], emit: { _ in })
-		XCTAssertTrue(waitForAnswer(930, timeout: 5))
-		XCTAssertEqual(ackErrors(930).first ?? "unanswered", "address_mismatch")
-		XCTAssertEqual(walletStatus(931)?["status"] as? String, "not_ready", "a refused init does not make the session ready")
+		XCTAssertTrue(waitUntil { self.readyCount(930) > 0 }, "init answers for the device's account")
+		XCTAssertTrue(ackErrors(930).isEmpty)
+		XCTAssertEqual(walletStatus(931)?["accountKey"] as? String, account + ":default", "the session is on the device's account")
 	}
 
 	/// A key in the store that does not derive the account: init answers not_ready. No session changes.

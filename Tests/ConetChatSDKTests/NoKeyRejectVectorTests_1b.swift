@@ -63,11 +63,21 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		case sessionWithoutRecord
 	}
 
+	/// The code a state answers for a vector code. A device that never synced (cold start) answers not_ready where the vector says no_key, for the
+	/// commands the gate judges before dispatch. The exempt commands, the status read and the history reads keep the vector code: they answer by their own path.
+	private func expectedCode(_ state: State, _ command: String, _ vector: String) -> String {
+		let answersByOwnPath = BeamioConetChatModule.retiredCommands.contains(command) || BeamioConetChatModule.gateExemptCommands.contains(command)
+			|| BeamioConetChatModule.statusCommands.contains(command) || BeamioConetChatModule.historyParkCommands.contains(command)
+		return state == .coldStart && vector == "no_key" && !answersByOwnPath ? "not_ready" : vector
+	}
+
 	private func enter(_ state: State) {
 		store.keys = [:]
 		switch state {
 		case .coldStart: BeamioConetChatSignBroker.clearSigner()
-		case .sessionWithoutRecord: BeamioConetChatSignBroker.setSignerEoa(accountWithoutKey)
+		case .sessionWithoutRecord:
+			BeamioConetChatSignBroker.setSignerEoa(accountWithoutKey)
+			BeamioNativeAccountPointer.setRunAccountForTests(accountWithoutKey)   // the device has synced to this account; it has no record
 		}
 	}
 
@@ -132,13 +142,13 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		super.tearDown()
 	}
 
-	private func assertNoKeyOnly(_ events: [[String: Any]], reqId: Int, _ id: String) {
+	private func assertNoKeyOnly(_ events: [[String: Any]], reqId: Int, _ id: String, expected: String = "no_key") {
 		XCTAssertEqual(events.count, 1, "\(id): one answer and nothing else (no event, no output)")
 		guard let ack = events.first else { return }
 		XCTAssertEqual(ack["type"] as? String, "ack", id)
 		XCTAssertEqual(ack["reqId"] as? Int, reqId, id)
 		XCTAssertEqual(ack["ok"] as? Bool, false, id)
-		XCTAssertEqual(ack["error"] as? String, "no_key", id)
+		XCTAssertEqual(ack["error"] as? String, expected, id)
 		XCTAssertNil(ack["result"], "\(id): no data is returned")
 	}
 
@@ -191,7 +201,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 				XCTAssertEqual(events.first?["type"] as? String, "ack", "\(id) (\(state))")
 				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(id) (\(state)): reqId echoed")
 				XCTAssertEqual(events.first?["ok"] as? Bool, false, "\(id) (\(state))")
-				XCTAssertEqual(events.first?["error"] as? String, expected, "\(id) (\(state)): the vector code")
+				XCTAssertEqual(events.first?["error"] as? String, expectedCode(state, row["command"] as? String ?? "", expected), "\(id) (\(state)): the vector code")
 				XCTAssertNil(events.first?["result"], "\(id) (\(state)): no data is returned")
 			}
 			XCTAssertEqual(store.writes, 0, "nothing is written in \(state)")
@@ -251,9 +261,11 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 			}
 		}
 		enter(.coldStart)
-		for (index, name) in ["historyOpenConversation", "clearIdentity"].enumerated() {
+		// The history read answers no_key by its own G0 path; clearIdentity is judged by the gate, which has never synced, so not_ready.
+		let expectations = [("historyOpenConversation", "no_key"), ("clearIdentity", "not_ready")]
+		for (index, (name, code)) in expectations.enumerated() {
 			let reqId = 3010 + index
-			assertNoKeyOnly(dispatch(["type": name, "reqId": reqId]), reqId: reqId, name)
+			assertNoKeyOnly(dispatch(["type": name, "reqId": reqId]), reqId: reqId, name, expected: code)
 		}
 		XCTAssertTrue(store.keys.isEmpty)
 	}
@@ -312,7 +324,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 				let reqId = 5100 + index
 				let events = dispatch(["type": control.0, "reqId": reqId, "payload": control.1])
 				XCTAssertEqual(events.count, 1, "\(control.0) (\(state)): one answer")
-				XCTAssertEqual(events.first?["error"] as? String, control.2, "\(control.0) (\(state))")
+				XCTAssertEqual(events.first?["error"] as? String, expectedCode(state, control.0, control.2), "\(control.0) (\(state))")
 				XCTAssertEqual(events.first?["reqId"] as? Int, reqId, "\(control.0) (\(state)): reqId echoed")
 				let seen = String(describing: events)
 				XCTAssertFalse(seen.contains(secret), "\(control.0): the private key value is not echoed")
@@ -418,9 +430,9 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 				let expected = Self.pub9Expectations[id] ?? (row["expectCode"] as? String ?? "")
 				let events = dispatch(body(for: row, reqId: 9000 + index))
 				let answer = events.first?["error"] as? String ?? "?"
-				if answer != expected { differing.insert(id) }
+				if answer != expectedCode(state, row["command"] as? String ?? "", expected) { differing.insert(id) }
 				if Self.knownNoKeyDifferences.contains(id) {
-					XCTAssertEqual(answer, "no_key", "\(id) (\(state)): the known difference, iOS answers no_key")
+					XCTAssertEqual(answer, expectedCode(state, row["command"] as? String ?? "", "no_key"), "\(id) (\(state)): the known difference, iOS answers no_key (not_ready when it never synced)")
 				}
 			}
 		}

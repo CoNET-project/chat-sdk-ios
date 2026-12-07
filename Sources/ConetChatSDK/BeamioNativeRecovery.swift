@@ -76,8 +76,7 @@ public enum BeamioNativeRecovery {
 		guard key.count == 32, BeamioNativeEthSigner.isValidKey([UInt8](key)),
 		      let derived = BeamioNativeEthSigner.address(privateKey: [UInt8](key))?.lowercased(), derived == account
 		else { return nil }
-		BeamioNativeAccountPointer.set(derived)
-		guard BeamioNativeAccountPointer.get() == derived else { return nil }
+		// native recovery does not write the persistent pointer; only pwaWalletSync does.
 		return derived
 	}
 
@@ -242,11 +241,13 @@ public enum BeamioNativeRecovery {
 		else { return .failed(.recordInvalid) }
 
 		// Steps 8 to 10: derivation, the existing-key check, write and read-back, in the shared import path.
-		switch BeamioNativeKeyImport.importRecoveryPhrase(text: phrase, expectedEoa: "", store: store) {
+		// the account comes from the import's own report, not from the persistent pointer (which this path no longer writes).
+		let report = BeamioNativeKeyImport.importRecoveryPhraseReport(text: phrase, expectedEoa: "", store: store)
+		switch report.outcome {
 		case .imported:
 			// Only `ok` clears the PIN failure count.
 			if case .account = path { attempts.save(failures: 0, lastFailure: nil) }
-			let account = BeamioNativeAccountPointer.get()
+			guard let account = report.eoa, !account.isEmpty else { return .failed(.writeFailed) }
 			return .ok(eoa: account)
 		case .alreadyPresent: return .failed(.alreadyExists)
 		case .invalidMnemonic, .invalidKey, .invalidFormat, .addressMismatch, .cancelled: return .failed(.recordInvalid)

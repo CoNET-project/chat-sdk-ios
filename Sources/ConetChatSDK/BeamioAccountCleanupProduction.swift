@@ -144,7 +144,7 @@ enum BeamioAccountCleanupProduction {
 		// One reading of the pointer and the address derived from that same value, so that an account switch between two reads cannot split them. The derived address is nil when the
 		// pointer is empty, the key record of that account is not readable as present, or the key cannot be read.
 		func snapshot() -> (pointer: String, derived: String?) {
-			let pointer = BeamioNativeAccountPointer.get()
+			let pointer = BeamioNativeAccountPointer.persisted()
 			guard !pointer.isEmpty, keyStore.keyRecordState(eoa: pointer) == .present,
 			      case .success(let address) = BeamioNativeWallet.withAccountKeyUnchecked(eoa: pointer, { BeamioNativeEthSigner.address(privateKey: $0) }) else { return (pointer, nil) }
 			return (pointer, address)
@@ -152,6 +152,9 @@ enum BeamioAccountCleanupProduction {
 		return BeamioAccountCleanup.Environment(
 			gatePassed: {
 				guard BeamioConetChatModule.nativeGate() == .g2, BeamioConetChatModule.recordAccount() != nil else { return false }
+				// a run account that differs from the persistent one (its persist failed) stops the silent cleanup: the persistent account's data stays.
+				let run = BeamioNativeAccountPointer.runAccount()
+				guard run.isEmpty || run == BeamioNativeAccountPointer.persisted() else { return false }
 				return true
 			},
 			activeSnapshot: { snapshot() },

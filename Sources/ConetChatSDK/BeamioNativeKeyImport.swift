@@ -211,7 +211,7 @@ public enum BeamioNativeKeyImport {
 			case .badRequest: return .invalidKey
 			case .failed: return .writeFailed
 			}
-			if setPointer { BeamioNativeAccountPointer.set(eoa) }
+			// no pointer write here; only pwaWalletSync writes the persistent pointer.
 			return .imported
 		}
 		// (a): the intent, written first, once the check has passed.
@@ -261,8 +261,7 @@ public enum BeamioNativeKeyImport {
 		}
 		// After the commit the intent is removed. A failed removal is not an import failure: the reconciliation finds the commit and removes it.
 		_ = items.deleteItem(.intent, eoa: eoa)
-		// The creation passes setPointer false and writes the pointer with the checked write and read-back (25.52Y.163 第 12(d) 項).
-		if setPointer { BeamioNativeAccountPointer.set(eoa) }
+		// no pointer write here (the creation and restore paths never wrote it either; only pwaWalletSync does).
 		return .imported
 	}
 

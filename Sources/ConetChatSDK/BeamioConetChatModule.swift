@@ -338,6 +338,8 @@ public enum BeamioConetChatModule {
 	/// The account whose native record is on this device, when that record is present (the device pointer).
 	static func recordAccount() -> String? {
 		let account = BeamioNativeAccountPointer.get()
+		// an account of this run whose record is not persisted yet (the persist failed) is still the record account when its key is unlocked.
+		if !account.isEmpty, account == BeamioNativeAccountPointer.runAccount(), BeamioCipherUnlock.isUnlocked(eoa: account) { return account }
 		// The record account is the account of an existing mnemonic record, readable or not (hasRecord reads the mnemonic items only). A private key or
 		// an address alone is not a record here: with none, the gate is G0 (no_key), 2026-11-17 startup classification.
 		guard !account.isEmpty, BeamioNativeWallet.hasRecord(eoa: account) else { return nil }
@@ -358,27 +360,6 @@ public enum BeamioConetChatModule {
 		return .g1
 	}
 
-	/// `init` in G1 (spec, step 4): the payload EOA must equal the record. A private-key field is left to `init`
-	/// itself, which refuses it, so the field check is not repeated here.
-	/// The EOA rules of `init` at G1 and G2, before any key is read. nil when the request names the record's account.
-	/// A forbidden key is not judged here: handleInit refuses it first. Public fields at the top of the payload, with no identity
-	/// object, are missing_identity. An identity object without an EOA, or a payload with no EOA at all, is address_mismatch. An EOA
-	/// that is not the canonical lower-case form is bad_identity, and is not compared. Another account is address_mismatch.
-	static func initGateRefusal(_ body: [String: Any], account: String) -> String? {
-		let payload = (body["payload"] as? [String: Any]) ?? [:]
-		if identityForbiddenField(in: payload) != nil { return nil }
-		guard let identity = payload["identity"] as? [String: Any] else {
-			let topLevel = ["eoa", "eoaAddress", "pgpPublicKeyArmored", "ownRouteArmoredPublicKey"]
-			return topLevel.contains(where: { payload[$0] != nil }) ? "missing_identity" : "address_mismatch"
-		}
-		guard let raw = (identity["eoa"] as? String) ?? (identity["eoaAddress"] as? String) else {
-			return "address_mismatch"
-		}
-		guard let canonical = identityEoa(raw) else { return "bad_identity" }
-		return canonical == account ? nil : "address_mismatch"
-	}
-
-
 	/// The gate refusal of a command before dispatch (spec, steps 2 to 4): `no_key` at G0, and `not_ready` at G1 for every command but
 	/// `init`. nil when the command goes on to its own checks. The retired, exempt and status sets are never refused here. The record commands are not
 	/// exempt: BeamioShellRecord judges them. The answer of a refusal is `{type: "ack", reqId, ok: false, error}`, nothing else.
@@ -388,7 +369,8 @@ public enum BeamioConetChatModule {
 		// The primary path (automatic redo at process start, (c)) is not implemented yet, so this fallback is the only redo route for now.
 		// The vectors G0-CLR-PENDING and G1-CLR-PENDING answer ok: with the marker set, clearIdentity is the redo at G0 and G1.
 		if gate == .g0 || gate == .g1, type == "clearIdentity", BeamioNativeClearPending.isSet() { return nil }
-		if gate == .g0 { return "no_key" }
+		// init is not refused no_key at G0; its own check answers the account (the run account, §2.3).
+		if gate == .g0, type != "init" { return "no_key" }
 		// walletCredential is available at G1 and G2 (第 4 項 (d);): its own checks answer the rest.
 		if gate == .g1, type != "init", type != "walletCredential", !historyParkCommands.contains(type) { return "not_ready" }
 		return nil
@@ -789,11 +771,13 @@ public enum BeamioConetChatModule {
 
 #if BEAMIO_TEST_HOOKS
 	/// Test hook only (not called by the app): sets the device record account and whether this session has completed `init`.
-	static func setNativeGateForTests(account: String?, sessionReady: Bool) {
+	/// `synced`: true sets this run's account as an accepted `pwaWalletSync` does (the gate passes); false leaves the run unsynced with only the persistent pointer.
+	static func setNativeGateForTests(account: String?, sessionReady: Bool, synced: Bool = true) {
 		accountCreateLock.lock()
 		finishedAccountCreateKeys.removeAll()
 		accountCreateLock.unlock()
 		if let account { BeamioNativeAccountPointer.set(account) } else { BeamioNativeAccountPointer.clear() }
+		if let account, synced { BeamioNativeAccountPointer.acceptRun(account) } else { BeamioNativeAccountPointer.dropRun() }
 		lock.lock()
 		if let account, sessionReady {
 			let s = Session()
@@ -934,6 +918,17 @@ public enum BeamioConetChatModule {
 					break
 				}
 			}
+			// until this run has accepted a `pwaWalletSync`, no gated command reads any record. It answers a bare
+			// `not_ready`, except the history reads (parked until the session is ready), a pending clear (its redo continues), and an init that carries a
+			// forbidden key field (refused by init itself with key_over_bridge_refused).
+			let payloadForGate = (body["payload"] as? [String: Any]) ?? [:]
+			let mayProceedWithoutRun = historyParkCommands.contains(type)
+				|| (type == "clearIdentity" && BeamioNativeClearPending.isSet())
+				|| (type == "init" && identityForbiddenField(in: payloadForGate) != nil)
+			if BeamioNativeAccountPointer.runAccount().isEmpty, !mayProceedWithoutRun {
+				refuse("not_ready")
+				return
+			}
 			// spec: judged before dispatch and before the payload is read (T-155, T-160).
 			let gate = nativeGate()
 			// 25.52Y.90: the G0 answer of identityPublic carries kPresent when the capability pair is declared.
@@ -986,17 +981,10 @@ public enum BeamioConetChatModule {
 				}
 				return
 			}
-			// init at G1 and G2 is judged on its EOA before any key is read.
-			// A stored record that cannot be read answers not_ready at G2 (the storage-derived Locked state).
-			if type == "init", gate == .g1 || gate == .g2, let account = recordAccount() {
-				if gate == .g2, BeamioNativeWallet.storageDerivedLocked(eoa: account) {
-					refuse("not_ready")
-					return
-				}
-				if let refusal = initGateRefusal(body, account: account) {
-					refuse(refusal)
-					return
-				}
+			// init no longer compares the requested account. A stored record that cannot be read answers not_ready at G2 (storage-derived Locked).
+			if type == "init", gate == .g2, let account = recordAccount(), BeamioNativeWallet.storageDerivedLocked(eoa: account) {
+				refuse("not_ready")
+				return
 			}
 		}
 		switch type {
@@ -1179,10 +1167,19 @@ public enum BeamioConetChatModule {
 			ackFailure(reqId, error: "key_over_bridge_refused", extra: ["field": field])
 			return
 		}
+		// the account of this init is this run's account, accepted from the page's pwaWalletSync. The request's identity
+		// does not name it. Empty only when the run's account was dropped after the gate (then the init is not_ready).
+		let sessionAccount = BeamioNativeAccountPointer.runAccount()
+		guard !sessionAccount.isEmpty else {
+			initStageLog(reqId, "sessionAccount", "exit=not_ready")
+			initAnswerLog(reqId, ok: false, code: "not_ready", since: initStarted)
+			ack(reqId, ok: false, error: "not_ready")
+			return
+		}
 		var capabilityAccount: String?
 		if capabilities.contains(identityNativeKeysCapability) {
 			let outcome = identityProvisionOutcome(
-				payload: payload, route: .initNested, readyFor: { _ in false }, capabilities: capabilities
+				payload: payload, route: .initNested, readyFor: { _ in false }, capabilities: capabilities, sessionAccount: sessionAccount
 			)
 			if outcome["ok"] as? Bool != true {
 				let error = outcome["error"] as? String ?? "error"
@@ -1197,8 +1194,7 @@ public enum BeamioConetChatModule {
 			capabilityAccount = (outcome["eoa"] as? String) ?? ""
 			initStageLog(reqId, "identityProvision", "result=ok")
 		}
-		let identityRaw = payload["identity"] as? [String: Any]
-		let idEoa = normalizeAddress(String(identityRaw?["eoaAddress"] as? String ?? identityRaw?["eoa"] as? String ?? ""))
+		let idEoa = sessionAccount
 		// at G2 an init for the session's own account is idempotent. It answers the ready event once and
 		// changes nothing: no key is read, no session is replaced and no listen is restarted.
 		if let running = currentSession(), running.ready, !idEoa.isEmpty, running.eoa == idEoa {
@@ -1215,19 +1211,7 @@ public enum BeamioConetChatModule {
 		// Y.163 第 4 至 8 項: several native keys and no account pointer are chosen silently here, the first by creation time, and the pointer is
 		// written and read back. A choice that cannot be decided is not_ready, unreadable; nothing is written, deleted or created.
 		// Seventh item (project 2026-12-04): the unreadable exit carries its category in `reason` (a code only). walletStatus answers the same wallet as unreadable.
-		let selection = BeamioNativeSilentSelect.runWithReason(store: BeamioNativeWallet.keyStore)
-		switch selection.decision {
-		case .unreadable:
-			let category = selection.reason ?? "unclassified"
-			initStageLog(reqId, "silentSelect", "exit=unreadable reason=\(category)")
-			initAnswerLog(reqId, ok: false, code: "not_ready", since: initStarted)
-			ackFailure(reqId, error: "not_ready", extra: ["reason": category])
-			return
-		case .selected:
-			initStageLog(reqId, "silentSelect", "result=selected")
-		case .none, .single, .pointerKept:
-			break
-		}
+		// init no longer chooses the account silently or writes the pointer. The silent selection is not run here.
 		if let account = capabilityAccount {
 			let keyCheckDetail = identityKeyCheckWithReason(eoa: account)
 			let keyCheck = keyCheckDetail.check
@@ -1301,6 +1285,7 @@ public enum BeamioConetChatModule {
 			session?.history = nil
 			session?.localStore?.lock()
 			s = Session()
+			s.eoa = sessionAccount
 			BeamioVoiceEphemeral.clearAll()
 			// D74续7 (D98 condition 2): a retained call survives a re-init of the same account. Android clears the call stage only on an account change
 			// (VoiceV4CallStage.clear at BeamioConetChatModule.kt:889). Account isolation (isolateSession) and destroy clear it as well.
@@ -1312,9 +1297,7 @@ public enum BeamioConetChatModule {
 		}
 		DispatchQueue.main.async { pauseOwed = false }
 
-		if let identity = payload["identity"] as? [String: Any] {
-			applyInitIdentity(identity, to: s, attached: attach)
-		}
+		// the request's public key, route and mailbox are not adopted. The record of this account is read below.
 		// The PGP record of the account this identity names; before an EOA is known, the native account pointer's.
 		let pgpOwner = s.eoa.isEmpty ? BeamioNativeAccountPointer.get() : normalizeAddress(s.eoa)
 		if !attach, s.ownRouteArmoredPublicKey.isEmpty {
@@ -1324,6 +1307,13 @@ public enum BeamioConetChatModule {
 				if s.mailboxIp.isEmpty { s.mailboxIp = kc.mailboxIp }
 				if s.eoa.isEmpty { s.eoa = normalizeAddress(kc.eoa) }
 			}
+		}
+		// a `pwaWalletSync` that accepted another account while this init ran ends it as not_ready; the other account's data is not entered.
+		guard BeamioNativeAccountPointer.runAccount() == sessionAccount else {
+			initStageLog(reqId, "enterIdentity", "exit=not_ready reason=account_changed")
+			initAnswerLog(reqId, ok: false, code: "not_ready", since: initStarted)
+			ack(reqId, ok: false, error: "not_ready")
+			return
 		}
 		// (1): the account is entered first. A switch that cannot clear the old inbox closes the chat module for this account.
 		if !enterIdentity(s.eoa) {
@@ -1390,7 +1380,7 @@ public enum BeamioConetChatModule {
 		initStageLog(reqId, "keyPresent", "result=\(keyPresent)")
 		if keyPresent {
 			// init writes the pointer only when it is empty, the native enumeration holds exactly one valid key, and that key is the init EOA.
-			if BeamioShellRecord.initMayWritePointer(eoa: s.eoa) { BeamioNativeAccountPointer.set(s.eoa) }
+			// init does not write the persistent pointer; only pwaWalletSync does.
 		} else {
 			emitEvent(["type": "event:log", "level": "warn", "message": "wallet key missing: library stays locked"])
 		}
@@ -1411,16 +1401,6 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-
-	static func applyInitIdentity(_ identity: [String: Any], to session: Session, attached: Bool) {
-		session.eoa = normalizeAddress(String(identity["eoaAddress"] as? String ?? identity["eoa"] as? String ?? ""))
-		session.pgpPublicKeyArmored = identity["pgpPublicKeyArmored"] as? String ?? ""
-		// An attached native listen already owns the route and mailbox. The page may hold a stale snapshot.
-		guard !attached else { return }
-		session.ownRouteArmoredPublicKey = identity["ownRouteArmoredPublicKey"] as? String
-			?? identity["routePublicKeyArmored"] as? String ?? ""
-		session.mailboxIp = identity["mailboxIp"] as? String ?? ""
-	}
 
 	/// The launch id of this process: random, made once on first use. It ties the ack lines of one launch together. It carries no device or account value.
 	static let initLaunchId: String = String(UUID().uuidString.prefix(8))
@@ -2054,8 +2034,10 @@ public enum BeamioConetChatModule {
 				if marked {
 					traceClear("marker")
 					// the pointer goes only when it names an account of this clear (a redo of X never clears the pointer of another account Y)
-					let pointerNow = BeamioNativeAccountPointer.get()
+					// the persistent pointer decides; this run's account goes with it when the clear names it.
+					let pointerNow = BeamioNativeAccountPointer.persisted()
 					if pointerNow.isEmpty || owners.contains(pointerNow) { BeamioNativeAccountPointer.clear() }
+					else if owners.contains(BeamioNativeAccountPointer.runAccount()) { BeamioNativeAccountPointer.dropRun() }
 					traceClear("pointer")
 					BeamioNativeClearPending.clear()
 					// r5 section 1: a completed clear drains the CLEAR waits
@@ -2212,7 +2194,8 @@ public enum BeamioConetChatModule {
 
 	private static func clearOwners(signer: String) -> [String] {
 		var owners: [String] = []
-		for candidate in [signer, BeamioNativeAccountPointer.get()] {
+		// both the run account and the persistent one are candidates, so a failed persist never leaves the other account's owner out.
+		for candidate in [signer, BeamioNativeAccountPointer.get(), BeamioNativeAccountPointer.persisted()] {
 			let account = candidate.lowercased()
 			guard !account.isEmpty, !owners.contains(account) else { continue }
 			owners.append(account)
@@ -2338,7 +2321,8 @@ public enum BeamioConetChatModule {
 		payload p: [String: Any],
 		route: IdentityRoute = .provision,
 		readyFor: (String) -> Bool,
-		capabilities: [String]
+		capabilities: [String],
+		sessionAccount: String? = nil
 	) -> [String: Any] {
 		if let field = identityForbiddenField(in: p) {
 			return ["ok": false, "error": "key_over_bridge_refused", "field": field]
@@ -2346,6 +2330,25 @@ public enum BeamioConetChatModule {
 		// Rule 0a runs after the three detections above (notice 30): a non-canonical key name is bad_identity, with the field.
 		if let field = identityNonCanonicalKeyField(in: p) {
 			return ["ok": false, "error": "bad_identity", "field": field]
+		}
+		// an init answers for this run's account. The request's identity is not required and its account is not read;
+		// a public key or route it does carry must still be a PGP public armor (bad_identity otherwise).
+		if route == .initNested, let account = sessionAccount {
+			let nested = (p["identity"] as? [String: Any]) ?? [:]
+			if let pub = nested["pgpPublicKeyArmored"] {
+				guard let armor = pub as? String, identityPGPPublicArmorAccepted(armor) else { return ["ok": false, "error": "bad_identity"] }
+			}
+			if let route = nested["ownRouteArmoredPublicKey"] {
+				guard let armor = route as? String, identityPGPPublicArmorAccepted(armor) else { return ["ok": false, "error": "bad_identity"] }
+			}
+			switch identityProvisionAnswer(eoa: account, ready: readyFor(account), capabilities: capabilities) {
+			case .ready(let ready, let answered):
+				return ["ok": true, "ready": ready, "eoa": answered]
+			case .legacyPresent:
+				return ["ok": true, "present": true]
+			case .legacyMissing:
+				return ["ok": false, "error": "no_key"]
+			}
 		}
 		let source: [String: Any]
 		switch route {
@@ -5494,7 +5497,9 @@ public enum BeamioConetChatModule {
 	/// The shell's entry for an offer the shell verified before the SDK ran (the push cold start). The account is the inbox owner. The verdict is
 	/// announced through `callKeyVerdictObserver`; with no account the verdict is unconfirmed.
 	public static func beginIncomingCallKeyJudgement(callId: String, sessionId: String, callerEoa: String) {
-		guard case .account(let local) = BeamioInboxOwner.read() else {
+		// the local account is the current pointer (this run's account, else the persistent one), not the inbox owner.
+		let local = BeamioNativeAccountPointer.get()
+		guard !local.isEmpty else {
 			announceCallKeyVerdict(.unconfirmed, localEoa: "", callId: callId, sessionId: sessionId, from: callerEoa, offerCreatedAt: nil)
 			return
 		}

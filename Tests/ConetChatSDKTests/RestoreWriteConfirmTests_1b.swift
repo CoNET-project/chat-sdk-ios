@@ -97,7 +97,7 @@ final class RestoreWriteConfirmTestsIndependent: XCTestCase {
 	func testRestoreConfirmSetsThePointerToTheRestoredAccount() {
 		XCTAssertEqual(restoreWrite(phraseA), .ok(eoa: eoa(phraseA)))
 		XCTAssertEqual(BeamioNativeRestore.restoreConfirm(eoa: eoa(phraseA), userExplicit: true, store: store), .ok(eoa: eoa(phraseA)))
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoa(phraseA))
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the restore does not write the pointer; the page's pwaWalletSync does")
 	}
 
 	// 第 28(d)4: a confirm for an account with no valid entry is not_ready, and the pointer is unchanged.
@@ -141,7 +141,7 @@ final class RestoreWriteConfirmTestsIndependent: XCTestCase {
 		XCTAssertTrue(store.writeItem(.commit, eoa: eoa(phraseA), value: Data(#"{"v":1}"#.utf8)))
 		XCTAssertEqual(BeamioNativeRestore.restoreConfirm(eoa: eoa(phraseA), userExplicit: true, store: store), .ok(eoa: eoa(phraseA)))
 		XCTAssertEqual(marker(phraseA), .absent, "a verified confirm clears the mark")
-		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoa(phraseA))
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), "", "the confirm does not write the pointer")
 	}
 
 	// 第 28(d)2 (project ruling): a retry of the same restore that verifies clears the mark, and answers already_exists with nothing written.

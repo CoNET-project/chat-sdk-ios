@@ -178,7 +178,11 @@ enum BeamioPwaWalletSync {
 		// r1 (decision 5): the device account follows the account that was saved. A pointer that cannot be confirmed is storage_write, and nothing is rolled back.
 		let written = outcome == .updated || outcome == .idempotent
 		if written, let seq { recordAccepted(seq) }
-		let pointerOK = written ? switchDevicePointer(derived.eoa) : true
+		// the account this run takes is the one the page sent, whether or not the write persisted. `before` is taken first.
+		let before = BeamioNativeAccountPointer.get()
+		if outcome != .badRequest { BeamioNativeAccountPointer.acceptRun(derived.eoa) }
+		let pointerOK: Bool
+		if outcome == .badRequest { pointerOK = true } else if written { pointerOK = switchDevicePointer(derived.eoa, before: before) } else { pointerOK = changeRunAccount(from: before, to: derived.eoa) }
 		// D117c2 (SPEC-v2 section 2 steps 6 and 7): the key of the phrase is held for the session whatever the write result, after the pointer switch. The snapshot
 		// is judged again only when the write went through.
 		var held = [UInt8](derived.key)
@@ -243,8 +247,12 @@ enum BeamioPwaWalletSync {
 		BeamioPwaPreread.afterWrite(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: BeamioNativeWallet.keyStore)
 		let written = saved == .updated || saved == .idempotent
 		if written, let seq { recordAccepted(seq) }
+		// the run takes the owner of the accepted envelope, whether or not it persisted. `before` is taken first.
+		let before = BeamioNativeAccountPointer.get()
+		if saved != .badRequest { BeamioNativeAccountPointer.acceptRun(owner) }
 		// the device account follows the account of the saved envelope. A pointer that cannot be confirmed is storage_write, and nothing is rolled back.
-		let pointerOK = written ? switchDevicePointer(owner) : true
+		let pointerOK: Bool
+		if saved == .badRequest { pointerOK = true } else if written { pointerOK = switchDevicePointer(owner, before: before) } else { pointerOK = changeRunAccount(from: before, to: owner) }
 		// D117c2 (SPEC-v2 section 2 steps 6 and 7): the key of the opened phrase is held in process memory whatever the write result (never stored). The older device
 		// copies are retired, and the snapshot is judged again, only when the envelope was written.
 		if let key = sessionKey { BeamioCipherUnlock.hold(eoa: owner, key: key) }
@@ -268,10 +276,28 @@ enum BeamioPwaWalletSync {
 
 	/// r1 (decision 5): after a sync saves an account, the device account pointer names that account (the same pointer write as an import: a change of account ends the
 	/// other accounts' sessions). False when the pointer cannot be written and read back as the account; the saved record is kept, and the answer says so.
-	static func switchDevicePointer(_ eoa: String) -> Bool {
+	/// `before` is this run's account before the sync was accepted (taken before `acceptRun`). The comparison is with the
+	/// persistent value, so a run that already holds the account still writes the pointer. The account-switch lock fires once: `writeChecked` locks when the
+	/// pointer changes, and otherwise this path locks when this run's account changed.
+	static func switchDevicePointer(_ eoa: String, before: String) -> Bool {
 		let target = eoa.lowercased()
-		if BeamioNativeAccountPointer.get() == target { return true }
-		return BeamioNativeAccountPointer.writeChecked(target) == .written
+		if BeamioNativeAccountPointer.persisted() == target {
+			lockForRunChange(from: before, to: target)
+			return true
+		}
+		if BeamioNativeAccountPointer.writeChecked(target) == .written { return true }
+		lockForRunChange(from: before, to: target)
+		return false
+	}
+
+	/// : the record of the accepted sync did not persist, so the pointer is not written. The run still changed account, so the lock fires once when it did.
+	static func changeRunAccount(from before: String, to eoa: String) -> Bool {
+		lockForRunChange(from: before, to: eoa.lowercased())
+		return true
+	}
+
+	private static func lockForRunChange(from before: String, to target: String) {
+		if before.lowercased() != target { BeamioPasscodeSession.shared.lockAll(reason: .accountSwitch) }
 	}
 
 	/// r1 (decision 5): the warm-up of an account whose mnemonic the SDK holds now (a plaintext, or an envelope the passcode opened). The SDK does it on its own; the shell

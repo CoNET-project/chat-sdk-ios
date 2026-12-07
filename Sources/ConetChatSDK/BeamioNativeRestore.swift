@@ -109,9 +109,7 @@ enum BeamioNativeRestore {
 		let inventory = BeamioNativeMnemonicInventory.read(store: store)
 		if inventory.readFailed { return answer(.notReady) }
 		guard inventory.state(of: eoa) == .valid else { return answer(.notReady) }
-		switch BeamioNativeAccountPointer.writeChecked(eoa) {
-		case .written: return answer(.ok(eoa: eoa))
-		case .mismatch, .unreadable: return answer(.notReady)
-		}
+		// restore does not write the persistent pointer; only pwaWalletSync does.
+		return answer(.ok(eoa: eoa))
 	}
 }

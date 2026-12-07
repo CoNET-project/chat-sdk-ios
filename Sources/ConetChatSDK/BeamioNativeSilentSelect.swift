@@ -78,26 +78,6 @@ enum BeamioNativeSilentSelect {
 		                        probeFailed: BeamioResidueProbe.probe() == .failed, current: followed)
 	}
 
-	/// The live decision for `init`: reads the inventory, the pointer and the residue probe, decides, and for a selection writes the pointer and
-	/// reads it back (Y.163 第 8 項). A failed or mismatched write is unreadable; the pointer is then not known to be set, and the next `init`
-	/// decides again from the same accounts.
-	static func run(store: BeamioChatWalletKeyStoring,
-	                writePointer: (String) -> BeamioNativeAccountPointer.WriteCheck = { BeamioNativeAccountPointer.writeChecked($0) }) -> Decision {
-		runWithReason(store: store, writePointer: writePointer).decision
-	}
-
-	/// `run` with the category of an unreadable outcome. A failed pointer write is `pointer_write_failed`.
-	static func runWithReason(store: BeamioChatWalletKeyStoring,
-	                          writePointer: (String) -> BeamioNativeAccountPointer.WriteCheck = { BeamioNativeAccountPointer.writeChecked($0) })
-	-> (decision: Decision, reason: String?) {
-		let outcome = currentDecision(store: store)
-		guard case .selected(let eoa) = outcome.decision else { return outcome }
-		switch writePointer(eoa) {
-		case .written: return (.selected(eoa), nil)
-		case .mismatch, .unreadable: return (.unreadable, "pointer_write_failed")
-		}
-	}
-
 	/// The outcome of the makeAccount guard (r7 第 12、27、29 項). A creation is the page's explicit command (`userExplicit`) and only appends:
 	/// accounts already held do not refuse it. An unreadable listing or account is `unreadable`; an unlocked session (G2), or an address that
 	/// collides with a valid account, is `alreadyExists`, and nothing is overwritten.

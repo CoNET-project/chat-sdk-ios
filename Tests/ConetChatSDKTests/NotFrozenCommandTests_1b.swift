@@ -62,7 +62,7 @@ final class NotFrozenCommandTestsIndependent: XCTestCase {
 		for name in BeamioNotFrozenCommands.names.sorted() {
 			let events = dispatch(command(name))
 			XCTAssertEqual(events.count, 1, name)
-			XCTAssertEqual(events.first?["error"] as? String, "no_key", name)
+			XCTAssertEqual(events.first?["error"] as? String, "not_ready", name)
 			XCTAssertNil(events.first?["result"], name)
 		}
 	}

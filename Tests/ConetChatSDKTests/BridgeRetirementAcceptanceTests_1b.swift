@@ -27,9 +27,15 @@ final class BridgeRetirementAcceptanceTestsIndependent: XCTestCase {
 		}
 	}
 
+	/// Mark items that are all absent: this test has no commit, intent or mnemonic mark.
+	private struct NoMarks: BeamioNativeMarkReading {
+		func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState { .absent }
+	}
+
 	private let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
 	private var store: Store!
 	private var savedStore: BeamioChatWalletKeyStoring!
+	private var savedMarks: BeamioNativeMarkReading!
 	private var emitted: [[String: Any]] = []
 
 	override func setUp() {
@@ -38,6 +44,9 @@ final class BridgeRetirementAcceptanceTestsIndependent: XCTestCase {
 		savedStore = BeamioNativeWallet.keyStore
 		store = Store()
 		BeamioNativeWallet.keyStore = store
+		// the mark items are read from the device Keychain by default, which keeps records across test runs; this test has no marks
+		savedMarks = BeamioNativeKeySnapshot.markStore
+		BeamioNativeKeySnapshot.markStore = NoMarks()
 		emitted = []
 		BeamioConetChatSignBroker.setSignerEoa(eoa)
 	}
@@ -46,6 +55,7 @@ final class BridgeRetirementAcceptanceTestsIndependent: XCTestCase {
 		NativeAccountPointerIsolation.end()
 		BeamioConetChatSignBroker.clearSigner()
 		BeamioNativeWallet.keyStore = savedStore
+		BeamioNativeKeySnapshot.markStore = savedMarks
 		super.tearDown()
 	}
 
@@ -140,6 +150,7 @@ final class BridgeRetirementAcceptanceTestsIndependent: XCTestCase {
 	// MARK: - Group B: `no_key` and the account (T-155, vectors U-1, U-3, U-5)
 
 	func testWalletAddressIsNoKeyWithoutANativeRecord() {
+		BeamioNativeAccountPointer.setRunAccountForTests(eoa)   // the device has synced to this account; it has no native record
 		let ack = send(["type": "walletAddress", "reqId": 40])
 		XCTAssertEqual(ack?["ok"] as? Bool, false)
 		XCTAssertEqual(ack?["error"] as? String, "no_key")

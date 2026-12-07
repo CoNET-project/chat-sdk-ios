@@ -140,12 +140,21 @@ final class PGPBridgeGroupCTestsIndependent: SecurityFakeTestCase {
 			}
 			let request = try XCTUnwrap(c["request"] as? [String: Any], id)
 			let reqId = try XCTUnwrap(request["reqId"] as? String, id)
-			let restore = arrange(gate: c["gate"] as? String ?? "")
+			let gateName = c["gate"] as? String ?? ""
+			let restore = arrange(gate: gateName)
 			let events = dispatch(request)
 			restore()
 			let acks = events.filter { $0["reqId"] as? String == reqId }
 			XCTAssertEqual(acks.count, 1, "\(id): one answer")
-			let differing = try GroupCVector.differences(row: c, answers: events)
+			// a device that never synced (G0, no pointer) answers not_ready where the vector says no_key
+			var mappedRow = c
+			if gateName == "G0", var expect = c["expect"] as? [String: Any], var expectedAck = expect["ack"] as? [String: Any],
+			   expectedAck["error"] as? String == "no_key" {
+				expectedAck["error"] = "not_ready"
+				expect["ack"] = expectedAck
+				mappedRow["expect"] = expect
+			}
+			let differing = try GroupCVector.differences(row: mappedRow, answers: events)
 			print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
 			XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
 			XCTAssertEqual(events.count, 1, "\(id): no other event")

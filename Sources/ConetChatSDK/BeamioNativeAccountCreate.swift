@@ -143,12 +143,9 @@ public enum BeamioNativeAccountCreate {
 		defer { BeamioNativeWallet.wipe(&phraseBytes) }
 		switch BeamioNativeKeyImport.storeDerivedKey(&key, expectedEoa: eoa, store: store, mnemonic: phraseBytes, setPointer: false) {
 		case .imported:
-			// Y.163 第 12(d) 項: the pointer is set with the checked write and read back. A failed write or read-back is not_ready; the new
-			// key is kept (appended, never deleted), and nothing continues to init.
-			switch BeamioNativeAccountPointer.writeChecked(eoa) {
-			case .written: return .made(Material(eoa: eoa, privateKeyArmor: armor, mnemonicPhrase: words))
-			case .mismatch, .unreadable: BeamioShellRecord.CreationTransactionState.cancel(); return .failed(.notReady)
-			}
+			// creation no longer writes the persistent pointer. The page's pwaWalletSync (after the UI reaches /home) sets the account; the
+			// unfinished-creation exception is answered by the page, not by the native side.
+			return .made(Material(eoa: eoa, privateKeyArmor: armor, mnemonicPhrase: words))
 		case .alreadyPresent: BeamioShellRecord.CreationTransactionState.cancel(); return .failed(.alreadyExists)
 		case .readBackFailed: BeamioShellRecord.CreationTransactionState.cancel(); return .failed(.readBackFailed)
 		default: BeamioShellRecord.CreationTransactionState.cancel(); return .failed(.writeFailed)  // the derived key is valid and unmismatched here; any other result is a write failure

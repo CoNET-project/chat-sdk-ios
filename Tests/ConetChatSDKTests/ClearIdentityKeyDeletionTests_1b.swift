@@ -153,6 +153,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		for (index, gate) in [BeamioConetChatModule.NativeGate.g0, .g1, .g2].enumerated() {
 			BeamioConetChatModule.setNativeGateForTests(account: gate == .g0 ? nil : account, sessionReady: gate == .g2)
 			BeamioNativeAccountPointer.set(account)
+			BeamioNativeAccountPointer.setRunAccountForTests(account)
 			let answer = clearIdentity(1343 + index)
 			XCTAssertEqual(answer?["ok"] as? Bool, false, "\(gate)")
 			XCTAssertEqual(answer?["error"] as? String, "no_key", "\(gate): the gate answers, not unregister_refused")
@@ -207,6 +208,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear() }
 		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))   // the clear of X began
 		BeamioNativeAccountPointer.set(y)                                  // then the pointer was switched to Y (a page provisioning)
+		BeamioNativeAccountPointer.setRunAccountForTests(y)                // the accepted pwaWalletSync of Y: this run is on Y
 		BeamioConetChatSignBroker.setSignerEoa(y)
 		XCTAssertTrue(isKeyOnly(keyOnly, y))
 		let before = keyOnly.keys
@@ -284,9 +286,8 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertFalse(BeamioRecoveryBackupFlag.isRecoveryBackupConfirmed(eoa: account), "the flag goes with the W items")
 	}
 
-	/// A published key-only record is no account. With no current account, clearIdentity answers the gate's no_key
-	/// when the identity_cleared marker reads as set, and also when it is unset, restored, or another key record is present, with no reason. An unreadable or
-	/// malformed marker makes the key-only listing unknown, so the gate answers not_ready. Nothing is deleted or written in any of them.
+	/// A published key-only record is no account. A device that never synced answers not_ready to clearIdentity, whatever the marker says.
+	/// An unreadable or malformed marker is not_ready as well. Nothing is deleted or written in any of them.
 	func testKeyOnlyClearAtG0IsNoKeyOrNotReadyNeverUnregisterRefused() throws {
 		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear() }
 		func run(_ label: String, current: Bool, setup: (MemoryNativeKeyStore) -> Void, expectError: String, expectReason: String?, _ reqId: Int) {
@@ -314,26 +315,26 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 			XCTAssertEqual(k.rawAccounts, rawBefore, "\(label): nothing is written")
 		}
 		// strictly set -> no_key (the gate)
-		run("set", current: false, setup: { XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: $0)) }, expectError: "no_key", expectReason: nil, 1601)
-		// never cleared (unset): the key-only record is no account, so the gate answers no_key
-		run("unset", current: false, setup: { _ in }, expectError: "no_key", expectReason: nil, 1602)
+		run("set", current: false, setup: { XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: $0)) }, expectError: "not_ready", expectReason: nil, 1601)
+		// never cleared (unset): a device that never synced answers not_ready
+		run("unset", current: false, setup: { _ in }, expectError: "not_ready", expectReason: nil, 1602)
 		// unreadable or malformed marker: the key-only listing is unknown, so the gate answers not_ready (retryable). It is never no_key, and nothing is deleted or written.
 		run("unreadable", current: false, setup: { k in
 			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
 			k.failRawReadAccounts = [BeamioIdentityCleared.itemName]
 		}, expectError: "not_ready", expectReason: nil, 1603)
 		run("malformed", current: false, setup: { $0.rawAccounts[BeamioIdentityCleared.itemName] = Data("not json".utf8) }, expectError: "not_ready", expectReason: nil, 1604)
-		// the marker item stays present after a restore lifts the account, so "set" alone proves nothing. A key-only account restored after the clear is still no account: no_key.
+		// the marker item stays present after a restore lifts the account, so "set" alone proves nothing. A device that never synced answers not_ready here too.
 		run("restored after the clear", current: false, setup: { k in
 			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
 			BeamioIdentityCleared.lift(self.account, store: k)
 			XCTAssertTrue(BeamioIdentityCleared.isSetStrict(store: k), "the marker item is still present")
-		}, expectError: "no_key", expectReason: nil, 1606)
+		}, expectError: "not_ready", expectReason: nil, 1606)
 		// another key record the marker does not ignore (a second account on the device): the gate answers, nothing is removed
 		run("another key record", current: false, setup: { k in
 			XCTAssertTrue(BeamioIdentityCleared.record(accounts: [self.account], store: k))
 			k.keys[self.other] = self.keyData
-		}, expectError: "no_key", expectReason: nil, 1607)
+		}, expectError: "not_ready", expectReason: nil, 1607)
 		// A published copy (the legacy walletKey item) that cannot be read is not a key source, so it does not make an account unknown: the gate
 		// answers no_key, and nothing is deleted or written. The earlier key-only refusal that answered "refused" for it is removed. (The held-phrase counterpart is
 		// covered by testHeldMnemonicAccountWithMarkerAndNoPointerAnswersNoKeyAndRemovesNothing.)
@@ -350,7 +351,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 			let keysBefore = k.keys
 			let answer = clearIdentity(id)
 			XCTAssertEqual(answer?["ok"] as? Bool, false, label)
-			XCTAssertEqual(answer?["error"] as? String, "no_key", "\(label): no key source, so the gate answers no_key")
+			XCTAssertEqual(answer?["error"] as? String, "not_ready", "\(label): a device that never synced answers not_ready")
 			XCTAssertNil(answer?["reason"], "\(label): no reason")
 			XCTAssertEqual(k.keys, keysBefore, "\(label): nothing is deleted")
 		}
@@ -383,7 +384,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertFalse(BeamioNativeClearPending.isSet())
 	}
 
-	/// A held phrase account that the identity_cleared marker lists, with no account pointer, answers no_key. The Android store does the same: once the marker
+	/// A held phrase account that the identity_cleared marker lists, with no account pointer (a device that never synced), answers not_ready. Once the marker
 	/// is set and no set was written after it, MnemonicSetStore.current answers Absent, so the gate is G0 (NoKeyGate.gateOf with the store). Nothing is deleted or written.
 	func testHeldMnemonicAccountWithMarkerAndNoPointerAnswersNoKeyAndRemovesNothing() throws {
 		defer { BeamioNativeWallet.keyStore = store; BeamioNativeClearPending.clear(); BeamioNativeKeySnapshot.invalidate() }
@@ -398,7 +399,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		let keysBefore = k.keys, rawBefore = k.rawAccounts
 		let answer = clearIdentity(1610)
 		XCTAssertEqual(answer?["ok"] as? Bool, false, "not ok")
-		XCTAssertEqual(answer?["error"] as? String, "no_key", "the held phrase account answers no_key, as the Android store does")
+		XCTAssertEqual(answer?["error"] as? String, "not_ready", "a device that never synced answers not_ready for the held phrase account")
 		XCTAssertNil(answer?["reason"], "no reason")
 		XCTAssertEqual(k.keys, keysBefore, "nothing is deleted")
 		XCTAssertEqual(k.rawAccounts, rawBefore, "nothing is written")

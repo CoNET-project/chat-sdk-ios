@@ -259,7 +259,7 @@ final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 	func testProvisionIdentityOnlyReportsAStoredKey() {
 		let store = MemoryWalletKeyStore()
 		BeamioConetChatSignBroker.keyStore = store
-		XCTAssertEqual(runBridge(["type": "provisionIdentity", "reqId": 8, "payload": ["eoa": eoa]])?["error"] as? String, "no_key")
+		XCTAssertEqual(runBridge(["type": "provisionIdentity", "reqId": 8, "payload": ["eoa": eoa]])?["error"] as? String, "not_ready")
 		store.keys[eoa] = keyBytes()
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
 		let ack = runBridge(["type": "provisionIdentity", "reqId": 9, "payload": ["eoa": eoa]])

@@ -1933,13 +1933,6 @@ public enum BeamioShellRecord {
 	/// item 1 ((a), `copyKeysOf`): with no native key, a page copy whose profile holds an EOA private key (`privateKeyArmor`) names the
 	/// account, which is that profile's keyID. Only the copies are read; a native key never gives way to them. nil when no copy holds a key, or when the
 	/// copies cannot be listed (the store has no index), or when two accounts' keys are named.
-	/// init may write the account pointer only when the pointer is empty, the native enumeration holds exactly one valid key, and
-	/// that key is the init EOA. With the pointer set, no key, or several keys, init does not write it (AD-30, AD-31).
-	static func initMayWritePointer(eoa: String) -> Bool {
-		guard BeamioNativeAccountPointer.get().isEmpty else { return false }
-		let judged = BeamioNativeWalletStateResolver.current()
-		return judged.state == .present && judged.account == eoa.lowercased()
-	}
 	static func accountOfCopyWithKey(store: ShellRecordStore) -> String? {
 		guard let records = store.copyRecords() else { return nil }
 		var accounts = Set<String>()

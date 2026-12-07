@@ -279,6 +279,7 @@ final class CallKeyListenGateTests: XCTestCase {
 	/// The cold-start entry with a deny: the verdict is announced, and the offer is not in hand.
 	private func coldStartDeny() {
 		_ = BeamioInboxOwner.write(local)
+		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
 		let key = CallKeySynthetic.singleSubkeyKey()
 		chain.exists = true
 		chain.armor = key.armor
@@ -322,6 +323,7 @@ final class CallKeyListenGateTests: XCTestCase {
 
 	func testTheShellEntryReportsTheVerdictOfTheInboxAccount() {
 		_ = BeamioInboxOwner.write(local)
+		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
 		let key = CallKeySynthetic.singleSubkeyKey()
 		chain.exists = true
 		chain.armor = key.armor
@@ -346,6 +348,7 @@ final class CallKeyListenGateTests: XCTestCase {
 	/// The identity clear drops the process-level verdict: a passing verdict kept for the account does not survive the clear, so the accept gate refuses.
 	func testAClearedAccountKeepsNoPassingVerdict() {
 		_ = BeamioInboxOwner.write(local)
+		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		XCTAssertEqual(
 			BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, now: Date()),

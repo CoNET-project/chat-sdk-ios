@@ -135,7 +135,7 @@ final class ShellRecordTransportTests: XCTestCase {
 			XCTAssertNil(BeamioConetChatModule.gateRefusal(type: type, gate: .g1), type)
 			XCTAssertNil(BeamioConetChatModule.gateRefusal(type: type, gate: .g2), type)
 		}
-		XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: "init", gate: .g0), "no_key")
+		XCTAssertNil(BeamioConetChatModule.gateRefusal(type: "init", gate: .g0), "init is judged by its own check at G0, not by the gate table")
 		XCTAssertNil(BeamioConetChatModule.gateRefusal(type: "init", gate: .g1))
 		XCTAssertNil(BeamioConetChatModule.gateRefusal(type: "walletStatus", gate: .g0))
 		XCTAssertNil(BeamioConetChatModule.gateRefusal(type: "hello", gate: .g0))
