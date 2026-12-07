@@ -272,9 +272,10 @@ final class MnemonicCipherSyncTests: XCTestCase {
 	}
 
 	/// MCF3-05 (an envelope whose `eoa` differs from the account the passcode opens).
-	/// pending ruling: the MCF3-05 fixture expects verify_failed, but the record is named by the derived account and the envelope eoa is not compared (J385 E; F-2); the fixture needs an upstream update (J392).
+	/// pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (J385 E), so the
+	/// upstream PWA must regenerate the vector (J392). The fixture file is not edited here.
 	func testMCF305AnEoaThatDiffersFromTheOpenedAccountIsPendingRuling() throws {
-		throw XCTSkip("pending ruling: the MCF3-05 fixture expects verify_failed, but the record is named by the derived account and the envelope eoa is not compared (J385 E; F-2); the fixture needs an upstream update (J392)")
+		throw XCTSkip("pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (J385 E); upstream must regenerate the vector (J392)")
 		// the original assertions are kept for the ruling:
 		// let mismatch = sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])
 		// XCTAssertEqual(errorCode(mismatch), "verify_failed", "the fixture's address-mismatch case")
