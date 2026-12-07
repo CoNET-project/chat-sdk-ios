@@ -174,7 +174,8 @@ public enum AddressPGPChain {
 		return (value, from + length + padding)
 	}
 
-	/// The result of `_pgpKeys(address)`: (string, string, string, bool).
+	/// The result of `_pgpKeys(address)`: (string, string, string, bool). An existing record has its stored text; its key ID may be empty, and the
+	/// caller key judgement decides that answer (`readStored`).
 	static func decodePGPKeysStored(_ data: [UInt8]) -> (pgpKeyID: String, stored: String, exists: Bool)? {
 		guard data.count >= 128, data.count % 32 == 0,
 		      let keyOffset = word(data, at: 0), keyOffset == 128,
@@ -185,14 +186,17 @@ public enum AddressPGPChain {
 		      let (encrypted, encryptedEnd) = decodedString(data, headOffset: 64, minimumOffset: 128), encryptedEnd == data.count,
 		      let existsWord = word(data, at: 96), existsWord == 0 || existsWord == 1,
 		      (existsWord == 0 && keyID.isEmpty && stored.isEmpty && encrypted.isEmpty) ||
-		      (existsWord == 1 && !keyID.isEmpty && !stored.isEmpty)
+		      (existsWord == 1 && !stored.isEmpty)
 		else { return nil }
 		return (keyID, stored, existsWord == 1)
 	}
 
-	/// The result of `_pgpKeys(address)` as bare armor: the stored text must be a registered public key (`bareArmor(fromStored:)`), or nil.
+	/// The result of `_pgpKeys(address)` as bare armor: the stored text must be a registered public key (`bareArmor(fromStored:)`), or nil. The identity
+	/// reads keep requiring a key ID for an existing record; only the caller key judgement reads a record without one.
 	static func decodePGPKeys(_ data: [UInt8]) -> (pgpKeyID: String, publicArmor: String, exists: Bool)? {
-		guard let keys = decodePGPKeysStored(data), let publicArmor = bareArmor(fromStored: keys.stored) else { return nil }
+		guard let keys = decodePGPKeysStored(data), !(keys.exists && keys.pgpKeyID.isEmpty),
+		      let publicArmor = bareArmor(fromStored: keys.stored)
+		else { return nil }
 		return (keys.pgpKeyID, publicArmor, keys.exists)
 	}
 
