@@ -199,7 +199,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	}
 
 	func testChecksumOuterControlWithLowerCaseInnerIsAdmittedOnlyForTheSameSigner() {
-		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: now + 60_000)
+		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: now + 60_000, owner: local)
 		let body = control(type: "voice_call_ringing_v1", from: target, to: local)
 		XCTAssertNil(BeamioVoiceV4InboundAdmission.admit(body, outerFrom: eip55(target), localEoa: local, nowMs: now))
 		XCTAssertEqual(BeamioVoiceV4InboundAdmission.admit(body, outerFrom: eip55(stranger), localEoa: local, nowMs: now), "inner_from_mismatch")
