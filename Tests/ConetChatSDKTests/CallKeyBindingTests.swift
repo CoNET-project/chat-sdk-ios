@@ -326,6 +326,48 @@ final class CallKeyBindingTests: XCTestCase {
 		}
 	}
 
+	// MARK: - unhashed area of the binding signature
+
+	/// The binding of the fixture key `cv`, with its unhashed area replaced by one issuer subpacket that carries `keyID`. The hashed area, the digest
+	/// prefix and the MPIs are kept as they are.
+	private func cvBindingWithIssuer(_ keyID: [UInt8]) throws -> String {
+		try armorChanging("cv") { list in
+			let i = try bindingIndex(list)
+			let body = list[i].body
+			let hashedEnd = 6 + (Int(body[4]) << 8 | Int(body[5]))
+			let unhashedLength = Int(body[hashedEnd]) << 8 | Int(body[hashedEnd + 1])
+			let prefix = hashedEnd + 2 + unhashedLength
+			// The unhashed area: its length (10 octets), then one subpacket of length 9 and type 16 (issuer) with the 8-octet key ID.
+			let issuer: [UInt8] = [0x00, 0x0A, 0x09, 0x10] + keyID
+			list[i].body = Array(body[0 ..< hashedEnd]) + issuer + Array(body[prefix...])
+		}
+	}
+
+	/// The unhashed area is outside the signed data and is not read for the judgement: an issuer that names another key does not change a valid binding.
+	func testTamperingTheUnhashedIssuerDoesNotChangeAValidBinding() throws {
+		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
+		let primaryBody = try XCTUnwrap(list.first { $0.tag == 6 }).body
+		let subkeyBody = try XCTUnwrap(list.first { $0.tag == 14 }).body
+		// The genuine issuer is the primary key ID: the low 64 bits of the primary fingerprint.
+		let primaryHex = Array(fingerprint(of: primaryBody).suffix(16))
+		let genuineKeyId: [UInt8] = stride(from: 0, to: 16, by: 2).compactMap { offset in
+			UInt8(String(primaryHex[offset ..< offset + 2]), radix: 16)
+		}
+		XCTAssertEqual(genuineKeyId.count, 8)
+		let genuine = try cvBindingWithIssuer(genuineKeyId)
+		let forged = try cvBindingWithIssuer([0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x11, 0x22, 0x33])
+		let expected = fingerprint(of: subkeyBody)
+		for text in [genuine, forged] {
+			XCTAssertEqual(result(text), .fingerprint(expected))
+			XCTAssertEqual(pinnedResult(text), .verified)
+			chain.exists = true
+			chain.armor = text
+			chain.keyID = try cvKeyId()
+			_ = BeamioCallKeyStore.remove(eoa: local)
+			XCTAssertEqual(judge(), .passFirstContact)
+		}
+	}
+
 	// MARK: - an algorithm or hash this device does not support: unconfirmed
 
 	func testAnUnsupportedSignatureAlgorithmIsUnsupported() throws {
