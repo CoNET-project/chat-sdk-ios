@@ -31,7 +31,8 @@ enum BeamioPGPBinding {
 		let hashedEnd = 6 + (Int(signature[4]) << 8 | Int(signature[5]))
 		guard signature.count >= hashedEnd + 2 else { return .invalid }
 		let unhashedLength = Int(signature[hashedEnd]) << 8 | Int(signature[hashedEnd + 1])
-		let mpiStart = hashedEnd + 2 + unhashedLength + 2
+		let prefixOffset = hashedEnd + 2 + unhashedLength
+		let mpiStart = prefixOffset + 2
 		guard let r = mpi(signature, at: mpiStart), let s = mpi(signature, at: r.next), s.next == signature.count,
 		      let point = publicPoint(primary), let key = try? Curve25519.Signing.PublicKey(rawRepresentation: Data(point))
 		else { return .invalid }
@@ -39,6 +40,8 @@ enum BeamioPGPBinding {
 		guard r.value.count <= 32, s.value.count <= 32 else { return .invalid }
 		let input = hashedInput(primary: primary, subkey: subkey, hashed: Array(signature[0 ..< hashedEnd]))
 		guard let digest = digest(algorithm: signature[3], of: input) else { return .unsupported }
+		// The two-octet digest prefix (RFC 4880 §5.2.3.2) is the first two octets of the digest. It sits outside the signed values, so it is compared here.
+		guard Array(digest.prefix(2)) == Array(signature[prefixOffset ..< mpiStart]) else { return .invalid }
 		let rs = Data(leftPadded(r.value) + leftPadded(s.value))
 		return key.isValidSignature(rs, for: digest) ? .valid : .invalid
 	}
@@ -51,13 +54,22 @@ enum BeamioPGPBinding {
 		return Array(mpi.value.dropFirst())
 	}
 
-	/// An MPI at `offset`: its value octets and the offset after it, or nil when the octets run past the end.
+	/// An MPI at `offset`: its value octets and the offset after it, or nil when the octets run past the end or the bit count is not the value's bit
+	/// length. The bit count is part of the signature packet but outside the signed data, so a count that does not match is rejected here.
 	private static func mpi(_ bytes: [UInt8], at offset: Int) -> (value: [UInt8], next: Int)? {
 		guard offset >= 0, offset + 2 <= bytes.count else { return nil }
 		let bits = Int(bytes[offset]) << 8 | Int(bytes[offset + 1])
 		let length = (bits + 7) / 8
 		guard length <= bytes.count, offset + 2 + length <= bytes.count else { return nil }
-		return (Array(bytes[(offset + 2) ..< (offset + 2 + length)]), offset + 2 + length)
+		let value = Array(bytes[(offset + 2) ..< (offset + 2 + length)])
+		guard bitLength(value) == bits else { return nil }
+		return (value, offset + 2 + length)
+	}
+
+	/// The number of bits up to and including the most significant set bit of `value`; 0 when every octet is zero.
+	private static func bitLength(_ value: [UInt8]) -> Int {
+		guard let first = value.firstIndex(where: { $0 != 0 }) else { return 0 }
+		return (value.count - first - 1) * 8 + (8 - value[first].leadingZeroBitCount)
 	}
 
 	/// The 32-octet form of an EdDSA integer, left-padded with zeros. Longer values are not a valid Ed25519 integer.

@@ -166,6 +166,25 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(result(text), .notUsable)
 	}
 
+	/// Every one-byte flip in the binding signature's hashed subpackets, its unhashed length, its digest prefix or its signature values makes the binding
+	/// not usable. Each flip is a fresh copy of the fixture, so a flip that is accepted fails on its own offset.
+	func testAOneByteFlipInAnySegmentOfTheBindingSignatureIsNotUsable() throws {
+		let list = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
+		let index = try bindingIndex(list)
+		let body = list[index].body
+		let hashedEnd = 6 + (Int(body[4]) << 8 | Int(body[5]))
+		let unhashedLength = Int(body[hashedEnd]) << 8 | Int(body[hashedEnd + 1])
+		let prefix = hashedEnd + 2 + unhashedLength
+		let offsets = Array(6 ..< hashedEnd) + [hashedEnd, hashedEnd + 1] + Array(prefix ..< body.count)
+		XCTAssertFalse(offsets.isEmpty)
+		for offset in offsets {
+			let text = try armorChanging("cv") { changed in
+				changed[index].body[offset] ^= 0x01
+			}
+			XCTAssertEqual(result(text), .notUsable, "flip at binding signature offset \(offset)")
+		}
+	}
+
 	func testASubkeyAndItsBindingFromAnotherKeyAreNotUsable() throws {
 		let cv = try packets(try CallKeyRealFixtures.publicArmor(role: "cv"))
 		let cV = try packets(try CallKeyRealFixtures.publicArmor(role: "cV"))
