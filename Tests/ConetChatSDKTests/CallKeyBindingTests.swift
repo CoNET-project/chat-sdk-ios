@@ -642,16 +642,14 @@ final class CallKeyBindingTests: XCTestCase {
 		return armor(list)
 	}
 
-	/// An RSA primary key verifies the binding of its one encryption subkey: the subkey is selected and its binding is valid.
-	func testAnRSAPrimaryWithItsSubkeyBindingVerifies() throws {
+	/// An RSA primary key is not a key this device accepts (only EdDSA is verified): the key is not usable, on both paths.
+	func testAnRSAPrimaryKeyIsNotUsable() throws {
 		let text = try rsaArmor()
-		let list = try packets(text)
-		let subkey = try XCTUnwrap(list.first { $0.tag == 14 })
-		XCTAssertEqual(result(text), .fingerprint(fingerprint(of: subkey.body)))
-		XCTAssertEqual(pinnedResult(text), .verified)
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
 	}
 
-	/// A one-octet change in the RSA binding (its digest prefix, its MPI bit count or its signature value) or in its hashed area does not verify.
+	/// A one-octet change in an RSA binding (its digest prefix, its MPI bit count or its signature value) or in its hashed area is not usable.
 	func testAOneByteChangeInAnRSABindingIsNotUsable() throws {
 		let armorText = try rsaArmor()
 		let list = try packets(armorText)
