@@ -5429,10 +5429,9 @@ public enum BeamioConetChatModule {
 	) {
 		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
-		// The note takes the offer's own time. The cold-start entry has no offer: its hint waits for the offer, with no expiry and no time invented.
+		// The note takes the offer's own time. The cold-start entry has no offer: its awaiting entry waits for the offer, with no time limit and no time invented.
 		BeamioCallKeyNotes.noteVerdict(
 			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: offerCreatedAt,
-			keepUntil: BeamioCallKeyNotes.hintKeepUntil(createdAtMs: offerCreatedAt),
 			target: keyNoteTarget(for: localEoa)
 		)
 	}

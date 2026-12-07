@@ -39,6 +39,25 @@ final class CallKeyNotesTests: XCTestCase {
 		return doc.pendingNotes.count
 	}
 
+	private func pendingNotes() -> [BeamioCallKeyStore.PendingNote] {
+		guard case .loaded(let doc) = BeamioCallKeyStore.load(eoa: local) else { return [] }
+		return doc.pendingNotes
+	}
+
+	/// The awaiting entries: the notes whose offer has not been seen (no createdAt).
+	private func awaitingCount() -> Int {
+		pendingNotes().filter { $0.createdAt == nil }.count
+	}
+
+	/// The notes that carry a createdAt.
+	private func createdAtCount() -> Int {
+		pendingNotes().filter { $0.createdAt != nil }.count
+	}
+
+	private func hexId(_ index: Int) -> String {
+		String(repeating: String(format: "%02x", index), count: 16)
+	}
+
 	private func deny(_ target: BeamioCallKeyNotes.Target?) {
 		BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: callId, sessionId: sessionId, createdAt: createdAt, target: target)
 	}
@@ -67,20 +86,55 @@ final class CallKeyNotesTests: XCTestCase {
 		XCTAssertEqual(pendingCount(), 0)
 	}
 
-	func testTheHintKeepUntilIsTheOffersCreatedAtPlusTheReplayWindow() {
-		XCTAssertEqual(BeamioCallKeyNotes.hintKeepUntil(createdAtMs: createdAt), createdAt + 1_200_000)
-	}
-
-	func testAHintWithoutAnOffersCreatedAtHasNoExpiryAndInventsNoTime() {
-		XCTAssertNil(BeamioCallKeyNotes.hintKeepUntil(createdAtMs: nil), "no time may stand in for an offer that is not seen")
-	}
-
-	func testAColdStartHintWithoutAnExpiryIsNotDroppedByTheClock() {
-		BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: callId, sessionId: sessionId, createdAt: nil,
-		                               keepUntil: BeamioCallKeyNotes.hintKeepUntil(createdAtMs: nil), target: nil)
+	/// A deny whose offer has not been seen waits as an awaiting entry, and no clock drops it.
+	func testAColdStartDenyWaitsForItsOfferWithoutATimeLimit() {
+		BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: callId, sessionId: sessionId, createdAt: nil, target: nil)
 		XCTAssertEqual(pendingCount(), 1)
-		BeamioCallKeyNotes.flush(localEoa: local, target: nil, now: 9_999_999_999_999)
-		XCTAssertEqual(pendingCount(), 1, "a hint waits for its offer; a clock reading does not drop it")
+		BeamioCallKeyNotes.flush(localEoa: local, target: nil)
+		XCTAssertEqual(pendingCount(), 1, "an awaiting entry waits for its offer; a clock reading does not drop it")
+	}
+
+	/// An offer that comes after the replay window still joins its awaiting entry, and is written at the offer's time.
+	func testALateOfferJoinsItsAwaitingEntryAndIsWrittenAtTheOffersTime() throws {
+		let history = FakeHistory()
+		BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: callId, sessionId: sessionId, createdAt: nil, target: nil)
+		BeamioCallKeyNotes.flush(localEoa: local, target: history.target)
+		XCTAssertEqual(awaitingCount(), 1, "nothing is written while the offer is not seen")
+		deny(history.target)
+		XCTAssertEqual(awaitingCount(), 0, "the offer replaces the awaiting entry")
+		XCTAssertEqual(createdAtCount(), 1)
+		history.ready = true
+		BeamioCallKeyNotes.flush(localEoa: local, target: history.target)
+		XCTAssertEqual(history.appended.count, 1)
+		XCTAssertEqual(history.appended.first?["ts"] as? Int, createdAt)
+		XCTAssertEqual(pendingCount(), 0)
+	}
+
+	/// The awaiting entries are capped at 32 per account: the oldest is dropped, the newest kept.
+	func testAnAwaitingEntryIsCappedAt32AndTheOldestIsEvicted() {
+		for index in 0 ..< 33 {
+			BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: hexId(index), sessionId: sessionId, createdAt: nil, target: nil)
+		}
+		XCTAssertEqual(awaitingCount(), 32)
+		let sendIds = pendingNotes().map { $0.sendId }
+		XCTAssertFalse(sendIds.contains("keyjudge:\(hexId(0)):\(sessionId)"))
+		XCTAssertTrue(sendIds.contains("keyjudge:\(hexId(32)):\(sessionId)"))
+	}
+
+	/// The awaiting cap is apart: 32 awaiting entries do not evict the 50 notes that carry a createdAt, which keep their own cap.
+	func testNotesWithACreatedAtKeepTheirOwnCapBesideAwaitingEntries() {
+		let history = FakeHistory()
+		for index in 0 ..< 32 {
+			BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: hexId(index), sessionId: sessionId, createdAt: nil,
+			                               target: history.target)
+		}
+		for index in 0 ..< 50 {
+			BeamioCallKeyNotes.noteVerdict(.denyMismatch, localEoa: local, peer: peer, callId: hexId(100 + index), sessionId: sessionId,
+			                               createdAt: createdAt + index, target: history.target)
+		}
+		XCTAssertEqual(awaitingCount(), 32)
+		XCTAssertEqual(createdAtCount(), 50)
+		XCTAssertTrue(history.appended.isEmpty, "the history is not ready: nothing is written")
 	}
 
 	func testWhileTheHistoryIsNotReadyTheNoteWaitsAndNothingIsWritten() {

@@ -14,13 +14,6 @@ enum BeamioCallKeyNotes {
 
 	static let failReason = "key_mismatch"
 
-	/// The `keepUntil` of a hint, in milliseconds: the offer's createdAt plus the replay window. Nil without the offer's createdAt: the hint waits for
-	/// its offer, and no time stands in for it. The clock is never the base of a hint.
-	static func hintKeepUntil(createdAtMs: Int?) -> Int? {
-		guard let createdAtMs else { return nil }
-		return createdAtMs + Int(BeamioCallerKeyJudge.replayWindow * 1000)
-	}
-
 	static func sendId(callId: String, sessionId: String) -> String {
 		"keyjudge:\(callId):\(sessionId)"
 	}
@@ -40,17 +33,15 @@ enum BeamioCallKeyNotes {
 	/// Acts on a verdict of the account `localEoa`. Older pending notes are retried first while the target is ready. Then a denied call writes its
 	/// note, or keeps it pending. The note of this call is not retried in the same pass, so a failed write waits for the next ready moment.
 	///
-	/// `createdAt` is the offer's createdAt, the time of the note. Nil only on the cold-start entry, which has no offer: the note then waits as a hint,
-	/// with no time invented, until its offer is seen (the offer's time is then used) or `keepUntil` (milliseconds) passes, and is dropped unwritten.
+	/// `createdAt` is the offer's createdAt, the time of the note. Nil only on the cold-start entry, which has no offer: the note then waits as an awaiting
+	/// entry, with no time invented, until its offer is seen (the offer's time is then used). An awaiting entry has no time limit.
 	static func noteVerdict(_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, peer: String, callId: String, sessionId: String,
-	                        createdAt: Int?, keepUntil: Int? = nil, target: Target?) {
+	                        createdAt: Int?, target: Target?) {
 		flush(localEoa: localEoa, target: target)
 		guard verdict == .denyMismatch else { return }
 		let id = sendId(callId: callId, sessionId: sessionId)
 		if isNoted(localEoa: localEoa, sendId: id) { return }
-		let note = BeamioCallKeyStore.PendingNote(
-			sendId: id, peer: peer.lowercased(), createdAt: createdAt, failReason: failReason, keepUntil: createdAt == nil ? keepUntil : nil
-		)
+		let note = BeamioCallKeyStore.PendingNote(sendId: id, peer: peer.lowercased(), createdAt: createdAt, failReason: failReason)
 		guard let createdAt else {
 			addPending(localEoa: localEoa, note)
 			return
@@ -69,20 +60,15 @@ enum BeamioCallKeyNotes {
 	}
 
 	/// Writes the pending notes of the account while the target is ready. A note leaves the list once its write succeeds, or when it was written before.
-	/// A hint (no createdAt) is never written: it leaves the list once `now` (milliseconds) is past its `keepUntil`.
-	static func flush(localEoa: String, target: Target?, now: Int = BeamioCallKeyNotes.nowMs()) {
+	/// An awaiting entry (no createdAt) is never written and has no time limit: it stays until its offer is seen, or the cap drops it.
+	static func flush(localEoa: String, target: Target?) {
 		guard let pending = pendingNotes(localEoa: localEoa), !pending.isEmpty else { return }
 		for note in pending {
 			if isNoted(localEoa: localEoa, sendId: note.sendId) {
 				removePending(localEoa: localEoa, sendId: note.sendId)
 				continue
 			}
-			guard let createdAt = note.createdAt else {
-				if let keepUntil = note.keepUntil, now > keepUntil {
-					removePending(localEoa: localEoa, sendId: note.sendId)
-				}
-				continue
-			}
+			guard let createdAt = note.createdAt else { continue }
 			guard let target, target.ready() else { continue }
 			let parts = note.sendId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
 			guard parts.count == 3, parts[0] == "keyjudge" else {
@@ -94,10 +80,6 @@ enum BeamioCallKeyNotes {
 				if ok { markWritten(localEoa: localEoa, sendId: note.sendId) }
 			}
 		}
-	}
-
-	private static func nowMs() -> Int {
-		Int(Date().timeIntervalSince1970 * 1000)
 	}
 
 	/// Adds the note as pending, one per sendId. A hint is replaced by the note of its offer; no other note replaces a waiting one.

@@ -8,7 +8,10 @@ import Foundation
 enum BeamioCallKeyStore {
 	static let schemaVersion = 1
 	static let contactLimit = 2048
+	/// The most notes that carry a createdAt (the offer's time) kept pending. Counted apart from the awaiting entries.
 	static let pendingLimit = 50
+	/// The most awaiting entries kept: a deny whose offer has not been seen yet. Counted apart from `pendingLimit`; the oldest is dropped.
+	static let awaitingLimit = 32
 	/// The most note sendIds kept as written. A replay of a judgement after a restart finds its sendId here and writes nothing again.
 	static let notedLimit = 500
 
@@ -31,11 +34,9 @@ enum BeamioCallKeyStore {
 	struct PendingNote: Equatable {
 		var sendId: String
 		var peer: String
-		/// The time of the note: the offer's createdAt. Nil for a hint whose offer has not been seen yet (the cold-start entry).
+		/// The time of the note: the offer's createdAt. Nil for an awaiting entry whose offer has not been seen yet (the cold-start entry).
 		var createdAt: Int?
 		var failReason: String
-		/// For a hint only: the time (milliseconds) after which the hint is dropped without a write. Nil for a note that has its createdAt.
-		var keepUntil: Int? = nil
 	}
 
 	struct Document: Equatable {
@@ -114,14 +115,21 @@ enum BeamioCallKeyStore {
 		return next
 	}
 
-	/// The note appended. When the notes pass the limit the oldest are dropped.
+	/// The note appended. The notes that carry a createdAt keep `pendingLimit`, and the awaiting entries keep `awaitingLimit`: each kind is counted
+	/// apart, and the oldest of that kind is dropped.
 	static func withPendingNote(_ doc: Document, _ note: PendingNote) -> Document {
 		var next = doc
 		next.pendingNotes.append(note)
-		if next.pendingNotes.count > pendingLimit {
-			next.pendingNotes.removeFirst(next.pendingNotes.count - pendingLimit)
-		}
+		dropOldest(&next.pendingNotes, limit: pendingLimit) { $0.createdAt != nil }
+		dropOldest(&next.pendingNotes, limit: awaitingLimit) { $0.createdAt == nil }
 		return next
+	}
+
+	/// Drops the oldest entries that match `which` while there are more than `limit` of them. Entries that do not match are not counted.
+	private static func dropOldest(_ notes: inout [PendingNote], limit: Int, which: (PendingNote) -> Bool) {
+		while notes.filter(which).count > limit, let index = notes.firstIndex(where: which) {
+			notes.remove(at: index)
+		}
 	}
 
 	/// The sendId recorded as written. The oldest are dropped past the limit.
@@ -158,7 +166,6 @@ enum BeamioCallKeyStore {
 		let notes: [[String: Any]] = doc.pendingNotes.map { note in
 			var entry: [String: Any] = ["sendId": note.sendId, "peer": note.peer, "failReason": note.failReason]
 			if let createdAt = note.createdAt { entry["createdAt"] = createdAt }
-			if let keepUntil = note.keepUntil { entry["keepUntil"] = keepUntil }
 			return entry
 		}
 		let root: [String: Any] = [
@@ -200,12 +207,7 @@ enum BeamioCallKeyStore {
 				guard let value = raw as? Int else { return nil }
 				createdAt = value
 			}
-			var keepUntil: Int?
-			if let raw = entry["keepUntil"] {
-				guard let value = raw as? Int else { return nil }
-				keepUntil = value
-			}
-			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason, keepUntil: keepUntil))
+			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason))
 		}
 		var noted: [String] = []
 		if let raw = root["noted"] {

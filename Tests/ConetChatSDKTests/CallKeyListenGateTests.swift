@@ -294,7 +294,6 @@ final class CallKeyListenGateTests: XCTestCase {
 		let notes = pendingNotes()
 		XCTAssertEqual(notes.count, 1)
 		XCTAssertNil(notes.first?.createdAt, "no time is invented for a note whose offer has not been seen")
-		XCTAssertNil(notes.first?.keepUntil, "a hint whose offer's createdAt is unknown has no expiry: the clock is not its base")
 	}
 
 	func testTheOfferSeenLaterWritesItsNoteAtTheOffersTime() throws {
@@ -309,13 +308,12 @@ final class CallKeyListenGateTests: XCTestCase {
 
 	func testAHintWithoutItsOfferIsNeverDroppedByTheClockAndNeverWritten() {
 		coldStartDeny()
-		XCTAssertNil(pendingNotes().first?.keepUntil, "no expiry is set for a hint whose offer has not been seen")
 		var written = 0
 		let history = BeamioCallKeyNotes.Target(ready: { true }, append: { _, done in
 			written += 1
 			done(true)
 		})
-		BeamioCallKeyNotes.flush(localEoa: local, target: history, now: Int.max)
+		BeamioCallKeyNotes.flush(localEoa: local, target: history)
 		XCTAssertEqual(pendingNotes().count, 1, "no clock passes a hint whose offer has not been seen")
 		XCTAssertEqual(written, 0, "a hint whose offer never came is never written")
 	}
