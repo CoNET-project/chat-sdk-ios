@@ -103,7 +103,7 @@ final class NewAccountChainAndPayloadTests: XCTestCase {
 		nodes["rpc2.test.invalid"]!.latest = 0x1f
 		let agreed = try AddressPGPChain.readAgreed(eoa: eoaA).get()
 		XCTAssertEqual(agreed.block, "0x20", "the configured node's fixed block")
-		XCTAssertEqual(agreed.snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: armor, backupBase64: "QUJD"))
+		XCTAssertEqual(agreed.snapshot, AddressPGPChain.Snapshot(exists: true, publicArmor: armor, backupBase64: "QUJD", pgpKeyID: "A1B2C3D4E5F60708"))
 		XCTAssertEqual(agreed.blockHash, "0x" + String(repeating: "a", count: 64))
 		XCTAssertEqual(calls["rpc1.test.invalid"]?.filter { $0 == "eth_call" }.count, 2)
 		XCTAssertNil(calls["rpc2.test.invalid"])
