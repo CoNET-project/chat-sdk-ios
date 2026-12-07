@@ -42,7 +42,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		return try XCTUnwrap(c["envelope"] as? [String: Any], id)
 	}
 
-	/// A second valid v4 envelope for MS-R1 only: the fixture holds one envelope that opens with `passcode` (MCF3-01, see the pending note below), so this
+	/// A second valid v4 envelope for the pointer-unreadable case only: the fixture holds one envelope that opens with `passcode` (MCF3-01, see the pending note below), so this
 	/// test builds one in memory the same way the product layout does (no account field, the V4 AAD). Synthetic phrase and passcode only; nothing is written to a fixture file.
 	private func localV4(_ plain: String, passcode: String) throws -> [String: Any] {
 		let salt = Data(repeating: 0x07, count: 16)
@@ -145,9 +145,9 @@ final class MnemonicCipherSyncTests: XCTestCase {
 	}
 
 	/// r1 (decision 2): the same bytes are idempotent; another envelope of the same address is saved beside the older one and made current.
-	/// pending ruling: a second valid v4 envelope of the same account is missing from the fixture (only MCF3-01 opens with the passcode); the upstream vector must supply it (J392).
+	/// pending ruling: a second valid v4 envelope of the same account is missing from the fixture (only MCF3-01 opens with the passcode); the upstream vector must supply it (see the note above).
 	func testTheSameBytesAreIdempotentAndOtherBytesWithoutAPasscodeAreSaved() throws {
-		throw XCTSkip("pending ruling: a second valid v4 envelope of the same account is missing from the fixture; the upstream vector must supply it (J392)")
+		throw XCTSkip("pending ruling: a second valid v4 envelope of the same account is missing from the fixture; the upstream vector must supply it (see the note above)")
 		// the original assertions are kept for the ruling:
 		// let e = try envelope("MCF3-01")
 		// _ = sync(["cipher": e, "passcode": passcode])
@@ -254,7 +254,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertEqual(store.rawAccounts, before, "and nothing is written")
 	}
 
-	/// MS-R1 on the ciphertext branch (write regardless of the pointer read): when the `current` pointer cannot be read, saveCipher still writes the new
+	/// Pointer-unreadable case on the ciphertext branch (write regardless of the pointer read): when the `current` pointer cannot be read, saveCipher still writes the new
 	/// version, deletes nothing, and reports the save as failed because the pointer cannot be read back. Nothing that was stored before is changed.
 	func testMSR1ACipherSaveThatCannotReadTheCurrentPointerStillWrites() throws {
 		let e = try envelope("MCF3-01")
@@ -265,17 +265,17 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		BeamioPwaWalletSync.restartForTests()
 		let answer = sync(["cipher": other, "passcode": passcode])
 		XCTAssertEqual(answer["ok"] as? Bool, false, "a read fault that cannot be confirmed is reported, never success")
-		XCTAssertGreaterThan(store.rawAccounts.count, rawBefore.count, "MS-R1: the new version is written although the pointer cannot be read")
+		XCTAssertGreaterThan(store.rawAccounts.count, rawBefore.count, "Pointer-unreadable case: the new version is written although the pointer cannot be read")
 		for (name, bytes) in rawBefore where name != BeamioMnemonicSets.currentName {
-			XCTAssertEqual(store.rawAccounts[name], bytes, "MS-R1: nothing stored before is deleted or changed (\(name))")
+			XCTAssertEqual(store.rawAccounts[name], bytes, "Pointer-unreadable case: nothing stored before is deleted or changed (\(name))")
 		}
 	}
 
 	/// MCF3-05 (an envelope whose `eoa` differs from the account the passcode opens).
-	/// pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (J385 E), so the
-	/// upstream PWA must regenerate the vector (J392). The fixture file is not edited here.
+	/// pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (see the note above), so the
+	/// upstream PWA must regenerate the vector (see the note above). The fixture file is not edited here.
 	func testMCF305AnEoaThatDiffersFromTheOpenedAccountIsPendingRuling() throws {
-		throw XCTSkip("pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (J385 E); upstream must regenerate the vector (J392)")
+		throw XCTSkip("pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (see the note above); upstream must regenerate the vector (see the note above)")
 		// the original assertions are kept for the ruling:
 		// let mismatch = sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])
 		// XCTAssertEqual(errorCode(mismatch), "verify_failed", "the fixture's address-mismatch case")

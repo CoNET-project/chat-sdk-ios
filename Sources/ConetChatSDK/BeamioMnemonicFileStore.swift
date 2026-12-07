@@ -227,7 +227,7 @@ struct BeamioMnemonicFileStore {
 		try Self.protect(target)
 	}
 
-	/// Writes the bytes under the protection class and flushes them to the disk before the caller moves the file (fsync, J453 第 1 条).
+	/// Writes the bytes under the protection class and flushes them to the disk before the caller moves the file (fsync, file store rule 1).
 	private static func writeDurably(_ data: Data, to url: URL) throws {
 		try data.write(to: url, options: [.completeFileProtectionUntilFirstUserAuthentication])
 		let handle = try FileHandle(forUpdating: url)
