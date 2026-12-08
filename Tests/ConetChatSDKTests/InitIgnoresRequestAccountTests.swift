@@ -131,4 +131,30 @@ final class InitIgnoresRequestAccountTests: XCTestCase {
 		XCTAssertEqual(store.writes, 0)
 		XCTAssertNil(BeamioConetChatModule.currentSessionForTests())
 	}
+
+	/// add1 (D283, supervisor J727): `init` does not adopt the request's PGP public key or route into the session. A new session takes its
+	/// public key and route from the SDK's own record only. The request values are synthetic sentinels, and the record here holds none.
+	func testInitDoesNotAdoptTheRequestPublicKeysOrRoute() {
+		let pgpSentinel = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nTEST-REQUEST-PGP-SYNTHETIC\n-----END PGP PUBLIC KEY BLOCK-----"
+		let routeSentinel = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nTEST-REQUEST-ROUTE-SYNTHETIC\n-----END PGP PUBLIC KEY BLOCK-----"
+		let store = Store()
+		BeamioNativeWallet.keyStore = store
+		store.keys[account] = keyData
+		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
+		let identity: [String: Any] = [
+			"eoaAddress": account,
+			"pgpPublicKeyArmored": pgpSentinel,
+			"ownRouteArmoredPublicKey": routeSentinel,
+		]
+		let payload: [String: Any] = [
+			"identity": identity,
+			"nodes": [["region": "test", "ip_addr": "192.0.2.1"]] as [[String: Any]],
+		]
+		BeamioConetChatModule.handleCommand(["type": "init", "reqId": 1140, "payload": payload], emit: { _ in })
+		_ = answersFor(1140)
+		let session = BeamioConetChatModule.currentSessionForTests()
+		XCTAssertNotNil(session, "init entered a session")
+		XCTAssertNotEqual(session?.pgpPublicKeyArmored, pgpSentinel, "the request's PGP public key is not adopted")
+		XCTAssertNotEqual(session?.ownRouteArmoredPublicKey, routeSentinel, "the request's route is not adopted")
+	}
 }
