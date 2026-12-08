@@ -7,7 +7,7 @@ import XCTest
 /// is read from IDENTITY_VECTORS and its SHA256 is checked. All cases use the declared capability list, because the vectors
 /// describe the `identity.native-keys.v1` answer. The production list does not declare it (the PWA and Android have not passed).
 final class IdentityVectorTests: XCTestCase {
-	private static let expectedSHA = "7aa7b4dbd93d0d42b594ab18f1d70e85a7d4b9dbba484bd7d6aba4e3851864b9"
+	private static let expectedSHA = "c34a4a2129c6880dfb8d843bf4145572cb15e074fec98867dfde477136e9063b"
 	private let declared = BeamioConetChatProtocol.capabilities + [BeamioConetChatModule.identityNativeKeysCapability]
 
 	private func loadVectors() throws -> [String: Any] {
@@ -61,10 +61,10 @@ final class IdentityVectorTests: XCTestCase {
 		return false
 	}
 
-	/// Cases named `accept-init-*` and `reject-init-*` use the `init` placement (identity nested under payload.identity);
-	/// the rest use the flat `provisionIdentity` placement.
-	private func route(for name: String) -> BeamioConetChatModule.IdentityRoute {
-		name.hasPrefix("accept-init") || name.hasPrefix("reject-init") ? .initNested : .provision
+	/// The route of a case is decided by its request `command` field (init or provisionIdentity), never by its name. `init` uses the
+	/// `init` placement (identity nested under payload.identity); `provisionIdentity` uses the flat placement.
+	private func route(for command: String) -> BeamioConetChatModule.IdentityRoute {
+		command == "init" ? .initNested : .provision
 	}
 
 	/// spec 23.2 public test key P. Test material only.

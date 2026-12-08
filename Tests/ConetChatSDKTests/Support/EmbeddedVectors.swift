@@ -10269,17 +10269,17 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "identity-native-keys-vectors.v1.json",
-			sha256: "7aa7b4dbd93d0d42b594ab18f1d70e85a7d4b9dbba484bd7d6aba4e3851864b9",
-			provenance: "chat-sdk-android @ eb387f9f:spec/identity-native-keys-vectors.v1.json",
+			sha256: "c34a4a2129c6880dfb8d843bf4145572cb15e074fec98867dfde477136e9063b",
+			provenance: "chat-sdk-android @ 7e23db3:spec/identity-native-keys-vectors.v1.json",
 			text: #"""
 {
-  "spec": "spec v1.1-r3b §25.19.2、§25.19.3（identity.native-keys.v1），第十八批：字段位置、I-3、I-4",
+  "spec": "spec v1.1- §25.19.2、§25.19.3（identity.native-keys.v1），第十八批：字段位置、I-3、I-4",
   "status": "能力位 identity.native-keys.v1 仍未声明。两端都通过全部用例并实现就绪回报后，才可加入 hello（12.3）。",
   "note": "合成数据。请求校验与响应形状；就绪语义取决于原生存储，见 readyVariants。",
   "fieldPlacement": {
     "provisionIdentity": "payload 平铺：{eoa, pgpPublicKeyArmored, ownRouteArmoredPublicKey, nodes}",
     "init": "payload.identity 嵌套：{identity: {eoa, pgpPublicKeyArmored, ownRouteArmoredPublicKey}, conetRpcUrl, chainId, nodes, ...}。公开字段不得放在 payload 顶层。",
-    "basis": "两端 SDK 的现状：iOS handleInit 与 Android handleInit 均读取 payload.identity；provisionIdentity 两端均读取 payload 平铺字段。"
+    "basis": "J587 口径（Peter 2026-12-07 裁定）：init 不读取请求中的账户字段，当前账户按 pwaWalletSync 助记词派生；provisionIdentity 两端均读取 payload 平铺字段。"
   },
   "forbiddenKeysCaseInsensitive": [
     "privatekeyhex",
@@ -10512,8 +10512,14 @@ enum EmbeddedVectors {
           }
         ]
       },
+      "precondition": {
+        "sessionAccount": "0x39581c72b8c7d0de85ff22cf3ae178ae813957aa",
+        "nativeState": "has_key_readback_ok"
+      },
       "expect": {
-        "ok": true
+        "ok": true,
+        "ready": true,
+        "eoa": "0x39581c72b8c7d0de85ff22cf3ae178ae813957aa"
       }
     },
     {
@@ -10530,9 +10536,13 @@ enum EmbeddedVectors {
           }
         ]
       },
+      "precondition": {
+        "sessionAccount": null,
+        "nativeState": "no_key"
+      },
       "expect": {
         "ok": false,
-        "error": "missing_identity"
+        "error": "not_ready"
       }
     },
     {
