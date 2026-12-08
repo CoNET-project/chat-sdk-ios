@@ -61,10 +61,10 @@ final class IdentityVectorTests: XCTestCase {
 		return false
 	}
 
-	/// Cases named `accept-init-*` and `reject-init-*` use the `init` placement (identity nested under payload.identity);
-	/// the rest use the flat `provisionIdentity` placement.
-	private func route(for name: String) -> BeamioConetChatModule.IdentityRoute {
-		name.hasPrefix("accept-init") || name.hasPrefix("reject-init") ? .initNested : .provision
+	/// The route of a case is decided by its request `command` field (init or provisionIdentity), never by its name. `init` uses the
+	/// `init` placement (identity nested under payload.identity); `provisionIdentity` uses the flat placement.
+	private func route(for command: String) -> BeamioConetChatModule.IdentityRoute {
+		command == "init" ? .initNested : .provision
 	}
 
 	/// spec 23.2 public test key P. Test material only.

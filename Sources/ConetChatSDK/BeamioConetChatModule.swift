@@ -2314,8 +2314,9 @@ public enum BeamioConetChatModule {
 
 
 	/// The `identity.provision` / `init` answer as a pure function: refusal and error codes are the vector codes. Only
-	/// `readyFor` reads the store, and it is not called for a refused or malformed request.
-	private static func identityProvisionOutcome(
+	/// `readyFor` reads the store, and it is not called for a refused or malformed request. Internal (not private) for the vector
+	/// tests, which pass the run account (`sessionAccount`) as the precondition; no new public entry point.
+	static func identityProvisionOutcome(
 		payload p: [String: Any],
 		route: IdentityRoute = .provision,
 		readyFor: (String) -> Bool,

@@ -56,10 +56,10 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 		return false
 	}
 
-	/// Cases named `accept-init-*` and `reject-init-*` use the `init` placement (identity nested under payload.identity);
-	/// the rest use the flat `provisionIdentity` placement.
-	private func route(for name: String) -> BeamioConetChatModule.IdentityRoute {
-		name.hasPrefix("accept-init") || name.hasPrefix("reject-init") ? .initNested : .provision
+	/// The route of a case is decided by its request `command` field (init or provisionIdentity), never by its name. `init` uses the
+	/// `init` placement (identity nested under payload.identity); `provisionIdentity` uses the flat placement.
+	private func route(for command: String) -> BeamioConetChatModule.IdentityRoute {
+		command == "init" ? .initNested : .provision
 	}
 
 	/// spec 23.2 public test key P. Test material only.
@@ -77,23 +77,34 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 		return out
 	}
 
-	/// The 53 request cases: refusal codes, the `field` for a refused key, and the error codes.
+	/// The 53 request cases: refusal codes, the `field` for a refused key, and the error codes. Each case runs on its `command` and its
+	/// `precondition` (the run account and the native state); a case with no run account answers not_ready for init. Every case uses
+	/// the shipped capability list, which declares identity.native-keys.v1, as the vector file describes that answer. Every case is
+	/// counted: a skipped case fails the count (no special cases).
 	func testRequestCasesMatchTheVectors() throws {
 		let vectors = try loadVectors()
 		let cases = try XCTUnwrap(vectors["requestCases"] as? [[String: Any]])
 		XCTAssertEqual(cases.count, 53)
+		var checked = 0
 		for c in cases {
 			let name = c["name"] as? String ?? "?"
 			let input = try XCTUnwrap(c["input"] as? [String: Any], name)
 			let expect = try XCTUnwrap(c["expect"] as? [String: Any], name)
+			let command = try XCTUnwrap(c["command"] as? String, name)
+			// JSON null arrives as NSNull, which `as? String` does not match: a missing run account is nil.
+			let pre = c["precondition"] as? [String: Any]
+			let sessionAccount = pre?["sessionAccount"] as? String
+			let nativeState = pre?["nativeState"] as? String ?? ""
 			let accepted = (expect["ok"] as? Bool) == true
 			let out = BeamioConetChatModule.identityProvisionOutcome(
 				payload: input,
-				route: route(for: name),
+				route: route(for: command),
 				readyFor: { _ in
 					if !accepted { XCTFail("the store was read for a refused request: \(name)") }
-					return false
-				}
+					return nativeState == "has_key_readback_ok"
+				},
+				capabilities: BeamioConetChatProtocol.capabilities,
+				sessionAccount: sessionAccount
 			)
 			for (key, value) in expect {
 				if let flag = value as? Bool {
@@ -102,7 +113,9 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 					XCTAssertEqual(out[key] as? String, value as? String, "\(name): \(key)")
 				}
 			}
+			checked += 1
 		}
+		XCTAssertEqual(checked, 53, "every request case is checked")
 	}
 
 	/// responseShape: the result body carries only `ready` and `eoa`; `ok` belongs to the ack envelope (I-3).
@@ -160,9 +173,32 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 		let cases = try XCTUnwrap(vectors["requestCases"] as? [[String: Any]])
 		let top = try XCTUnwrap(cases.first { $0["name"] as? String == "reject-init-top-level-public-fields" })
 		let input = try XCTUnwrap(top["input"] as? [String: Any])
+		// J587: the top-level copy is not read. With no run account (precondition sessionAccount null, nativeState no_key) init answers not_ready.
 		let out = BeamioConetChatModule.identityProvisionOutcome(payload: input, route: .initNested,
-		                                                         readyFor: { _ in false })
-		XCTAssertEqual(out["error"] as? String, "missing_identity")
+		                                                         readyFor: { _ in false },
+		                                                         capabilities: BeamioConetChatProtocol.capabilities,
+		                                                         sessionAccount: nil)
+		XCTAssertEqual(out["error"] as? String, "not_ready")
+	}
+
+	/// J587 and Android C2: init never answers bad_identity. Its account is the run account, and the request's account, PGP armor and
+	/// route are not read, so a value that a provisionIdentity would refuse is not refused by init.
+	func testInitNeverAnswersBadIdentityForAnEoaOrAPublicKey() {
+		let run = "0x39581c72b8c7d0de85ff22cf3ae178ae813957aa"
+		let variants: [[String: Any]] = [
+			["identity": ["eoaAddress": "0x12", "pgpPublicKeyArmored": "not an armor"] as [String: Any]],
+			["identity": ["eoa": "0xZZ", "ownRouteArmoredPublicKey": "not an armor"] as [String: Any]],
+			["identity": ["eoaAddress": "0X39581C72B8C7D0DE85FF22CF3AE178AE813957AA"] as [String: Any]],
+		]
+		for payload in variants {
+			let out = BeamioConetChatModule.identityProvisionOutcome(
+				payload: payload, route: .initNested, readyFor: { _ in false },
+				capabilities: BeamioConetChatProtocol.capabilities, sessionAccount: run
+			)
+			XCTAssertEqual(out["ok"] as? Bool, true, "accepted for the run account")
+			XCTAssertEqual(out["eoa"] as? String, run, "the answer names the run account")
+			XCTAssertNotEqual(out["error"] as? String, "bad_identity", "init never answers bad_identity")
+		}
 	}
 
 	/// The key names of the vector are the lower-cased forms of the production list (case-insensitive matching).
