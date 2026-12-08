@@ -226,7 +226,13 @@ public enum BeamioVoiceV4 {
                   after >= nowMs / 1000, after <= expires / 1000,
                   signed(payCanonical(pay),signature:string(pay,"sig"),expected:callee) else { return false }
         }
-        return signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
+        let verified = signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
+        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready.
+        if verified, let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
+           let voice = string(ev,"relay"), let video = string(eV,"relay") {
+            BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, nowMs: nowMs)
+        }
+        return verified
     }
 
     public enum AcceptBuildError: Error, Equatable {
@@ -584,6 +590,10 @@ public enum BeamioVoiceV4 {
             self.peer = peer
             self.channelSid = channelSid
             self.direction = direction
+            // PROTOCOL-B6 §6: the seed is the accept relays this SDK verified for the same call and session (internal).
+            if let seed = BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId) {
+                peerSeed = ReadyRelays(voiceRelay: seed.voice, videoRelay: seed.video)
+            }
         }
         private func headerAdmissible(_ sequence: UInt32) -> Bool {
             guard sequence < UInt32.max, !seenHeaders.contains(sequence) else { return false }

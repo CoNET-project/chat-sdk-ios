@@ -16,6 +16,12 @@ public enum BeamioVoiceV4CallStage {
 	private static let sid = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
 	private static let maxRetained = 1000
 	private static let maxEnded = 1000
+	/// PROTOCOL-B6 §6 seed: callId:sessionId → accept ev/eV relay identifiers and their expiry (ms). Identifiers only, never keys.
+	private static var acceptRelays: [String: (voice: String, video: String, expiresAt: Int64)] = [:]
+	/// Test seam for the lookup clock. Default: wall clock.
+	internal static var clockMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
+	/// The relay seed lives 60 s, the same as the connect deadline (PROTOCOL-B6 §5.6).
+	private static let acceptRelayTTLms: Int64 = 60_000
 
 	private static func key(callId: String, sessionId: String) -> String? {
 		guard matches(sid, callId), matches(sid, sessionId) else { return nil }
@@ -88,6 +94,7 @@ public enum BeamioVoiceV4CallStage {
 		guard let k = key(callId: callId, sessionId: sessionId) else { return }
 		active.remove(k)
 		retained.removeValue(forKey: k)
+		acceptRelays.removeValue(forKey: k)
 		if let idx = retainedOrder.firstIndex(of: k) {
 			retainedOrder.remove(at: idx)
 		}
@@ -105,7 +112,28 @@ public enum BeamioVoiceV4CallStage {
 		return !active.contains(k) && !ended.contains(k)
 	}
 
-	/// Session reset / account switch / clearIdentity: wipe active, ended, and retained.
+	/// Record the relay identifiers of a verified accept (internal: no public surface).
+	static func retainAcceptRelays(callId: String, sessionId: String, voice: String, video: String, nowMs: Int64) {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId) else { return }
+		acceptRelays = acceptRelays.filter { $0.value.expiresAt >= nowMs }
+		acceptRelays[k] = (voice, video, nowMs + acceptRelayTTLms)
+	}
+
+	/// The retained accept relays for this call/session while the 60 s window is open; nil otherwise.
+	static func acceptRelays(callId: String, sessionId: String) -> (voice: String, video: String)? {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId), let entry = acceptRelays[k] else { return nil }
+		if clockMs() > entry.expiresAt {
+			acceptRelays.removeValue(forKey: k)
+			return nil
+		}
+		return (entry.voice, entry.video)
+	}
+
+	/// Session reset / account switch / clearIdentity: wipe active, ended, retained, and accept relay seeds.
 	public static func clear() {
 		lock.lock()
 		defer { lock.unlock() }
@@ -113,5 +141,6 @@ public enum BeamioVoiceV4CallStage {
 		ended.removeAll()
 		retained.removeAll()
 		retainedOrder.removeAll()
+		acceptRelays.removeAll()
 	}
 }
