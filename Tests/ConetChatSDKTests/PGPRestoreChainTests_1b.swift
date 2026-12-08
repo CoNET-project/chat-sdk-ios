@@ -4,6 +4,19 @@ import XCTest
 import X19
 
 final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
+
+	/// KNOWN_STALE (J749④, J769, J776): pinned shared-vector rows that differ from the target form. Only these rows may differ;
+	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone (D284).
+	static let KNOWN_STALE_VECTORS: [String: String] = [
+		"C-01": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
+		"C-02": "target form per J776/J769: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending (D284)",
+		"C-07": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
+		"C-08": "target form per J776/J769: registration_missing answers 无数据 values, no failureClass; shared vector redo pending (D284)",
+		"C-09": "target form per J751/add1: every failed restore answers 无数据 values, no failureClass; shared vector redo pending (D284)",
+		// registerDirect rows of the shared vector (E-12 step 3, nativeConfirmed false): the vector expects native_confirmation_missing; the product answers
+		// confirmation_not_native on this path (add1 item 3, J769). No compiled test runs the registerDirect op yet, so this entry records the row only.
+		"E-12 registerDirect": "registerDirect (E-12): vector native_confirmation_missing vs product confirmation_not_native (add1 item 3, J769); shared vector redo pending (D284)",
+	]
 	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let contract = "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2"
 
@@ -30,6 +43,17 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 			phases[eoa.lowercased()] = phase == .none ? nil : phase
 			return true
 		}
+	}
+
+	/// A key store whose record exists and cannot be read: nothing is read or listed, and the record state is unreadable (the storage-locked family).
+	private final class UnreadableKeyRecordStore: BeamioChatWalletKeyStoring {
+		func enumerateKeyOwners() -> [String]? { nil }
+		func write(eoa: String, key: Data) -> Bool { false }
+		func read(eoa: String) -> Data? { nil }
+		func delete(eoa: String) {}
+		func migrationMarkerExists(eoa: String) -> Bool { false }
+		func setMigrationMarker(eoa: String) -> Bool { true }
+		func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState { .unreadable }
 	}
 
 	/// The chain as the mock holds it.
@@ -196,6 +220,10 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		let row = try GroupCVector.row(id)
 		let differing = try GroupCVector.differences(row: row, answers: events)
 		print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
+		if Self.KNOWN_STALE_VECTORS[id] != nil {
+			XCTAssertFalse(differing.isEmpty, "\(id): KNOWN_STALE row turned green; remove it from KNOWN_STALE_VECTORS")
+			return
+		}
 		XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
 	}
 
@@ -207,11 +235,8 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try setChain(identity: "P1", blob: "B_EMPTY")
 		let events = dispatch("pgpRestoreEvaluate", reqId: "c3-c-01", expectingEvents: 1)
 		let r = try XCTUnwrap(events.first?["result"] as? [String: Any])
-		XCTAssertEqual(r["state"] as? String, "failed")
-		XCTAssertEqual(r["failureClass"] as? String, "backup_missing")
-		XCTAssertEqual(r["code"] as? String, "pgp_backup_missing")
-		XCTAssertEqual(r["offerEntry"] as? Bool, true)
-		XCTAssertEqual(r["uiKey"] as? String, "chat.restore_failed.body")
+		// add1 / J751: a failed restore answers the 无数据 values, with no failureClass key and no restore_failed uiKey.
+		assertNoDataValues(r, id: "C-01 evaluate")
 	}
 
 	func testC02NoRecordIsInternalAndNotExposedAsFirstIdentity() throws {
@@ -283,7 +308,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_P2_UNDER_A", publicAsBase64: true)
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "b64-mismatch", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		XCTAssertEqual(result["code"] as? String, "pgp_fingerprint_mismatch")
+		assertNoDataValues(result, id: "base64 fingerprint mismatch pgpRestore")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -308,8 +333,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_P2_UNDER_A")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-07", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		XCTAssertEqual(result["code"] as? String, "pgp_fingerprint_mismatch")
-		XCTAssertEqual(result["failureClass"] as? String, "fingerprint_mismatch")
+		assertNoDataValues(result, id: "C-07 pgpRestore")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -318,9 +342,38 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_P1_OK")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-08", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		XCTAssertEqual(result["code"] as? String, "pgp_registration_missing")
-		XCTAssertEqual(result["failureClass"] as? String, "registration_missing")
+		// F1 / J776: registration_missing answers the 无数据 values, with no failureClass key.
+		XCTAssertEqual(result["state"] as? String, "undetermined")
+		XCTAssertEqual(result["code"] as? String, "not_ready")
+		XCTAssertNil(result["failureClass"] as? String, "F5: no failureClass key on a restore result")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
+	}
+
+	/// add1 / J751（C-01、C-07、C-08、C-09、E-12，evaluate 与 pgpRestore 两条路径）：失败一律对外「无数据」值，无 failureClass 键、无 restore_failed uiKey。
+	func testEveryFailedRestoreAnswersNoDataOnBothCommands() throws {
+		let cases: [(id: String, identity: String?, blob: String)] = [
+			("C-01", "P1", "B_EMPTY"), ("C-07", "P1", "B_P2_UNDER_A"), ("C-08", nil, "B_P1_OK"),
+			("C-09", "P1", "B_GCM_FAIL"), ("E-12", "P1", "B_GCM_FAIL"),
+		]
+		for c in cases {
+			try loadVectors()
+			try installAccountKey()
+			try setChain(identity: c.identity, blob: c.blob)
+			let evaluate = try XCTUnwrap(dispatch("pgpRestoreEvaluate", reqId: "p2-\(c.id)-eval", expectingEvents: 1).first?["result"] as? [String: Any])
+			assertNoDataValues(evaluate, id: "\(c.id) evaluate")
+			let restore = try XCTUnwrap(dispatch("pgpRestore", reqId: "p2-\(c.id)-restore", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
+			assertNoDataValues(restore, id: "\(c.id) pgpRestore")
+			XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "\(c.id): a failed restore stores nothing")
+		}
+	}
+
+	/// The evaluate result carries offerEntry; the pgpRestore event does not (the bridge sends code, state, uiKey only).
+	private func assertNoDataValues(_ r: [String: Any], id: String) {
+		XCTAssertEqual(r["state"] as? String, "undetermined", "\(id): state")
+		XCTAssertEqual(r["code"] as? String, "not_ready", "\(id): code")
+		if id.hasSuffix("evaluate") { XCTAssertEqual(r["offerEntry"] as? Bool, false, "\(id): offerEntry") }
+		XCTAssertTrue(r["uiKey"] == nil || r["uiKey"] is NSNull, "\(id): uiKey must be null, got \(String(describing: r["uiKey"]))")
+		XCTAssertFalse(r.keys.contains("failureClass"), "\(id): no failureClass key")
 	}
 
 	func testC09AnAuthenticatedFailureIsClassifiedPrecisely() throws {
@@ -328,9 +381,34 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_GCM_FAIL")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-09", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		XCTAssertEqual(result["code"] as? String, "pgp_backup_undecryptable")
-		XCTAssertNil(result["failureClass"] as? String, "no fine class on the bridge (J70 Q1)")
+		assertNoDataValues(result, id: "C-09 pgpRestore")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
+	}
+
+	/// I2 (J781 ③, brief-p3): a restore whose key record cannot be read (the storage-locked family) is refused at the gate: one ack, ok false,
+	/// error not_ready, and no result. So no evaluation state, offerEntry or failureClass is sent. Measured on the wire; no source change.
+	/// The brief's "undetermined / offerEntry=false" is the evaluation form, which this path does not reach. The passcode lock (pgp_locked) is not covered here.
+	func testI2RestoreWithAnUnreadableKeyRecordIsRefusedAsNotReadyWithoutFailureClass() throws {
+		try loadVectors()
+		try setChain(identity: "P1", blob: "B_P1_OK")
+		let savedStore = BeamioNativeWallet.keyStore
+		BeamioNativeWallet.keyStore = UnreadableKeyRecordStore()
+		BeamioConetChatSignBroker.setSignerEoa(account)
+		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
+		defer {
+			BeamioNativeWallet.keyStore = savedStore
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+		}
+		let events = dispatch("pgpRestoreEvaluate", reqId: "i2-locked-evaluate", expectingEvents: 1)
+		XCTAssertEqual(events.count, 1, "I2: one answer")
+		let ack = try XCTUnwrap(events.first)
+		XCTAssertEqual(ack["type"] as? String, "ack", "I2: an ack")
+		XCTAssertEqual(ack["ok"] as? Bool, false, "I2: refused")
+		XCTAssertEqual(ack["error"] as? String, "not_ready", "I2: not_ready at the gate")
+		XCTAssertNil(ack["result"], "I2: no evaluation result, so no state, offerEntry or failureClass")
+		XCTAssertFalse(ack.keys.contains("failureClass"), "I2: no failureClass key")
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "I2: a refused restore writes nothing")
 	}
 
 	/// The answer carries no key material, armor or backup text.
@@ -354,7 +432,6 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 
 	/// C-02: no record and no backup is the first identity, not a failure.
 	func testGroupCRowC02FirstIdentity() throws {
-		throw XCTSkip("E-16 C-02: product answer differs from the pinned pgp-bridge vector (ack.result code, offerEntry, state, uiKey, missing:failureClass); cause not established, pending project ruling")
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_EMPTY")

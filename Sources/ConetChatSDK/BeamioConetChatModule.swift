@@ -540,7 +540,8 @@ public enum BeamioConetChatModule {
 				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner,
 				                           stillUnlocked: { !BeamioPasscodeSession.shared.isLocked(eoa: account) })
 			} else {
-				outcome = (evaluation.code ?? "pgp_source_unavailable", evaluation.state)
+				let o = BeamioPGPRestoreCommands.outward(evaluation)
+				outcome = (o.code ?? "pgp_source_unavailable", o.state)
 			}
 			if outcome.code == "cancelled" {
 				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"])
@@ -548,9 +549,8 @@ public enum BeamioConetChatModule {
 			}
 			var event: [String: Any] = ["type": "pgpRestoreResult", "reqId": echo, "code": outcome.code, "state": outcome.state]
 			if outcome.state != "ok" {
-				// J70 Q1: an absent class is omitted (the page reads it as the generic failure), never sent as null.
-				if let failureClass = evaluation.failureClass { event["failureClass"] = failureClass }
-				event["uiKey"] = evaluation.uiKey ?? NSNull()
+				// J751 / F5: no failureClass key on a restore result. F1: registration_missing answers the「无数据」values.
+				event["uiKey"] = BeamioPGPRestoreCommands.outward(evaluation).uiKey ?? NSNull()
 			}
 			reply(event)
 		}
