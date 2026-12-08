@@ -461,6 +461,21 @@ final class CallKeyBindingTests: XCTestCase {
 	}
 
 	/// 本端夹具，非共享向量
+	/// A single EdDSA (22) subkey that carries encryption flags is not usable on the first-contact path: the algorithm alone denies it (deny_mismatch).
+	/// Beside an ECDH subkey, the other guards already deny the shape, so only this single-subkey shape depends on the first-contact algorithm check.
+	func testAFirstContactSingleEdDSASubkeyWithEncryptionFlagsIsDenied() throws {
+		let text = try keyWithSubkeys([(22, 0x0C)])
+		XCTAssertEqual(result(text), .notUsable, "first contact")
+		let subkey = try XCTUnwrap(try packets(text).first { $0.tag == 14 })
+		_ = BeamioCallKeyStore.remove(eoa: local)
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = String(fingerprint(of: subkey.body).suffix(16)).uppercased()
+		XCTAssertEqual(judge(), .denyMismatch, "first contact judgement")
+		_ = BeamioCallKeyStore.remove(eoa: local)
+	}
+
+	/// 本端夹具，非共享向量
 	/// A pinned primary whose only subkey carries no encryption flags has no usable encryption subkey: denied (deny_mismatch). The pinned primary matches.
 	func testAPinnedPrimaryWithOnlyASignOnlySubkeyIsDenied() throws {
 		let text = try keyWithSubkeys([(18, 0x02)])

@@ -31,6 +31,25 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 			routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: eoa)
 	}
 
+	// MARK: - The restore write with a plain record of the same key only
+
+	/// A plain record of the account with the same key as the chain: the restore answers `ok` and writes the account's own record only. The plain
+	/// items stay as they were (no copy, no delete). Before this change the write copied the plain record first and answered `already_exists`.
+	func testWriteLocalWithOnlyASameKeyPlainRecordAnswersOkAndLeavesThePlainItems() throws {
+		try PgpMigrationTestSupport.requireX19()
+		let key = PgpMigrationTestSupport.key("A")
+		seedPlain(owner: eoa, privateArmor: key.privateArmor, publicArmor: key.publicArmor, keyId: key.keyId)
+		let plainBefore = plainItems()
+		let evaluation = BeamioPGPRestoreCommands.Evaluation(
+			state: "ok", failureClass: nil, code: nil, offerEntry: false, uiKey: nil,
+			armor: key.privateArmor, chainPublicArmor: key.publicArmor, chainSubkeyKeyID: key.keyId, restoredSubkeyKeyID: nil
+		)
+
+		XCTAssertEqual(BeamioPGPRestoreCommands.writeLocal(eoa: eoa, evaluation: evaluation).code, "ok")
+		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: eoa)?.privateKeyArmor, key.privateArmor, "the record is written to the account's own group")
+		XCTAssertEqual(plainItems(), plainBefore, "the plain items are unchanged")
+	}
+
 	// MARK: - A user-click tap (pgpUpgradeRetry)
 
 	/// A plain record that names the account, with a valid key pair, is not taken by a tap: no K item is written, the plain items stay,
