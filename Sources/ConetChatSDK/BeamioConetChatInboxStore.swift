@@ -17,6 +17,8 @@ enum BeamioConetChatInboxStore {
 		var armorHash: String
 		var armor: String
 		var viaDomain: String
+		/// A silent busy offer (I1). Kept with the record, so a replay on attach hands it over with the same mark. Rows written before it carry none.
+		var silentBusy: Bool = false
 		var at: TimeInterval
 		var confirmed: Bool
 		var serverAcked: Bool
@@ -62,6 +64,7 @@ enum BeamioConetChatInboxStore {
 				armorHash: h,
 				armor: armor,
 				viaDomain: (r["v"] as? String) ?? "",
+				silentBusy: (r["b"] as? Bool) ?? false,
 				at: t,
 				confirmed: confirmed,
 				serverAcked: (r["s"] as? Bool) ?? false
@@ -88,7 +91,7 @@ enum BeamioConetChatInboxStore {
 	private static func save(_ entries: [Entry], quarantined: [Any]) -> Bool {
 		guard let url = fileURL else { return false }
 		var rows: [Any] = entries.map { e -> [String: Any] in
-			["h": e.armorHash, "a": e.confirmed ? "" : e.armor, "v": e.viaDomain, "t": e.at, "c": e.confirmed, "s": e.serverAcked]
+			["h": e.armorHash, "a": e.confirmed ? "" : e.armor, "v": e.viaDomain, "t": e.at, "c": e.confirmed, "s": e.serverAcked, "b": e.silentBusy]
 		}
 		rows.append(contentsOf: quarantined)
 		guard let data = try? JSONSerialization.data(withJSONObject: rows) else { return false }
@@ -106,7 +109,7 @@ enum BeamioConetChatInboxStore {
 
 	/// One read, then at most one write. The dedupe answer and the store are decided together. An unreadable inbox is not
 	/// written. Runs on the inbox IO queue (`BeamioInboxIO.perform`).
-	static func admit(armorHash: String, armor: String, viaDomain: String) -> Admission {
+	static func admit(armorHash: String, armor: String, viaDomain: String, silentBusy: Bool = false) -> Admission {
 		lock.lock(); defer { lock.unlock() }
 		guard case .rows(var all, let quarantined) = load() else { return Admission(readable: false, known: false, stored: false) }
 		if let existing = all.first(where: { $0.armorHash == armorHash }) {
@@ -114,7 +117,7 @@ enum BeamioConetChatInboxStore {
 		}
 		guard !armorHash.isEmpty, armor.contains("BEGIN PGP MESSAGE") else { return Admission(readable: true, known: false, stored: false) }
 		all.append(Entry(
-			armorHash: armorHash, armor: armor, viaDomain: viaDomain,
+			armorHash: armorHash, armor: armor, viaDomain: viaDomain, silentBusy: silentBusy,
 			at: Date().timeIntervalSince1970, confirmed: false, serverAcked: false
 		))
 		all = trimmed(all, limit: maxRecords)

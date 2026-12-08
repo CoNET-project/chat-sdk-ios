@@ -2230,7 +2230,7 @@ public enum BeamioConetChatModule {
 			NSLog("[BeamioConetChat] inbox replay count=%d", rest.count)
 			for e in rest {
 				BeamioConetChatListenSession.decryptArmor(session: s, armored: e.armor) { line, hash in
-					handOverStored(plaintext: line, armorHash: hash, viaDomain: e.viaDomain)
+					handOverStored(plaintext: line, armorHash: hash, viaDomain: e.viaDomain, silentBusy: e.silentBusy)
 				}
 			}
 		}
@@ -5579,7 +5579,7 @@ public enum BeamioConetChatModule {
 			// The call signal could not be recorded: nothing is stored, shown or acked, so the mailbox sends the frame again.
 			guard recorded else { return }
 			BeamioInboxIO.perform(generation: gen, {
-				BeamioConetChatInboxStore.admit(armorHash: armorHash, armor: armor, viaDomain: viaDomain)
+				BeamioConetChatInboxStore.admit(armorHash: armorHash, armor: armor, viaDomain: viaDomain, silentBusy: silentBusy)
 			}) { admission in
 				var input = InboundFrameRule.Input()
 				input.inboxRead = admission.readable ? .ok : .readFailed
@@ -5645,26 +5645,27 @@ public enum BeamioConetChatModule {
 
 	/// A stored frame handed to the page again on attach (the page has not confirmed it). Not a new arrival: nothing is written and nothing
 	/// is acked. Its call-control signal is handed over if its key was not. Nothing of an earlier generation is handed over.
-	private static func handOverStored(plaintext: String, armorHash: String, viaDomain: String) {
+	private static func handOverStored(plaintext: String, armorHash: String, viaDomain: String, silentBusy: Bool) {
 		guard let s = currentSession() else { return }
 		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
 		let gen = BeamioInboxIO.generation
 		verifyEnvelope(plaintext: plaintext, host: BeamioOpenPgpHost.shared) { from in
 			guard gen == BeamioInboxIO.generation else { return }
 			guard let from, !from.isEmpty else { return }
-			handOverVerified(session: s, plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain, generation: gen)
+			handOverVerified(session: s, plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain, generation: gen, silentBusy: silentBusy)
 		}
 	}
 
 	/// A verified stored frame on attach. Its call signal is recorded first. If the record cannot be written, the frame is
 	/// neither shown nor staged, so the next attach hands it over again. Internal for the tests.
 	static func handOverVerified(
-		session s: Session, plaintext: String, from: String, armorHash: String, viaDomain: String, generation gen: Int
+		session s: Session, plaintext: String, from: String, armorHash: String, viaDomain: String, generation gen: Int, silentBusy: Bool
 	) {
 		guard gen == BeamioInboxIO.generation else { return }
 		// A stored frame handed to the page again is history, not a new arrival (v68 section 75.2): it is shown and staged, and never hands a call
 		// signal to the shell. The signal of its first arrival was handed over (or kept as pending) then.
-		emitInboundMessage(plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain)
+		// The mark is the one the frame was stored with (the record's silentBusy), so a silent offer keeps it on every hand-over.
+		emitInboundMessage(plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain, silentBusy: silentBusy)
 		let now = Date()
 		s.pendingLock.lock()
 		s.pendingAcks[armorHash] = (plaintext, from, now)

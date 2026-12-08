@@ -384,6 +384,43 @@ final class BusyFirstTests: XCTestCase {
 		XCTAssertTrue(localSilent, "the silent key of this account stays with it")
 	}
 
+	func testBusyFirst_silentOfferKeepsSilentBusyWhenHandedOverAgainOnMount() throws {
+		try prepareRouting()
+		let sink = EventSink()
+		let saved = BeamioConetChatModule.emit
+		BeamioConetChatModule.emit = { payload in sink.messages.append(payload) }
+		defer { BeamioConetChatModule.emit = saved }
+		recordCallerKey()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)   // X is ringing: the offer is silent
+		let silentHash = try routeFrame(callA)
+		waitFor { self.messageEvent(sink, armorHash: silentHash) != nil }
+		let record = try XCTUnwrap(BeamioConetChatInboxStore.list().first(where: { $0.armorHash == silentHash }), "the silent offer is stored")
+		XCTAssertTrue(record.silentBusy, "the stored record keeps the silent mark")
+		let line = try XCTUnwrap(messageEvent(sink, armorHash: silentHash)?["line"] as? String, "the stored line")
+		let sender = try XCTUnwrap(offerTemplate["from"] as? String)
+		let s = BeamioConetChatModule.Session()
+		s.eoa = local
+		s.ready = true
+		// The page attaches again: the stored frame is handed over with the mark it was stored with.
+		BeamioConetChatModule.handOverVerified(
+			session: s, plaintext: line, from: sender, armorHash: silentHash, viaDomain: "d",
+			generation: BeamioInboxIO.generation, silentBusy: record.silentBusy
+		)
+		waitFor { self.messagePayloads(sink, armorHash: silentHash).count == 2 }
+		let again = try XCTUnwrap(messagePayloads(sink, armorHash: silentHash).last, "the frame is handed over again")
+		XCTAssertEqual(again["silentBusy"] as? Bool, true, "a silent offer handed over again on mount keeps silentBusy")
+	}
+
+	/// Every payload of the page's message event for `armorHash`, in the order they were handed over.
+	private func messagePayloads(_ sink: EventSink, armorHash: String) -> [[String: Any]] {
+		sink.messages.compactMap { message -> [String: Any]? in
+			guard let event = message["event"] as? [String: Any], event["type"] as? String == "event:message",
+			      let payload = event["payload"] as? [String: Any], payload["armorHash"] as? String == armorHash
+			else { return nil }
+			return payload
+		}
+	}
+
 	private final class EventSink {
 		var messages: [[String: Any]] = []
 	}
