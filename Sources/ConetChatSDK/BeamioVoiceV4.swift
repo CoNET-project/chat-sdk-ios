@@ -16,6 +16,41 @@ public enum BeamioVoiceV4 {
     private static let payKeys: Set<String> = ["role","temp","notAfter","maxBytes","maxSeconds","sig"]
     public static let chatTypes: Set<String> = ["voice_call_offer_v1","voice_call_accept_v1","voice_call_ringing_v1","voice_call_reject_v1","voice_call_timeout_v1","voice_end_v1"]
 
+    private static let readyKeys: Set<String> = ["type","callId","sessionId","from","at","seq","voiceRelay","videoRelay","sig"]
+    private static let endKeys: Set<String> = ["type","callId","sessionId","from","at","seq","sig"]
+    private static let readyType = "voice_channel_ready_v3"
+    private static let endType = "voice_end_v1"
+
+    /// PROTOCOL-B6 §1 node identifier: upper-case host label, 1 to 63 bytes, no leading or trailing hyphen.
+    public static func validRelay(_ text: String?) -> Bool {
+        guard let text, (1...63).contains(text.utf8.count) else { return false }
+        let bytes = Array(text.utf8)
+        guard let first = bytes.first, let last = bytes.last, first != 45, last != 45 else { return false }
+        return bytes.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || $0 == 45 }
+    }
+
+    /// PROTOCOL-B6 §6 relay table verdict for one signed ready announcement. Same order and rules as the Android shell table:
+    /// invalid identifiers are INVALID; a seq not above the adopted seq is STALE; while nothing is adopted yet, a seeded
+    /// accept relay must match the first announcement (§5.4), otherwise INVALID; everything else is ADOPT.
+    enum RelayVerdict: Equatable { case adopt, stale, invalid }
+
+    static func relayVerdict(announceSeq: Int64, adoptedSeq: Int64, voiceRelay: String?, videoRelay: String?,
+                             seedVoice: String?, seedVideo: String?) -> RelayVerdict {
+        guard validRelay(voiceRelay), validRelay(videoRelay) else { return .invalid }
+        if announceSeq <= adoptedSeq { return .stale }
+        if adoptedSeq == 0, validRelay(seedVoice), validRelay(seedVideo),
+           voiceRelay != seedVoice || videoRelay != seedVideo { return .invalid }
+        return .adopt
+    }
+    /// Accept `ev`/`eV` channels carry `relay`; offer `cv`/`cV` channels must not (closed sets, §2).
+    private static func channelFieldsOK(_ channel: [String: Any], role: String) -> Bool {
+        let base = role.hasPrefix("e") ? channelRequired.union(["relay"]) : channelRequired
+        let fields = Set(channel.keys)
+        return fields == base || fields == base.union(["tempPgpArmor"])
+    }
+    private static func relayOK(_ channel: [String: Any], role: String) -> Bool {
+        role.hasPrefix("e") ? validRelay(string(channel, "relay")) : true
+    }
     private static func keys(_ object: [String: Any], _ expected: Set<String>) -> Bool { Set(object.keys) == expected }
     private static func withinSize(_ object: [String: Any]) -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return false }
@@ -71,7 +106,12 @@ public enum BeamioVoiceV4 {
         guard let sid = string(channel,"sid"), let key = string(channel,"key"), let wk = string(channel,"wk"),
               let temp = string(channel,"temp"), let fpr = string(channel,"tempPgpFpr") else { return nil }
         let armorHash = (channel["tempPgpArmor"] as? String).map(digest) ?? ""
-        return "role:\(role) sid:\(sid) key:\(key) wk:\(wk) temp:\(temp) tempPgpFpr:\(fpr) armorSha256:\(armorHash)"
+        var row = "role:\(role) sid:\(sid) key:\(key) wk:\(wk) temp:\(temp) tempPgpFpr:\(fpr) armorSha256:\(armorHash)"
+        if role.hasPrefix("e") {
+            guard let relay = string(channel, "relay"), validRelay(relay) else { return nil }
+            row += " relay:\(relay)"
+        }
+        return row
     }
     private static func channelsDigest(_ object: [String: Any], roles: [String]) -> String? {
         var rows: [String] = []
@@ -118,8 +158,7 @@ public enum BeamioVoiceV4 {
 
     private static func validChannel(_ channel: [String: Any], role: String, call: String, session: String,
                                      owner: String, expires: Int64, now: Int64) -> Bool {
-        let fields = Set(channel.keys)
-        guard fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"]),
+        guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
               let sid = string(channel,"sid"), hex(sid,count:32), base64(string(channel,"key")), base64(string(channel,"wk")),
               address(string(channel,"temp")), let fpr = string(channel,"tempPgpFpr"),
               let auth = channel["auth"] as? [String: Any], keys(auth,["from","validUntil","sig"]),
@@ -187,11 +226,17 @@ public enum BeamioVoiceV4 {
                   after >= nowMs / 1000, after <= expires / 1000,
                   signed(payCanonical(pay),signature:string(pay,"sig"),expected:callee) else { return false }
         }
-        return signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
+        let verified = signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
+        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready.
+        if verified, let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
+           let voice = string(ev,"relay"), let video = string(eV,"relay") {
+            BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, nowMs: nowMs)
+        }
+        return verified
     }
 
     public enum AcceptBuildError: Error, Equatable {
-        case staleGeneration, invalidOffer, invalidChannels, signingFailed, invalidAccept
+        case staleGeneration, invalidOffer, invalidChannels, signingFailed, invalidAccept, relay
     }
 
     /// The host supplies its live wait-ledger generation. It must retain the signed result
@@ -223,8 +268,12 @@ public enum BeamioVoiceV4 {
               createdAt >= 0, createdAt <= safeMax, createdAt <= nowMs + 300_000,
               createdAt <= expires, nowMs <= expires else { return .failure(.invalidOffer) }
         let unsignedKeys: Set<String> = ["sid", "key", "wk", "temp", "tempPgpFpr", "tempPgpArmor"]
-        guard Set(ev.keys) == unsignedKeys, Set(eV.keys) == unsignedKeys,
-              let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
+        // `relay` is carried in ev/eV (PROTOCOL-B6); a missing or invalid relay is its own refusal, other key drift is invalidChannels.
+        guard Set(ev.keys).subtracting(["relay"]) == unsignedKeys, Set(eV.keys).subtracting(["relay"]) == unsignedKeys else {
+            return .failure(.invalidChannels)
+        }
+        guard validRelay(string(ev, "relay")), validRelay(string(eV, "relay")) else { return .failure(.relay) }
+        guard let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
               hex(evSid, count: 32), hex(eVSid, count: 32), evSid != eVSid,
               let cv = offer["cv"] as? [String: Any], let cV = offer["cV"] as? [String: Any],
               let cvSid = string(cv, "sid"), let cVSid = string(cV, "sid"),
@@ -346,8 +395,7 @@ public enum BeamioVoiceV4 {
         else { return false }
         for role in ["ev", "eV"] {
             guard let channel = accept[role] as? [String: Any] else { return false }
-            let fields = Set(channel.keys)
-            guard fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"]),
+            guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
                   let sid = string(channel, "sid"), hex(sid, count: 32),
                   address(string(channel, "temp")),
                   base64(string(channel, "key")), base64(string(channel, "wk")),
@@ -403,8 +451,7 @@ public enum BeamioVoiceV4 {
         roles.allSatisfy { role in
             guard let channel = object[role] as? [String: Any], let sid = string(channel,"sid"),
                   let auth = channel["auth"] as? [String: Any], let fpr = string(channel,"tempPgpFpr") else { return false }
-            let fields = Set(channel.keys)
-            return (fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"])) && hex(sid,count:32) &&
+            return channelFieldsOK(channel, role: role) && relayOK(channel, role: role) && hex(sid,count:32) &&
                 base64(string(channel,"key")) && base64(string(channel,"wk")) && address(string(channel,"temp")) &&
                 keys(auth,["from","validUntil","sig"]) && address(string(auth,"from")) && number(auth,"validUntil") != nil &&
                 signature(string(auth,"sig")) && (channel["tempPgpArmor"] == nil ? fpr.isEmpty : hex(fpr,count:40)) &&
@@ -414,7 +461,18 @@ public enum BeamioVoiceV4 {
     public static func frameCanonical(_ frame: [String: Any]) -> String? {
         guard let type = string(frame,"type"), let call = string(frame,"callId"), let session = string(frame,"sessionId"),
               let from = string(frame,"from"), let at = number(frame,"at"), let seq = number(frame,"seq") else { return nil }
-        return ["CoNET voice_frame_v2",line("type",type),line("callId",call),line("sessionId",session),line("from",from),line("at",String(at)),line("seq",String(seq))].joined(separator:"\n")
+        var rows = ["CoNET voice_frame_v2",line("type",type),line("callId",call),line("sessionId",session),line("from",from),line("at",String(at)),line("seq",String(seq))]
+        if type == readyType {
+            guard let voiceRelay = string(frame,"voiceRelay"), let videoRelay = string(frame,"videoRelay") else { return nil }
+            rows.append(line("voiceRelay", voiceRelay))
+            rows.append(line("videoRelay", videoRelay))
+        }
+        return rows.joined(separator:"\n")
+    }
+    /// Relays from a verified ready frame, handed to the host (internal SDK API, not a bridge field).
+    public struct ReadyRelays: Equatable {
+        public let voiceRelay: String
+        public let videoRelay: String
     }
     public struct DecodedCVC2 {
         public let sid: String
@@ -516,6 +574,9 @@ public enum BeamioVoiceV4 {
         private var ended = false
         private var highestHeader: UInt32?
         private var seenHeaders: Set<UInt32> = []
+        private var lastReady: ReadyRelays?
+        /// Accept relays the first ready must match (§5.4). Internal seam only; no public setter is added (see receipt).
+        internal var peerSeed: ReadyRelays?
         private let lock = NSLock()
         private let callId: String
         private let sessionId: String
@@ -529,6 +590,10 @@ public enum BeamioVoiceV4 {
             self.peer = peer
             self.channelSid = channelSid
             self.direction = direction
+            // PROTOCOL-B6 §6: the seed is the accept relays this SDK verified for the same call and session (internal).
+            if let seed = BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId) {
+                peerSeed = ReadyRelays(voiceRelay: seed.voice, videoRelay: seed.video)
+            }
         }
         private func headerAdmissible(_ sequence: UInt32) -> Bool {
             guard sequence < UInt32.max, !seenHeaders.contains(sequence) else { return false }
@@ -567,19 +632,34 @@ public enum BeamioVoiceV4 {
             lock.lock(); defer { lock.unlock() }
             return admitSignedLocked(frame, channelSid: observedSid, direction: observedDirection, nowMs: nowMs)
         }
+        /// Latest relays from an admitted ready frame; nil until one is verified.
+        public func readyRelays() -> ReadyRelays? {
+            lock.lock(); defer { lock.unlock() }
+            return lastReady
+        }
         private func admitSignedLocked(_ frame: [String: Any], channelSid observedSid: String,
                                       direction observedDirection: String, nowMs: Int64) -> ControlKind? {
-            guard !ended, keys(frame,["type","callId","sessionId","from","at","seq","sig"]),
-                  let type = string(frame,"type"), ["voice_channel_ready_v3","voice_end_v1"].contains(type),
+            guard !ended, let type = string(frame,"type"), [readyType, endType].contains(type),
+                  keys(frame, type == readyType ? readyKeys : endKeys),
                   string(frame,"callId") == callId, string(frame,"sessionId") == sessionId, string(frame,"from") == peer,
                   observedSid == channelSid, observedDirection == direction, direction == "incoming",
                   hex(callId,count:32), hex(sessionId,count:32), hex(channelSid,count:32), address(peer),
                   nowMs >= 0, nowMs <= safeMax,
                   let at = number(frame,"at"), at >= nowMs - framePastToleranceMs, at <= nowMs + frameFutureToleranceMs,
-                  let seq = number(frame,"seq"), seq > accepted,
+                  let seq = number(frame,"seq"),
                   signed(frameCanonical(frame),signature:string(frame,"sig"),expected:peer) else { return nil }
+            if type == endType {
+                guard seq > accepted else { return nil }
+                accepted = seq
+                ended = true
+                return .end
+            }
+            // PROTOCOL-B6 §6: only an ADOPT verdict changes the table; STALE and INVALID leave all state unchanged.
+            guard BeamioVoiceV4.relayVerdict(announceSeq: seq, adoptedSeq: accepted,
+                                             voiceRelay: string(frame,"voiceRelay"), videoRelay: string(frame,"videoRelay"),
+                                             seedVoice: peerSeed?.voiceRelay, seedVideo: peerSeed?.videoRelay) == .adopt else { return nil }
             accepted = seq
-            if type == "voice_end_v1" { ended = true; return .end }
+            lastReady = ReadyRelays(voiceRelay: string(frame,"voiceRelay") ?? "", videoRelay: string(frame,"videoRelay") ?? "")
             return .ready
         }
         /// Compatibility entry for callers only interested in a verified end.

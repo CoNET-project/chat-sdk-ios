@@ -1,5 +1,5 @@
 {
-  "source": "Astra §3; iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02; D74续6 drop wallet.passcode.v1",
+  "source": "iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02",
   "sourceBaseline": {
     "ios": {
       "commit": "76e03b486aab5e7e66c4c28fa331170a24285c27",
@@ -107,7 +107,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "qa": [
         "identity.provision",
@@ -130,7 +131,7 @@
         "voiceCallV4",
         "wallet.credential.v1"
       ],
-      "releaseCount": 18,
+      "releaseCount": 19,
       "qaCount": 19,
       "nativeApp": {
         "platform": "android",
@@ -230,7 +231,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
@@ -358,7 +360,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
@@ -448,7 +451,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -535,7 +539,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
