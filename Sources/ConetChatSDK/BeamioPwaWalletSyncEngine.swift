@@ -21,8 +21,8 @@ public enum BeamioPwaWalletSyncEngine {
 		return body
 	}
 
-	/// The passcode form of the sync (method Y): the account's v3 envelope and the six-digit passcode the page has just verified (nil: the page only mirrors the
-	/// envelope and the account stays locked). The envelope is verified with the passcode in memory only and stays the native record; a correct passcode readies the
+	/// The passcode form of the sync (method Y): the account's v3 envelope and the six-digit passcode the page has just verified (nil: refused as bad_request, and nothing
+	/// is written). The envelope is verified with the passcode in memory only and stays the native record; a correct passcode readies the
 	/// session. Nothing here keeps or logs the passcode. The request's `eoa` is optional and is not read: the record is named by the envelope's account.
 	public static func pwaWalletSync(reqId: Int, seq: Int, eoa: String? = nil, cipher: [String: Any], passcode: String?) -> [String: Any] {
 		answer(cipherBody(reqId: reqId, seq: seq, eoa: eoa, cipher: cipher, passcode: passcode))

@@ -101,12 +101,12 @@ final class PwaCipherV4SyncTests: XCTestCase {
 		XCTAssertFalse(store.rawAccounts.keys.contains { $0.hasPrefix(BeamioMnemonicSets.setName(otherEoa)) })
 	}
 
-	/// I5: without a passcode the cipher cannot be opened: unlock_failed, and no record changes.
-	func testWithoutAPasscodeTheCipherIsUnlockFailedAndWritesNothing() throws {
+	/// I5, with 冷启动唯一变量 (Peter 2026-12-06): without a passcode the cipher is refused as bad_request, and no record changes.
+	func testWithoutAPasscodeTheCipherIsBadRequestAndWritesNothing() throws {
 		let before = store.rawAccounts
 		let answer = sync(["cipher": try v4(phrase, passcode: passcode)])
 		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(errorOf(answer), "unlock_failed")
+		XCTAssertEqual(errorOf(answer), "bad_request")
 		XCTAssertEqual(store.rawAccounts, before)
 	}
 

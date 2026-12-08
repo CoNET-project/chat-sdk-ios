@@ -550,7 +550,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testThePublicEngineEntryCarriesTheCipherAndThePasscode() {
 		let env = envelope()
 		let mirror = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, seq: 1, eoa: syn.eoa, cipher: env, passcode: nil)
-		XCTAssertEqual(result(mirror)["decrypted"] as? Bool, false)
+		XCTAssertEqual(mirror["error"] as? String, "bad_request", "without a passcode the mirror is refused (冷启动唯一变量, Peter 2026-12-06)")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 		let before = storeHash()
 		let wrong = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 2, seq: 2, eoa: syn.eoa, cipher: env, passcode: "000000")
@@ -812,7 +812,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		// 2: r2 (decision 9): the request eoa is not judged; the envelope is saved for its own account, whatever the passcode
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": wrongPasscode]), "ok", "another eoa and a wrong passcode: saved")
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": syn.passcode]), "ok", "another eoa and the right passcode: opened for the envelope's account")
-		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "ok", "another eoa and no passcode: saved")
+		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "bad_request", "another eoa and no passcode: refused (冷启动唯一变量, Peter 2026-12-06)")
 		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "the right passcode opened the envelope's own account")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: b.eoa), "nothing is unlocked for the claimed account")
 		// 3: the eoa matches: the decryption decides
@@ -843,54 +843,48 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 
 	private func versionNames(_ eoa: String) -> Set<String> { itemNames().filter { $0.contains(BeamioMnemonicSets.setName(eoa) + ".c.") } }
 
-	/// MS-39: store-only, same account, same canonical bytes as an existing version: idempotent. A current: unchanged; B current: only the pointer moves.
-	func testMS39StoreOnlyWithTheSameBytesIsIdempotent() {
+	/// MS-39, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher (no passcode) is refused as bad_request, whichever account is current; nothing is written.
+	func testMS39StoreOnlyWithoutPasscodeIsRefused() {
 		let b = ValidTestAccounts.accountB
 		let e1 = envelope()
-		sync(["eoa": syn.eoa, "cipher": e1])
-		var before = storeHash()
 		var answer = sync(["eoa": syn.eoa, "cipher": e1])
-		XCTAssertEqual(result(answer)["code"] as? String, "ok", "MS-39 A current"); XCTAssertEqual(result(answer)["decrypted"] as? Bool, false)
-		XCTAssertEqual(storeHash(), before, "MS-39 A current: unchanged")
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "MS-39 A current")
 		sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB])
-		let versions = versionNames(syn.eoa); before = storeHash()
+		let before = storeHash()
 		answer = sync(["eoa": syn.eoa, "cipher": e1])
-		XCTAssertEqual(result(answer)["code"] as? String, "ok", "MS-39 B current")
-		XCTAssertEqual(versionNames(syn.eoa), versions, "MS-39: no version added")
-		XCTAssertNotEqual(storeHash(), before, "MS-39 B current: the pointer moved")
-		XCTAssertEqual(currentCipherEoa(), syn.eoa)
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "MS-39 B current")
+		XCTAssertEqual(storeHash(), before, "MS-39 B current: nothing written")
 	}
 
-	/// MS-40: store-only, same account, other bytes (a changed ct, or a re-seal under another passcode): bad_request, nothing written, current unchanged.
+	/// MS-40, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher with other bytes (a changed ct, or a re-seal under another passcode) is refused as bad_request, whichever account is current; nothing is written.
 	func testMS40StoreOnlyWithOtherBytesIsRefused() {
 		let b = ValidTestAccounts.accountB
 		let e1 = envelope()
 		let others: [[String: Any]] = [flippedCt(e1), envelope(passcode: "246810")]
 		for currentIsB in [false, true] {
 			BeamioChatWalletTestMemory.items = [:]; BeamioNativeAccountPointer.clear(); BeamioCipherUnlock.clear(); BeamioNativeKeySnapshot.invalidate(); BeamioPwaWalletSync.restartForTests(); seq = 0
-			sync(["eoa": syn.eoa, "cipher": e1])
 			if currentIsB { sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB]) }
 			let before = storeHash()
 			for (i, other) in others.enumerated() {
 				let answer = sync(["eoa": syn.eoa, "cipher": other])
-				XCTAssertNil(answer["error"], "MS-40 variant \(i) (r1, decision 2): saved beside the older version")
-				XCTAssertNotEqual(storeHash(), before, "MS-40 variant \(i): saved (r1, decision 2)")
+				XCTAssertEqual(answer["error"] as? String, "bad_request", "MS-40 variant \(i)")
 			}
+			XCTAssertEqual(storeHash(), before, "MS-40: nothing written")
 		}
 	}
 
-	/// MS-41: store-only, the account has no set: stored as its first version (locked); a later store-only with other bytes is refused as MS-40.
-	func testMS41StoreOnlyWithNoSetStoresTheFirstVersion() {
+	/// MS-41, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher for an account with no set is refused as bad_request; no first version is stored, and a later store-only cipher is refused too.
+	func testMS41StoreOnlyWithNoSetIsRefused() {
 		let b = ValidTestAccounts.accountB
 		sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB])   // only another account's set
 		let e1 = envelope()
 		let answer = sync(["eoa": syn.eoa, "cipher": e1])
-		XCTAssertEqual(result(answer)["code"] as? String, "ok", "MS-41"); XCTAssertEqual(result(answer)["decrypted"] as? Bool, false)
-		XCTAssertEqual(versionNames(syn.eoa).count, 1, "MS-41: the first version")
-		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "MS-41: locked")
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "MS-41")
+		XCTAssertEqual(versionNames(syn.eoa).count, 0, "MS-41: no first version is stored")
+		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "MS-41: not unlocked")
 		let before = storeHash()
-		XCTAssertNil(sync(["eoa": syn.eoa, "cipher": flippedCt(e1)])["error"], "MS-41 (r1, decision 2): a later store-only with other bytes is saved")
-		XCTAssertNotEqual(storeHash(), before, "MS-41: saved")
+		XCTAssertEqual(sync(["eoa": syn.eoa, "cipher": flippedCt(e1)])["error"] as? String, "bad_request", "MS-41: a later store-only cipher is refused")
+		XCTAssertEqual(storeHash(), before, "MS-41: nothing written")
 	}
 
 	/// MS-42: with the passcode: other bytes that decrypt and derive the declared address are accepted (one version added, current points to it, session ready, E1 kept);

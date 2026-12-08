@@ -136,13 +136,12 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertNil(BeamioMnemonicSets.derivedKey(store: raw, eoa: syn.eoa), "no plaintext key source")
 	}
 
-	/// The same without a passcode in the sync (the page only mirrors the envelope): the plaintext set goes too, and the answer is the cipher.
-	func testAStoreOnlyCipherSyncAlsoRetiresThePlainSet() {
+	/// 冷启动唯一变量 (Peter 2026-12-06): a cipher without a passcode is refused as bad_request and retires nothing, so the plaintext set stays.
+	func testAStoreOnlyCipherSyncIsRefusedAndRetiresNothing() {
 		syncPlain()
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
-		XCTAssertTrue(plainKey.isEmpty)
-		let read = preread()
-		XCTAssertNotNil(read["cipher"]); XCTAssertNil(read["mnemonic"])
+		let answer = sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "\(answer)")
+		XCTAssertFalse(plainKey.isEmpty, "a refused cipher retires nothing")
 	}
 
 	/// An account with only a v3 record and no plaintext set before: nothing to delete, the cleanup record is written and done, the answer is the cipher.

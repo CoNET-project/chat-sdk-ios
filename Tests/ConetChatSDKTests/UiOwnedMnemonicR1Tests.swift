@@ -130,13 +130,12 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		assertCurrentIsEnvelope(env, "the envelope is current")
 	}
 
-	func testD2CipherWithoutPasscodeOtherBytesIsSavedAndMadeCurrent() throws {
-		_ = sync(["cipher": try envelopeA()])
+	/// 冷启动唯一变量 (Peter 2026-12-06): an envelope without a passcode is refused as bad_request, whatever its bytes, and nothing is written.
+	func testD2CipherWithoutPasscodeOtherBytesIsRefusedAndNothingIsWritten() throws {
 		let other = try otherEnvelopeA()
 		let answer = sync(["cipher": other])
-		XCTAssertEqual(errorOf(answer), nil, "other bytes without a passcode are not refused (decision 2): \(answer)")
-		assertCurrentIsEnvelope(other, "the new envelope is current")
-		XCTAssertEqual(cipherVersions(eoaA).count, 2, "the older version is kept beside it")
+		XCTAssertEqual(errorOf(answer), "bad_request", "other bytes without a passcode are refused: \(answer)")
+		XCTAssertEqual(cipherVersions(eoaA).count, 0, "nothing is written without a passcode")
 	}
 
 	// MARK: decision 3: the sequence is information only, never a refusal
@@ -179,7 +178,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	func testD4AStorageHalfWrittenStillSavesForAnEnvelope() throws {
 		let env = try envelopeA()
-		let answer = sync(["cipher": env], storageLocked: true)
+		let answer = sync(["cipher": env, "passcode": passcode], storageLocked: true)
 		XCTAssertEqual(errorOf(answer), nil, "a half-written storage does not refuse an envelope (decision 4): \(answer)")
 		assertCurrentIsEnvelope(env, "the envelope is current")
 	}
@@ -281,6 +280,11 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 				case .cipherWrongPasscode: fields = ["cipher": env, "passcode": wrongPasscode]
 				}
 				let answer = sync(fields, seq: seq, storageLocked: storageLocked)
+				if form == .cipherWithoutPasscode {
+					// 冷启动唯一变量 (Peter 2026-12-06): without a passcode the envelope is refused as bad_request in every state, and nothing changes.
+					XCTAssertEqual(errorOf(answer), "bad_request", "\(label): refused: \(answer)")
+					continue
+				}
 				XCTAssertNil(errorOf(answer), "\(label): saved, not refused: \(answer)")
 				XCTAssertEqual(BeamioNativeAccountPointer.get(), eoaA, "\(label): the device pointer names A")
 				switch form {
@@ -307,7 +311,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		XCTAssertEqual(warmed, [eoaA], "a plaintext: warm up")
 		// r2 (decision 10): the warm-up runs after every successful sync, whether or not the SDK holds the key
 		_ = sync(["cipher": env])
-		XCTAssertEqual(warmed, [eoaA, eoaA], "an envelope without a passcode is saved: warm up")
+		XCTAssertEqual(warmed, [eoaA], "a refused envelope without a passcode (冷启动唯一变量, Peter 2026-12-06): no warm-up")
 		_ = sync(["cipher": env, "passcode": wrongPasscode])
 		XCTAssertEqual(warmed.count, 3, "a wrong passcode is saved: warm up")
 		_ = sync(["cipher": env, "passcode": passcode])

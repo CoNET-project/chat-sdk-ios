@@ -139,8 +139,8 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	func testD9GAPasscodeThatIsNotAStringIsTreatedAsAbsent() throws {
 		let answer = sync(["cipher": try envelopeA(), "passcode": NSNumber(value: 482913)])
-		XCTAssertNil(errorOf(answer), "a passcode of another type is not refused (decision 9): \(answer)")
-		XCTAssertEqual(result(answer)["decrypted"] as? Bool, false, "it is treated as absent: nothing is opened")
+		XCTAssertEqual(errorOf(answer), "bad_request", "a passcode of another type is absent, so the envelope is refused as bad_request (冷启动唯一变量, Peter 2026-12-06): \(answer)")
+		XCTAssertNil(answer["result"], "it is treated as absent: nothing is opened")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: eoaA))
 	}
 
@@ -182,7 +182,6 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 		let env = try envelopeA()
 		let cases: [(String, [String: Any])] = [
 			("plain", ["phrase": phraseA]),
-			("cipher without passcode", ["cipher": env]),
 			("cipher with a wrong passcode", ["cipher": env, "passcode": "111111"]),
 			("cipher with the passcode", ["cipher": env, "passcode": passcode]),
 		]
@@ -192,16 +191,20 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 			XCTAssertNil(errorOf(answer), "\(label): saved: \(answer)")
 			XCTAssertEqual(warmed, [eoaA], "\(label): the warm-up runs after the successful sync")
 		}
+		// 冷启动唯一变量 (Peter 2026-12-06): a cipher without a passcode is refused as bad_request, and no warm-up runs.
+		resetStore()
+		XCTAssertEqual(errorOf(sync(["cipher": env])), "bad_request", "cipher without passcode: refused")
+		XCTAssertEqual(warmed, [], "cipher without passcode: no warm-up")
 	}
 
 	// MARK: decision 11: identical bytes are not saved again
 
 	func testD11AnIdenticalEnvelopeIsNotWrittenAgain() throws {
 		let env = try envelopeA()
-		XCTAssertNil(errorOf(sync(["cipher": env])))
+		XCTAssertNil(errorOf(sync(["cipher": env, "passcode": passcode])))
 		let item = try XCTUnwrap(BeamioMnemonicCipherV3.parse(env))
 		store.failWriteAccounts.insert(BeamioMnemonicSets.cipherItemName(item))
-		XCTAssertNil(errorOf(sync(["cipher": env])), "the same bytes are not written again, so the failing write is not reached")
+		XCTAssertNil(errorOf(sync(["cipher": env, "passcode": passcode])), "the same bytes are not written again, so the failing write is not reached")
 	}
 
 	func testD11AnIdenticalPlainPhraseIsNotWrittenAgain() {

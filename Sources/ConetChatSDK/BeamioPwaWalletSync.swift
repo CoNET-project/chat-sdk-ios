@@ -204,7 +204,7 @@ enum BeamioPwaWalletSync {
 	}
 
 	/// The passcode state of `pwaWalletSync` (SPEC-v2 section 1.2, section 2; D117). `{cipher: <envelope>, passcode?: <six digits>}`, V3 (read only) or V4 (no account field).
-	/// The shape is judged first (`bad_request`). Without a passcode nothing can be opened: `unlock_failed`, and nothing is written. The envelope is opened in memory only
+	/// The shape is judged first (`bad_request`). Without a passcode (missing, or not a string) the envelope is refused as `bad_request`, and nothing is written (冷启动唯一变量, Peter 2026-12-06). The envelope is opened in memory only
 	/// (the vendored Argon2id): a wrong passcode or a tampered envelope is `unlock_failed`; a decrypted text that is not a valid mnemonic is `verify_failed`. Both write nothing.
 	/// The record is named by the account the phrase derives; the request's account is not read. The envelope is written as it came: a locked owner, a damaged or unreadable
 	/// record, a copy that cannot be kept and a read-back mismatch of the record do not refuse the write. A pointer that cannot be confirmed answers `storage_write` and is not
@@ -223,8 +223,9 @@ enum BeamioPwaWalletSync {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		}
 		// r2 (decision 9): an `eoa` the page names is not judged; the record is named by the envelope's account.
-		// D117c2 (SPEC-v2 section 1.2 and section 2): no snapshot pre-refusal and no sequence refusal. Without a passcode nothing can be opened: unlock_failed, and nothing is written.
-		guard let passcodeBytes = passcode else { return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "unlock_failed") }
+		// D117c2 (SPEC-v2 section 1.2 and section 2): no snapshot pre-refusal and no sequence refusal. Without a passcode the envelope is refused as bad_request and nothing is written:
+		// store-only is not accepted (冷启动唯一变量, Peter 2026-12-06; J385; J963 ⑩; 全局编程守则 Beamio 冷启动初始化协议).
+		guard let passcodeBytes = passcode else { return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request") }
 		var sessionKey: [UInt8]?
 		defer { if sessionKey != nil { BeamioNativeWallet.wipe(&sessionKey!) } }
 		// D117 (SPEC-v2 section 1.2, section 2 step 3): the envelope is opened in memory. A wrong passcode or a tampered envelope is unlock_failed; a decrypted

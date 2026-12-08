@@ -163,17 +163,15 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(code, .alreadyExists, "OV-04")
 	}
 
-	/// r1 (decision 2): another envelope of the same account without a passcode is saved and made current beside the orphan; nothing is refused.
-	func testADifferentEnvelopeWithoutAPasscodeIsSavedAndMadeCurrent() {
+	/// 冷启动唯一变量 (Peter 2026-12-06): another envelope of the same account without a passcode is refused as bad_request, beside the orphan; nothing is written.
+	func testADifferentEnvelopeWithoutAPasscodeIsRefused() {
 		makeOrphan()
 		var other = envelope()
 		var ct = Data(base64Encoded: other["ct"] as? String ?? "")!
 		ct[0] ^= 1
 		other["ct"] = ct.base64EncodedString()
 		let answer = sync(["eoa": syn.eoa, "cipher": other])
-		XCTAssertNil(answer["error"], "saved (r1, decision 2): \(answer)")
-		XCTAssertNotNil(pointerKey(), "the new version is named by the pointer")
-		XCTAssertNotNil(preread()["cipher"], "the envelope is the current record")
+		XCTAssertEqual(answer["error"] as? String, "bad_request", "refused without a passcode: \(answer)")
 	}
 
 	// MARK: - OV-02, OV-03, OV-06, OV-07

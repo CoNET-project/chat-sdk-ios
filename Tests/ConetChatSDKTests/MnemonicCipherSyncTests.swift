@@ -90,12 +90,12 @@ final class MnemonicCipherSyncTests: XCTestCase {
 
 	private var storedText: String { String(describing: store.rawAccounts.values.map { String(decoding: $0, as: UTF8.self) }) }
 
-	/// J387 C and J389: the passcode state is synced with its passcode. Without a passcode the envelope cannot be opened: unlock_failed, and nothing is written.
+	/// J387 C and J389, with 冷启动唯一变量 (Peter 2026-12-06): the passcode state is synced with its passcode. Without a passcode the envelope is refused as bad_request, and nothing is written.
 	func testWithoutAPasscodeTheEnvelopeIsRefusedAndNothingIsWritten() throws {
 		let before = store.rawAccounts
 		let answer = sync(["cipher": try envelope("MCF3-01")])
 		XCTAssertEqual(answer["ok"] as? Bool, false)
-		XCTAssertEqual(errorCode(answer), "unlock_failed")
+		XCTAssertEqual(errorCode(answer), "bad_request")
 		XCTAssertNil(answer["result"])
 		XCTAssertEqual(store.rawAccounts, before, "nothing is written without a passcode")
 		XCTAssertFalse(storedText.contains(passcode), "no passcode is stored")
@@ -226,7 +226,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		let before = store.rawAccounts
 		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": passcode, "phrase": phraseA])), "bad_request", "J429: a phrase beside a cipher is refused")
 		XCTAssertEqual(store.rawAccounts, before, "J429: nothing is written")
-		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": 482913])), "unlock_failed", "a passcode of another type is absent, so nothing is opened")
+		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": 482913])), "bad_request", "a passcode of another type is absent, so the envelope is refused as bad_request")
 		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
 		XCTAssertEqual(errorCode(sync(["cipher": "not an object"])), "bad_request", "the shape is still judged")
 		XCTAssertEqual(store.rawAccounts, before, "nothing is written by a shape failure")
@@ -250,7 +250,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		let before = store.rawAccounts
 		let later = sync(["cipher": e])
 		XCTAssertEqual(later["ok"] as? Bool, false)
-		XCTAssertEqual(errorCode(later), "unlock_failed", "without a passcode nothing is opened")
+		XCTAssertEqual(errorCode(later), "bad_request", "without a passcode the envelope is refused as bad_request")
 		XCTAssertEqual(store.rawAccounts, before, "and nothing is written")
 	}
 
