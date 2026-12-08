@@ -2325,19 +2325,12 @@ public enum BeamioConetChatModule {
 		if let field = identityForbiddenField(in: p) {
 			return ["ok": false, "error": "key_over_bridge_refused", "field": field]
 		}
-		// Rule 0a runs after the three detections above (notice 30): a non-canonical key name is bad_identity, with the field.
-		if let field = identityNonCanonicalKeyField(in: p) {
-			return ["ok": false, "error": "bad_identity", "field": field]
-		}
-		// an init answers for this run's account. The request's identity is not required and its account is not read;
-		// a public key or route it does carry must still be a PGP public armor (bad_identity otherwise).
-		if route == .initNested, let account = sessionAccount {
-			let nested = (p["identity"] as? [String: Any]) ?? [:]
-			if let pub = nested["pgpPublicKeyArmored"] {
-				guard let armor = pub as? String, identityPGPPublicArmorAccepted(armor) else { return ["ok": false, "error": "bad_identity"] }
-			}
-			if let route = nested["ownRouteArmoredPublicKey"] {
-				guard let armor = route as? String, identityPGPPublicArmorAccepted(armor) else { return ["ok": false, "error": "bad_identity"] }
+		// init (J587, 冷启动唯一变量第 9 条 (1)(2)): the request's identity, its account field and its public keys are not read, compared
+		// or validated. So init never answers bad_identity, missing_identity or address_mismatch. Its account is this run's account
+		// (sessionAccount, the one pwaWalletSync accepted); without one the answer is not_ready, as on the wire.
+		if route == .initNested {
+			guard let account = sessionAccount, !account.isEmpty else {
+				return ["ok": false, "error": "not_ready"]
 			}
 			switch identityProvisionAnswer(eoa: account, ready: readyFor(account), capabilities: capabilities) {
 			case .ready(let ready, let answered):
@@ -2348,16 +2341,11 @@ public enum BeamioConetChatModule {
 				return ["ok": false, "error": "no_key"]
 			}
 		}
-		let source: [String: Any]
-		switch route {
-		case .provision:
-			source = p
-		case .initNested:
-			guard let nested = p["identity"] as? [String: Any] else {
-				return ["ok": false, "error": "missing_identity"]
-			}
-			source = nested
+		// Rule 0a (identity.provision only): a non-canonical key name is bad_identity, with the field.
+		if let field = identityNonCanonicalKeyField(in: p) {
+			return ["ok": false, "error": "bad_identity", "field": field]
 		}
+		let source = p
 		guard source["eoa"] != nil || source["eoaAddress"] != nil else {
 			return ["ok": false, "error": "missing_identity"]
 		}
