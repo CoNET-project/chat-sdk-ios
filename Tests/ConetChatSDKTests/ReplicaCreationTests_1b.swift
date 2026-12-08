@@ -50,7 +50,7 @@ final class ReplicaCreationTestsIndependent: XCTestCase {
 		// A page copy is built for a valid mnemonic account only (v227 section 247.2): the account is the one the test phrase derives, with its mnemonic item.
 		let nativeStore = MemoryNativeKeyStore()
 		_ = nativeStore.write(eoa: account, key: Data(key))
-		_ = nativeStore.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase))
+		MnemonicSeed.plain(nativeStore, phrase: phrase, movePointer: true)
 		BeamioNativeWallet.keyStore = nativeStore
 		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
 			account: { self.account },

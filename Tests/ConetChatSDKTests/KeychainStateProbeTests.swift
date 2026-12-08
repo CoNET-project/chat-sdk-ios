@@ -5,7 +5,7 @@ import XCTest
 /// reads attributes only, and every status other than "found" or "not found" is unreadable. The simulator test host has no Keychain entitlement, so
 /// the query and the mapping are tested directly; the production branch is the probe followed by `readWithoutUI`. No Keychain item is touched.
 final class KeychainStateProbeTests: XCTestCase {
-	private let store = BeamioChatWalletKeychainStore(service: "keychain-state-probe-test")
+	private let store = BeamioChatWalletKeychainStore(service: "keychain-state-probe-test", mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 
 	func testTheProbeQueryNeverPromptsAndReadsNoValue() {
 		let query = store.stateProbeQuery(account: "walletKey:0x9858effd232b4033e47d90003d41ec34ecaeda94")

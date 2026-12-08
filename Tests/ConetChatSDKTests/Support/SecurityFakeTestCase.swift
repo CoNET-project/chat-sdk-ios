@@ -7,6 +7,7 @@ class SecurityFakeTestCase: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		SecurityFakeStore.reset()
+		MnemonicSeed.resetDefaultDirectory()
 		let counts = SecurityFakes.install()
 		for name in SecurityFakes.symbols where (counts[name] ?? 0) == 0 {
 			XCTFail("symbol \(name) was not rebound in the test host")
@@ -16,6 +17,7 @@ class SecurityFakeTestCase: XCTestCase {
 	override func tearDown() {
 		SecurityFakes.uninstall()
 		SecurityFakeStore.reset()
+		MnemonicSeed.resetDefaultDirectory()
 		super.tearDown()
 	}
 }

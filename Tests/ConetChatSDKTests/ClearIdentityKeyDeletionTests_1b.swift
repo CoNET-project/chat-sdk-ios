@@ -267,7 +267,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		_ = production.clearWalletItems(eoa: account)
 		_ = production.writeItem(.key, eoa: account, value: keyData)
 		// PY.14 (c): a key-only account fails closed; this case needs a phrase, so the account is not key-only.
-		_ = production.writeItem(.mnemonic, eoa: account, value: Data("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about".utf8))
+		XCTAssertEqual(MnemonicSeed.plain(production, phrase: ValidTestAccounts.phraseA, movePointer: true).eoa, account)
 		// The commit mark the key-record import writes last (BeamioNativeKeyImport, the commit step). Without it the key and the phrase are a half-written import (markerMissing),
 		// which the gate reads as a storage lock, and the clear would not reach its backup check.
 		XCTAssertTrue(production.writeItem(.commit, eoa: account, value: try JSONSerialization.data(withJSONObject: ["v": 1, "eoa": account], options: [.sortedKeys])))

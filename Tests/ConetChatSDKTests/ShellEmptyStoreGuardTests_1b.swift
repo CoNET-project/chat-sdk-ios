@@ -89,7 +89,7 @@ final class ShellEmptyStoreGuardTestsIndependent: XCTestCase {
 	}
 
 	private func putNativeRecord() {
-		_ = keyStore.writeItem(.mnemonic, eoa: account, value: Data(phrase.utf8))
+		XCTAssertEqual(MnemonicSeed.plain(keyStore, phrase: phrase, movePointer: true).eoa, account)
 	}
 
 	/// The environment with no account pointer and the store given.
@@ -164,7 +164,7 @@ final class ShellEmptyStoreGuardTestsIndependent: XCTestCase {
 	func testANativeRecordForAnotherAccountIsAbsentOnTheReadWithoutAPointer() {
 		device.state.legacyConfirmedAbsent = true
 		guard let otherEoa = otherAccountEoa() else { return XCTFail("the second synthetic phrase must derive") }
-		_ = keyStore.writeItem(.mnemonic, eoa: otherEoa, value: Data(otherPhrase.utf8))
+		XCTAssertEqual(MnemonicSeed.plain(keyStore, phrase: otherPhrase, movePointer: false).eoa, otherEoa)
 		let answer = read(environment(accountPointer: false))
 		XCTAssertEqual(answer["code"] as? String, "absent")
 	}

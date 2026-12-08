@@ -144,7 +144,7 @@ final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 	// MARK: - Keychain round trip (an item of the in-memory test Keychain under a test service; the real Keychain is never reached in a test build)
 
 	func testKeychainStoreRoundTripAndDelete() {
-		let store = BeamioChatWalletKeychainStore(service: "com.beamio.test.chat-wallet.\(UUID().uuidString)")
+		let store = BeamioChatWalletKeychainStore(service: "com.beamio.test.chat-wallet.\(UUID().uuidString)", mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		addTeardownBlock { store.delete(eoa: self.eoa) }
 		XCTAssertNil(store.read(eoa: eoa))
 		XCTAssertTrue(store.write(eoa: eoa, key: keyBytes()), "Keychain write")

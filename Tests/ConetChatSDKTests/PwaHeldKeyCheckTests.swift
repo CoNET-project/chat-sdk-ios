@@ -18,7 +18,7 @@ final class PwaHeldKeyCheckTests: SecurityFakeTestCase {
 			records: BeamioPasscodeKeychainRecords(service: "com.beamio.qa.d117c3.records.\(suffix)"),
 			hardware: BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.d117c3.h.\(suffix).",
 			                                         fallbackService: "com.beamio.qa.d117c3.hf.\(suffix)"),
-			legacy: BeamioChatWalletKeychainStore(service: "com.beamio.qa.d117c3.legacy.\(suffix)"),
+			legacy: BeamioChatWalletKeychainStore(service: "com.beamio.qa.d117c3.legacy.\(suffix)", mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory()),
 			session: BeamioPasscodeSession.shared)
 		BeamioCipherUnlock.clear()
 	}

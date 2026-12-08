@@ -302,7 +302,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 	/// the simulator under a test-only service name. Every item is removed afterwards.
 	func testProductionStoreImportKeepsMnemonicAndCommitAndRemovesIntent() throws {
 		let service = "com.beamio.test.intent.\(UUID().uuidString)"
-		let store = BeamioChatWalletKeychainStore(service: service)
+		let store = BeamioChatWalletKeychainStore(service: service, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		try XCTSkipUnless(keychainWritable(store), "the Keychain cannot be written in this SwiftPM test host: SecItemAdd returns errSecMissingEntitlement (-34018); the production-store path needs a host with a keychain entitlement or a real device")
 		defer { for kind in BeamioChatWalletItemKind.allCases { _ = store.deleteItem(kind, eoa: account(phraseA).eoa) } }
 		let (eoa, _) = account(phraseA)
@@ -319,7 +319,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 
 	func testProductionStoreReconciliationRemovesAnUncommittedImportAndKeepsAnUnreadableIntent() throws {
 		let service = "com.beamio.test.intent.\(UUID().uuidString)"
-		let store = BeamioChatWalletKeychainStore(service: service)
+		let store = BeamioChatWalletKeychainStore(service: service, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		try XCTSkipUnless(keychainWritable(store), "the Keychain cannot be written in this SwiftPM test host: SecItemAdd returns errSecMissingEntitlement (-34018); the production-store path needs a host with a keychain entitlement or a real device")
 		let (eoa, key) = account(phraseA)
 		let other = account(phraseB)
@@ -333,7 +333,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 		// An uncommitted import of EOA: its intent, key and mnemonic are removed by the reconciliation.
 		XCTAssertTrue(store.writeItem(.intent, eoa: eoa, value: Data("{\"v\":1,\"eoa\":\"\(eoa)\",\"mnemonicPlanned\":true,\"startedAt\":\"x\",\"phase\":\"begun\"}".utf8)))
 		XCTAssertTrue(store.writeItem(.key, eoa: eoa, value: Data(key)))
-		XCTAssertTrue(store.writeItem(.mnemonic, eoa: eoa, value: Data(phraseA.utf8)))
+		XCTAssertEqual(MnemonicSeed.plain(store, phrase: phraseA, movePointer: true).eoa, eoa)
 		// An intent of another EOA that cannot be read: nothing is deleted, only that account is marked.
 		XCTAssertTrue(store.writeItem(.intent, eoa: other.eoa, value: Data("not json".utf8)))
 		XCTAssertTrue(store.writeItem(.key, eoa: other.eoa, value: Data(other.key)))

@@ -20,7 +20,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		savedStore = BeamioNativeWallet.keyStore
 		savedPointer = BeamioNativeAccountPointer.get()
 		let suffix = UUID().uuidString.lowercased()
-		legacy = BeamioChatWalletKeychainStore(service: "com.beamio.qa.j74-sync.\(suffix)")
+		legacy = BeamioChatWalletKeychainStore(service: "com.beamio.qa.j74-sync.\(suffix)", mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		recordService = "com.beamio.qa.j74-record.\(suffix)"
 		records = BeamioPasscodeKeychainRecords(service: recordService)
 		copyService = "com.beamio.qa.j74-record.\(suffix).retained"

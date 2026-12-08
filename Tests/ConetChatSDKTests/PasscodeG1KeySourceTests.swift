@@ -25,7 +25,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		savedVault = BeamioPasscodeSession.shared.vault
 		BeamioPasscodeSession.shared.vault = nil
 		legacyService = "com.beamio.qa.d74c8-legacy.\(UUID().uuidString.lowercased())"
-		legacy = BeamioChatWalletKeychainStore(service: legacyService)
+		legacy = BeamioChatWalletKeychainStore(service: legacyService, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		spy = PasscodeRecordSpy()
 		store = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
 		BeamioNativeWallet.keyStore = store

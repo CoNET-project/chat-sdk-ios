@@ -50,7 +50,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 	private func installKey(withMnemonic: Bool = false) {
 		let nativeStore = MemoryNativeKeyStore()
 		_ = nativeStore.write(eoa: account, key: Data(key))
-		if withMnemonic { _ = nativeStore.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase)) }
+		if withMnemonic { MnemonicSeed.plain(nativeStore, phrase: phrase, movePointer: true) }
 		BeamioNativeWallet.keyStore = nativeStore
 	}
 
@@ -178,7 +178,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 	func testAnUnreadableKeyInTheNormalReadNeedsNativeRecovery() {
 		let nativeStore = MemoryNativeKeyStore()
 		_ = nativeStore.write(eoa: account, key: Data(repeating: 0x11, count: 5))
-		_ = nativeStore.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase))   // the account is on the device by its mnemonic; its key record is damaged
+		MnemonicSeed.plain(nativeStore, phrase: phrase, movePointer: true)   // the account is on the device by its mnemonic; its key record is damaged
 		BeamioNativeWallet.keyStore = nativeStore
 		let page = PageStore()
 		let device = Device()
@@ -331,7 +331,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 		XCTAssertEqual((windowRead(9608)["result"] as? [String: Any])?["code"] as? String, "ok")
 		// The keychain now names the account (unlocked / readable): the next read entry re-judges and clears the in-memory state.
 		_ = empty.write(eoa: account, key: Data(key))
-		_ = empty.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase))
+		MnemonicSeed.plain(empty, phrase: phrase, movePointer: true)
 		XCTAssertEqual((windowRead(9609)["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertFalse(BeamioShellRecord.isSessionUnreadable, "re-judged and cleared once the keychain names the account")
 	}

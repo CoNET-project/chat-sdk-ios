@@ -31,7 +31,7 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 		service = "com.beamio.qa.d74c2-preset.\(suffix)"
 		copyService = service + ".retained"
 		legacyService = "com.beamio.qa.d74c2-legacy.\(suffix)"
-		let legacy = BeamioChatWalletKeychainStore(service: legacyService)
+		let legacy = BeamioChatWalletKeychainStore(service: legacyService, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		let records = BeamioPasscodeKeychainRecords(service: service)
 		let madeHardware = BeamioPasscodeKeychainHardware(seTagPrefix: "com.beamio.qa.d74c2.h.\(suffix).",
 		                                                 fallbackService: "com.beamio.qa.d74c2.h-fallback.\(suffix)")

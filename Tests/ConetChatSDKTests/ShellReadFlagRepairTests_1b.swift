@@ -56,7 +56,7 @@ final class ShellReadFlagRepairTestsIndependent: XCTestCase {
 		let nativeStore = MemoryNativeKeyStore()
 		_ = nativeStore.write(eoa: account, key: Data(key))
 		// the account is on the device by its mnemonic (the mnemonic ownership rule, Y.163 items 31 and 32): the phrase of this file derives it
-		_ = nativeStore.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase))
+		MnemonicSeed.plain(nativeStore, phrase: phrase, movePointer: true)
 		BeamioNativeWallet.keyStore = nativeStore
 	}
 

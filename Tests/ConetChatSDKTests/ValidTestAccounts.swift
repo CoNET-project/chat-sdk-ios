@@ -23,7 +23,8 @@ enum ValidTestAccounts {
 	static func install(_ store: MemoryNativeKeyStore, phrase: String = phraseA) -> (eoa: String, key: Data) {
 		let account = derived(phrase)
 		_ = store.writeItem(.key, eoa: account.eoa, value: account.key)
-		_ = store.writeItem(.mnemonic, eoa: account.eoa, value: BeamioPwaWalletSync.normalized(phrase))
+		// the legacy item and the set file together (I2 transition, MnemonicSeed); the set file is the device's current account
+		MnemonicSeed.plain(store, phrase: phrase, movePointer: true)
 		return account
 	}
 
