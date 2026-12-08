@@ -77,7 +77,8 @@ final class E9ReviewFixTests: XCTestCase {
 	/// (B) A marked mnemonic with a deterministic failure is ignored only when its key record is present.
 	func testBAMarkedUnreadableMnemonicWithAnUnreadableKeyIsUnknown() {
 		guard let d = BeamioPwaWalletSync.derivedAccount(phrase: phraseA) else { return XCTFail("the phrase derives") }
-		MnemonicSeed.plain(store, phrase: phraseA, movePointer: true)
+		// the legacy mnemonic item only: a set file would answer first (S2), and this case is about the legacy item's failed read
+		XCTAssertTrue(store.writeItem(.mnemonic, eoa: d.eoa, value: BeamioPwaWalletSync.normalized(phraseA)))
 		store.mnemonic.failReadOwners.insert(d.eoa.lowercased())
 		store.failKeyReadOwners.insert(d.eoa.lowercased())
 		let object: [String: Any] = ["v": 1, "phase": "pending", "eoa": d.eoa, "tag": "rv", "source": "pwaWalletSync",
@@ -91,7 +92,8 @@ final class E9ReviewFixTests: XCTestCase {
 	func testBBMarkedUnreadableMnemonicWithAPresentKeyIsIgnored() {
 		guard let d = BeamioPwaWalletSync.derivedAccount(phrase: phraseA) else { return XCTFail("the phrase derives") }
 		XCTAssertTrue(store.writeItem(.key, eoa: d.eoa, value: d.key))
-		MnemonicSeed.plain(store, phrase: phraseA, movePointer: true)
+		// the legacy mnemonic item only (see the case above)
+		XCTAssertTrue(store.writeItem(.mnemonic, eoa: d.eoa, value: BeamioPwaWalletSync.normalized(phraseA)))
 		store.mnemonic.failReadOwners.insert(d.eoa.lowercased())
 		let object: [String: Any] = ["v": 1, "phase": "pending", "eoa": d.eoa, "tag": "rv", "source": "pwaWalletSync",
 		                             "utc": "2026-11-17T00:00:00Z", "owners": [d.eoa], "moves": [], "partials": []]
