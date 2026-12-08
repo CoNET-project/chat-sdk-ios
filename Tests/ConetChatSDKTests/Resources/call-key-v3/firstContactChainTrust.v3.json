@@ -1207,7 +1207,7 @@
     },
     {
       "contactAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
-      "description": "Newest subkey can only sign, record names the older encryption subkey: deny (sign-only is ambiguity)",
+      "description": "Newest subkey is an EdDSA signing subkey (outside the verifiable set), record names the older encryption subkey: deny",
       "expect": {
         "encryptionFingerprint": "d5edb350203b354dfc0fab7f3bd52785b2f23909",
         "fingerprint": "2e01e8678ba8085b3c272f07fabb8794928a132e",
@@ -1232,7 +1232,7 @@
     },
     {
       "contactAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
-      "description": "Only subkey can only sign (no encryption subkey): deny",
+      "description": "Only subkey is an EdDSA signing subkey (outside the verifiable set), no encryption subkey: deny",
       "expect": {
         "encryptionFingerprint": "",
         "fingerprint": "cd0ce6560e2cf7c13e666bc05271131578e7a050",
@@ -1329,13 +1329,88 @@
         "userPgpKeyID": "95F4052C35B73480"
       },
       "storedVerifiedFingerprint": null
+    },
+    {
+      "contactAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+      "description": "Encryption subkey is ECDH on NIST P-256, not Curve25519: outside the verifiable set, deny",
+      "expect": {
+        "encryptionFingerprint": "17dc2e72f7a8055ef4330a6731f6a532a695d977",
+        "fingerprint": "a342bc767a6b0a9d3aff082aa827221295c0c677",
+        "firstPin": false,
+        "replacesPin": null,
+        "sendDecision": "hold",
+        "verdict": "deny_mismatch"
+      },
+      "id": "FC-75",
+      "read": {
+        "kind": "ok",
+        "publicArmored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nxjMEahzLgBYJKwYBBAHaRw8BAQdAfjSm1gCQguENifOef5m8l9csTb8r84uj\nyShEXHB2AHjNEnZlY3RvciBwMjU2IHN1YmtlecLAEwQTFgoAhQWCahzLgAML\nCQcJEKgnIhKVwMZ3RRQAAAAAABwAIHNhbHRAbm90YXRpb25zLm9wZW5wZ3Bq\ncy5vcme6MLuLfDYmRHTyCJWzGUnBU+Az5q/+LhHAgT4ZLLrtDAUVCggODAQW\nAAIBAhkBApsDAh4BFiEEo0K8dnprCp06/wgqqCciEpXAxncAAAk2AP44z4OH\nK3SIJk6tF9BZ3KDorI6LgYgYczqAoGgEJEYSlwEAqaxVrp2yl/AL9m5DRw2h\nA5ffPUkXLjAQfrLosmu+oQLOVgRqHMuAEggqhkjOPQMBBwIDBC/P8zInKvz+\nZZ1u+gdlgRcUFw0olcofW73K0lrGGUJQ9FLaDn/seQ4xud+Gri7fH2FNt9rX\nkjvmPef7MHty1gYDAQgHwr4EGBYKAHAFgmocy4AJEKgnIhKVwMZ3RRQAAAAA\nABwAIHNhbHRAbm90YXRpb25zLm9wZW5wZ3Bqcy5vcmdpYwcKXvEf1GBbsWOH\nNuD5wZFsbqBeyCEZbJR9K3txYAKbDBYhBKNCvHZ6awqdOv8IKqgnIhKVwMZ3\nAADQWAEA0jMuePMb2KNxOWoF1AAQTikZa2JmwRu7hLfWfaBrXnkBAOp98Go+\nBTMuCL44bimqEB40SEjM0UCXIsZPYBSCF9sF\n=DKiO\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        "routersArmoreds": "ROUTE-SYNTHETIC-1",
+        "source": {
+          "chainId": 224422,
+          "contract": "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2",
+          "queriedAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+        },
+        "userPgpKeyID": "31F6A532A695D977"
+      },
+      "storedVerifiedFingerprint": null
+    },
+    {
+      "contactAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+      "description": "RFC 9580 shape: Ed25519 primary (algorithm 27) with an X25519 subkey (25), not the EdDSA 22 and ECDH 18 form: outside the verifiable set, deny",
+      "expect": {
+        "encryptionFingerprint": "9e91c1ec5a98fb8a27c7e8784f735c3b479705c0",
+        "fingerprint": "22ba3d0a7d66ac349953e21db98e242d74976365",
+        "firstPin": false,
+        "replacesPin": null,
+        "sendDecision": "hold",
+        "verdict": "deny_mismatch"
+      },
+      "id": "FC-76",
+      "read": {
+        "kind": "ok",
+        "publicArmored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nxiYEahzLgBvrr+Jlf1qNQAFkBiYiRd3KqiX6+bc6KRMwLW0gA7YjK80UdmVj\ndG9yIHJmYzk1ODAgc2hhcGXCwA8EExsKAIUFgmocy4ADCwkHCRC5jiQtdJdj\nZUUUAAAAAAAcACBzYWx0QG5vdGF0aW9ucy5vcGVucGdwanMub3JnbTNYIDOT\neyaMGbqfKSud9L/l5LV3o4E4mr5vUJOS0DUFFQoIDgwEFgACAQIZAQKbAwIe\nARYhBCK6PQp9Zqw0mVPiHbmOJC10l2NlAACu+BiKkfs7+70B9+L5azm3mR+P\nNuLCRElnoQGumzXWEPVixlUzR9/pUtnbmqXsHwhbKvm03W9jiSqfsuE4jP7f\nXA/OJgRqHMuAGbU9x7+V31+AjVyoPCW/5uW1S5ASalCTrhEuZXEtJjQkwroE\nGBsKAHAFgmocy4AJELmOJC10l2NlRRQAAAAAABwAIHNhbHRAbm90YXRpb25z\nLm9wZW5wZ3Bqcy5vcmej2XD7wgPFme7FjIttnjNhflZCGIiC+9PaF+Op+OA7\nbQKbDBYhBCK6PQp9Zqw0mVPiHbmOJC10l2NlAAD36o6waxXYcBuqIQdnncrS\n0alQdKamEoeqaVRJkSEu7ZHTsvxokbzS4vxNHywDQPENGfNuW7EfU2kUICcj\ng4gS8wc=\n=GNQ1\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        "routersArmoreds": "ROUTE-SYNTHETIC-1",
+        "source": {
+          "chainId": 224422,
+          "contract": "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2",
+          "queriedAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+        },
+        "userPgpKeyID": "4F735C3B479705C0"
+      },
+      "storedVerifiedFingerprint": null
+    },
+    {
+      "contactAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12",
+      "description": "Pinned, same primary key, and the key has no encryption subkey: deny (an equal pin still needs one usable encryption subkey)",
+      "expect": {
+        "encryptionFingerprint": "",
+        "fingerprint": "586b9cc4050ecd5ed0ee2e89ee65fc91526768bc",
+        "firstPin": false,
+        "replacesPin": null,
+        "sendDecision": "hold",
+        "verdict": "deny_mismatch"
+      },
+      "id": "FC-77",
+      "read": {
+        "kind": "ok",
+        "publicArmored": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nxjMEahzLgBYJKwYBBAHaRw8BAQdA0KZrF/BWwvAm2BtjNILkXl/1/yzZg6Yh\nvqkDywVb0HHNDnZlY3RvciBlZCBvbmx5wsATBBMWCgCFBYJqHMuAAwsJBwkQ\n7mX8kVJnaLxFFAAAAAAAHAAgc2FsdEBub3RhdGlvbnMub3BlbnBncGpzLm9y\nZ4ajn/CipEV+zhyV0ZPZRnBhF2ViLDqg/f60nNCgONXwBRUKCA4MBBYAAgEC\nGQECmwMCHgEWIQRYa5zEBQ7NXtDuLonuZfyRUmdovAAAYgwBAL+CF5OXeCKM\nx2Fe/5hWt5TeKvJcI80oTMGFN9IdR6bPAQDDLt9iNZE1yropWn4Xi2L3PyQX\nQiCUMl1e/OZHbX9PBw==\n=YP0D\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        "routersArmoreds": "ROUTE-SYNTHETIC-1",
+        "source": {
+          "chainId": 224422,
+          "contract": "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2",
+          "queriedAddress": "0xab12ab12ab12ab12ab12ab12ab12ab12ab12ab12"
+        },
+        "userPgpKeyID": "EE65FC91526768BC"
+      },
+      "storedVerifiedFingerprint": "586b9cc4050ecd5ed0ee2e89ee65fc91526768bc"
     }
   ],
   "decision": "Call-key verdict for a contact key, one rule for the PWA and both native SDKs. verdict: pass_same | pass_first_contact | pass_changed | deny_mismatch | unconfirmed. sendDecision: send | hold. No sdkStricter field: all clients expect the same verdict.",
   "generator": "scripts/gen-call-key-vectors.js",
   "keysFile": "callKeyVectorKeys.v3.json",
   "referenceDate": "2026-12-07T00:00:00.000Z",
-  "rule": "A read that reaches a result is judged on its key. (a) A stored pin equal to the key primary fingerprint is pass_same; the record is not consulted. (b) Otherwise the key must be exactly one valid encryption subkey (not revoked, not expired, binding signature valid, no other subkey), and the record must come from the whitelisted AddressPGP contract on its chain, for this contact address, with its id naming that subkey: pass_first_contact (no pin) or pass_changed (the pin differs; replacesPin is the old pin). (c) Any other read that reached a result is deny_mismatch (no record, unreadable key, ambiguity, failed exception). A record read from a source whose chain id does not match the whitelisted chain (FC-32, FC-33, FC-36, FC-37) is deny_mismatch: the read reached a result. A read that did not reach a result (network error, timeout, runtime eth_chainId not 224422 (FC-45), internal fault, empty route) is unconfirmed. A key outside the verifiable set below is deny_mismatch, whether or not its packets parse, including an algorithm ID that is known or in the experimental range. A packet that does not parse is unreadable → deny_mismatch. Verifiable set (the same in the PWA and both SDKs): the primary key is EdDSA (22) on Ed25519; every subkey is ECDH (18) on Curve25519 (encrypting) or EdDSA (22) on Ed25519 (signing); every self-certification and binding signature uses SHA-256, SHA-384 or SHA-512. A key outside it, such as RSA (FC-74), DSA, ECDSA or SHA-1, is deny_mismatch.",
+  "rule": "A read that reaches a result is judged on its key. (a) A stored pin equal to the key primary fingerprint is pass_same, provided the key still has one usable encryption subkey; with none it is deny_mismatch (FC-77). The record is not consulted. (b) Otherwise the key must be exactly one valid encryption subkey (not revoked, not expired, binding signature valid, no other subkey), and the record must come from the whitelisted AddressPGP contract on its chain, for this contact address, with its id naming that subkey: pass_first_contact (no pin) or pass_changed (the pin differs; replacesPin is the old pin). (c) Any other read that reached a result is deny_mismatch (no record, unreadable key, ambiguity, failed exception). A record read from a source whose chain id does not match the whitelisted chain (FC-32, FC-33, FC-36, FC-37) is deny_mismatch: the read reached a result. A read that did not reach a result (network error, timeout, runtime eth_chainId not 224422 (FC-45), internal fault, empty route) is unconfirmed. A key outside the verifiable set below is deny_mismatch, whether or not its packets parse, including an algorithm ID that is known or in the experimental range. A packet that does not parse is unreadable → deny_mismatch. Verifiable set (the same in the PWA and both SDKs): the primary key is EdDSA (22) on Ed25519; every subkey is ECDH (18) on Curve25519 (encrypting); an EdDSA (22) signing subkey is outside it (FC-68, FC-69); every self-certification and binding signature uses SHA-256, SHA-384 or SHA-512. A key outside it, such as RSA (FC-74), DSA, ECDSA, a P-256 subkey (FC-75) or the RFC 9580 shape (FC-76), is deny_mismatch.",
   "schema": "beamio.firstContactChainTrust.v3",
   "whitelist": [
     {

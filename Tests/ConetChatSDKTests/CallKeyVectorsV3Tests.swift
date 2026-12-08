@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// The shared call-key vectors v3: all 54 cases of `firstContactChainTrust.v3.json`, copied unchanged from beamio-UI branch
-/// `fix/fc74-deny-vector` at commit b32685d0 (provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
+/// The shared call-key vectors v3: all 57 cases of `firstContactChainTrust.v3.json`, copied unchanged from beamio-UI commit
+/// `679144457c` (branch `release/pwa-0.53.83-cand2-20261208`; provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
 ///
 /// Each case: the chain read is the mock node (the read the case names, or a failure), the stored pin is the case's `storedVerifiedFingerprint`. The
 /// verdict, the two fingerprints, `sendDecision`, `firstPin` and `replacesPin` must equal the vector. The judgement's mock always reads the whitelisted
@@ -12,8 +12,8 @@ import XCTest
 /// `chainRecordTrusted` with the case's own source, unless its verdict is a pass (then the judgement runs: an equal pin does not consult the source).
 /// Synthetic addresses only.
 final class CallKeyVectorsV3Tests: XCTestCase {
-	private static let vectorSHA256 = "0ffa356662c2c37e69347eed620d12633a0fec11efed58a3e282f8f9927841fe"
-	private static let caseCount = 54
+	private static let vectorSHA256 = "b8558b5f302d1799d6114873e39fa4144305426b2dc1de5875e1e254868026fe"
+	private static let caseCount = 57
 	private let local = "0x2222222222222222222222222222222222222222"
 	private let now = Date(timeIntervalSince1970: 1_796_256_001)
 	private let chain = CallKeyChainMock()
@@ -58,13 +58,13 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 		XCTAssertEqual(Set(cases.compactMap { $0["id"] as? String }).count, Self.caseCount)
 	}
 
-	// MARK: - the 54 cases
+	// MARK: - the 57 cases
 
 	/// Vector cases this device does not follow, by design. The shared vector is not edited here: each entry is listed in the receipt's difference table
 	/// and is removed when the vector is revised. FC-74 is an RSA-2048 primary key, which this device does not accept (EdDSA and ECDH only).
 	private static let knownDifferences: Set<String> = ["FC-74"]
 
-	func testAllFiftyFourCasesGiveTheVectorsFingerprintsAndDecision() throws {
+	func testAllFiftySevenCasesGiveTheVectorsFingerprintsAndDecision() throws {
 		let (_, cases) = try vectorFile()
 		var failures: [String] = []
 		for c in cases {

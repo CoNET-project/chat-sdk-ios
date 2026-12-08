@@ -5,7 +5,7 @@ import XCTest
 
 /// The encryption subkey of a caller key is ECDH (18) on Curve25519, OID 1.3.6.1.4.1.3029.1.5.1 (RFC 6637 §9), on both the first-contact path and the
 /// pinned path. Any other curve, an OID of another length or value, and a body too short to hold the OID are not usable (deny_mismatch).
-/// FC-75 is copied as read from the shared vector `firstContactChainTrust.v3`: its subkey is ECDH on NIST P-256, and its expectation is deny_mismatch.
+/// FC-75 is read by ID from the shared vector `firstContactChainTrust.v3` (`CallKeySharedVector`): its subkey is ECDH on NIST P-256, and its expectation is deny_mismatch.
 /// The positive control is the real Curve25519 fixture `cv`. The other keys are synthetic, and their binding signatures are real.
 final class CallKeySubkeyCurveTests: XCTestCase {
 	private let local = "0x2222222222222222222222222222222222222222"
@@ -67,18 +67,19 @@ final class CallKeySubkeyCurveTests: XCTestCase {
 	// MARK: - FC-75: a P-256 ECDH subkey is not usable on either path
 
 	/// Both paths deny FC-75. The judgement on the first-contact path denies it as deny_mismatch.
-	func testFC75P256EncryptionSubkeyIsNotUsableOnFirstContact() {
-		XCTAssertEqual(BeamioPGPFingerprint.fingerprint(armor: fc75ArmorText)?.lowercased(), "a342bc767a6b0a9d3aff082aa827221295c0c677", "primary of the transcribed FC-75 key")
-		XCTAssertEqual(result(fc75ArmorText), .notUsable, "encryption subkey choice, first contact")
+	func testFC75P256EncryptionSubkeyIsNotUsableOnFirstContact() throws {
+		let armor = try CallKeySharedVector.armor("FC-75")
+		XCTAssertEqual(BeamioPGPFingerprint.fingerprint(armor: armor)?.lowercased(), "a342bc767a6b0a9d3aff082aa827221295c0c677", "primary of the shared FC-75 key")
+		XCTAssertEqual(result(armor), .notUsable, "encryption subkey choice, first contact")
 		chain.exists = true
-		chain.armor = fc75ArmorText
+		chain.armor = armor
 		chain.keyID = "31F6A532A695D977"
 		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: UUID().uuidString, sessionId: "s1", now: now), .denyMismatch, "judgement")
 	}
 
 	/// A pinned primary does not make the P-256 subkey usable: the pinned check denies it too.
-	func testFC75P256EncryptionSubkeyIsNotUsableOnThePinnedPath() {
-		XCTAssertEqual(pinned(fc75ArmorText), .notUsable, "pinned binding check")
+	func testFC75P256EncryptionSubkeyIsNotUsableOnThePinnedPath() throws {
+		XCTAssertEqual(pinned(try CallKeySharedVector.armor("FC-75")), .notUsable, "pinned binding check")
 	}
 
 	// MARK: - positive controls: Curve25519 is usable on both paths
@@ -127,25 +128,3 @@ final class CallKeySubkeyCurveTests: XCTestCase {
 		XCTAssertEqual(pinned(text), .notUsable, "pinned")
 	}
 }
-
-/// FC-75 of the shared vector `firstContactChainTrust.v3`, copied as read from the PWA working tree. The primary is
-/// `a342bc767a6b0a9d3aff082aa827221295c0c677`; the subkey is ECDH on NIST P-256, fingerprint `17dc2e72f7a8055ef4330a6731f6a532a695d977`.
-private let fc75ArmorText = """
------BEGIN PGP PUBLIC KEY BLOCK-----
-
-xjMEahzLgBYJKwYBBAHaRw8BAQdAfjSm1gCQguENifOef5m8l9csTb8r84uj
-yShEXHB2AHjNEnZlY3RvciBwMjU2IHN1YmtlecLAEwQTFgoAhQWCahzLgAML
-CQcJEKgnIhKVwMZ3RRQAAAAAABwAIHNhbHRAbm90YXRpb25zLm9wZW5wZ3Bq
-cy5vcme6MLuLfDYmRHTyCJWzGUnBU+Az5q/+LhHAgT4ZLLrtDAUVCggODAQW
-AAIBAhkBApsDAh4BFiEEo0K8dnprCp06/wgqqCciEpXAxncAAAk2AP44z4OH
-K3SIJk6tF9BZ3KDorI6LgYgYczqAoGgEJEYSlwEAqaxVrp2yl/AL9m5DRw2h
-A5ffPUkXLjAQfrLosmu+oQLOVgRqHMuAEggqhkjOPQMBBwIDBC/P8zInKvz+
-ZZ1u+gdlgRcUFw0olcofW73K0lrGGUJQ9FLaDn/seQ4xud+Gri7fH2FNt9rX
-kjvmPef7MHty1gYDAQgHwr4EGBYKAHAFgmocy4AJEKgnIhKVwMZ3RRQAAAAA
-ABwAIHNhbHRAbm90YXRpb25zLm9wZW5wZ3Bqcy5vcmdpYwcKXvEf1GBbsWOH
-NuD5wZFsbqBeyCEZbJR9K3txYAKbDBYhBKNCvHZ6awqdOv8IKqgnIhKVwMZ3
-AADQWAEA0jMuePMb2KNxOWoF1AAQTikZa2JmwRu7hLfWfaBrXnkBAOp98Go+
-BTMuCL44bimqEB40SEjM0UCXIsZPYBSCF9sF
-=DKiO
------END PGP PUBLIC KEY BLOCK-----
-"""

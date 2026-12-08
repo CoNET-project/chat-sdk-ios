@@ -502,6 +502,27 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(try judgeWithPin(text), .denyMismatch)
 	}
 
+	/// FC-77 of the shared vector `firstContactChainTrust.v3`, read by ID: the stored pin is the primary of the key, and the key has no encryption subkey.
+	/// The expectation is deny_mismatch, so the judgement denies it although the pin matches: an equal pin still needs one usable encryption subkey.
+	func testSharedFC77PinnedPrimaryWithNoEncryptionSubkeyIsDenied() throws {
+		let shared = try CallKeySharedVector.caseNamed("FC-77")
+		let expect = try XCTUnwrap(shared["expect"] as? [String: Any])
+		let read = try XCTUnwrap(shared["read"] as? [String: Any])
+		let text = try CallKeySharedVector.armor("FC-77")
+		let contact = try XCTUnwrap(shared["contactAddress"] as? String).lowercased()
+		let stored = try XCTUnwrap(shared["storedVerifiedFingerprint"] as? String)
+		XCTAssertEqual(expect["verdict"] as? String, "deny_mismatch")
+		XCTAssertEqual(BeamioPGPFingerprint.fingerprint(armor: text)?.lowercased(), expect["fingerprint"] as? String)
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+		let pin = BeamioCallKeyStore.Contact(fp: "openpgp:" + stored, encFp: "", recordKeyId: "", chainId: 224422, pinnedAt: 1, via: "first_contact", prev: nil)
+		XCTAssertTrue(BeamioCallKeyStore.save(BeamioCallKeyStore.Document(eoa: local, updatedAt: 1, contacts: [contact: pin], pendingNotes: [])))
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = try XCTUnwrap(read["userPgpKeyID"] as? String)
+		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: contact, localEoa: local, callId: UUID().uuidString, sessionId: "s1", now: now), .denyMismatch)
+	}
+
 	// MARK: - a primary body under sixteen octets
 
 	/// 本端夹具，非共享向量
