@@ -4,7 +4,7 @@ import XCTest
 @testable import ConetChatSDK
 
 	/// The shipped `hello` list preserves parent capabilities in order, then adds V4 and the window wallet credential capability.
-	/// `shell.chat.local-first.v1` stays in the iOS list for this deployment (contract: kept as it is); tests assert that marker is present.
+	/// `shell.chat.local-first.v1` is not in the iOS list (J228 / J687 ①); tests assert that marker is absent.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -26,7 +26,6 @@ final class HelloShippedListTests: XCTestCase {
 		"receipt.delivery.v1",
 		"identity.first.status.v1",
 		"voiceCallV4",
-		"shell.chat.local-first.v1",
 		"wallet.credential.v1",
 	]
 
@@ -36,14 +35,14 @@ final class HelloShippedListTests: XCTestCase {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
-		XCTAssertEqual(Self.shippedIosList.count, 21)
-		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
-		XCTAssertTrue(Self.shippedIosList.contains("shell.chat.local-first.v1"))
+		XCTAssertEqual(Self.shippedIosList.count, 20)
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		XCTAssertFalse(Self.shippedIosList.contains("wallet.passcode.v1"))
 		#else
 		XCTAssertEqual(Array(BeamioConetChatProtocol.capabilities.prefix(Self.shippedIosList.count)), Self.shippedIosList)
-		XCTAssertTrue(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
+		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
 		#endif
 	}
