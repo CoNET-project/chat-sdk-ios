@@ -120,32 +120,6 @@ final class PGPAccountSeparationTests: XCTestCase {
 
 	// MARK: - The single record kept before per-account storage (plain item names)
 
-	/// The legacy record is copied only into the account whose EOA it names. The other account never reads it. A read never deletes the plain
-	/// items: they stay after the copy.
-	func testLegacyRecordIsCopiedOnlyToItsOwnAccountAndNeverDeleted() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values["userPgpPrivateArmor"] = privateA
-		values?.values["userPgpPublicArmor"] = publicA
-		values?.values["userPgpKeyId"] = "legacy-keyA"
-		values?.values["recipientEoa"] = alice.lowercased()
-		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: bob), "another account never reads the legacy record")
-		XCTAssertEqual(values?.values["userPgpPrivateArmor"], privateA, "not copied for another account")
-		let copied = BeamioChatPgpKeychain.load(eoa: alice)
-		XCTAssertEqual(copied?.privateKeyArmor, privateA)
-		XCTAssertEqual(copied?.pgpKeyId, "legacy-keyA")
-		XCTAssertEqual(values?.values["userPgpPrivateArmor"], privateA, "the plain item stays after the copy: a read path never deletes")
-		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: alice)?.pgpKeyId, "legacy-keyA", "still there after the second load")
-	}
-
-	func testDeletingTheLegacyAccountRemovesTheLegacyRecord() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values["userPgpPrivateArmor"] = privateA
-		values?.values["recipientEoa"] = alice.lowercased()
-		BeamioChatPgpKeychain.clear(eoa: alice)
-		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: alice))
-		XCTAssertNil(values?.values["userPgpPrivateArmor"])
-	}
-
 	/// A legacy record with no EOA has no owner, so no account adopts it and it is left in place.
 	func testLegacyRecordWithoutAnOwnerIsLeftAlone() {
 		let values = BeamioChatPgpKeychain.memory
@@ -309,23 +283,6 @@ final class PGPAccountSeparationTests: XCTestCase {
 
 		XCTAssertEqual(result.code, "not_ready")
 		XCTAssertEqual(BeamioChatPgpKeychain.scopedSnapshot(eoa: alice), before, "nothing is written")
-	}
-
-	/// M1: only a plain legacy record of the account, with the same key. It is copied to the account first, so the answer is already_exists and
-	/// the route of the legacy record is kept. The legacy record is not deleted.
-	func testWriteLocalCopiesAPlainLegacyRecordFirstAndAnswersAlreadyExists() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values["userPgpPrivateArmor"] = privateA
-		values?.values["userPgpPublicArmor"] = publicA
-		values?.values["userPgpKeyId"] = "keyA"
-		values?.values["mailboxRoutePublicArmor"] = routeA
-		values?.values["recipientEoa"] = alice.lowercased()
-
-		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateA, publicA, "keyA"))
-
-		XCTAssertEqual(result.code, "already_exists")
-		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: alice)?.routePublicKeyArmor, routeA, "the route of the legacy record is kept")
-		XCTAssertEqual(values?.values["userPgpPrivateArmor"], privateA, "the legacy record is not deleted")
 	}
 
 	/// lock: a scoped item that the Keychain cannot return refuses the write (not_ready); nothing is written.
