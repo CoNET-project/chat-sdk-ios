@@ -20,6 +20,8 @@ final class BusyFirstTests: XCTestCase {
 	private var routing = false
 	/// The callIds of the verdicts the observer received, in order.
 	private var announced: [String] = []
+	/// The verdict of each announced offer, in the same order.
+	private var verdicts: [String] = []
 	private var offerTemplate: [String: Any] = [:]
 	private var hashCount = 0
 
@@ -329,6 +331,98 @@ final class BusyFirstTests: XCTestCase {
 		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callA, sessionId: session, nowMs: nowMs), "the silent call holds no call stage")
 	}
 
+	/// The fixtures hold one valid offer, the one of `callA`: a channel or signature bound to another callId fails admission. So this test routes
+	/// that offer twice. The first routing arrives while `callX` rings and is silent. The second, once `callX` has ended and the silent memory and
+	/// the call stage are cleared, rings: it is judged and handed over as an ordinary offer.
+	func testBusyFirst_silentOfferCarriesSilentBusyAndOtherOffersDoNot() throws {
+		try prepareRouting()
+		let sink = EventSink()
+		let saved = BeamioConetChatModule.emit
+		BeamioConetChatModule.emit = { payload in sink.messages.append(payload) }
+		defer { BeamioConetChatModule.emit = saved }
+		recordCallerKey()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)   // X is ringing: the offer is silent
+		let silentHash = try routeFrame(callA)
+		waitFor { self.messageEvent(sink, armorHash: silentHash) != nil }
+		let silent = try XCTUnwrap(messageEvent(sink, armorHash: silentHash), "the silent offer is handed to the page")
+		XCTAssertEqual(silent["silentBusy"] as? Bool, true, "a silent offer carries silentBusy")
+		XCTAssertTrue(announced.isEmpty, "the silent offer is not judged")
+		host.end(callX)   // X ends: nothing rings now, so the offer rings
+		BeamioNativeBusyGate.forgetSilent()
+		BeamioVoiceV4CallStage.clear()
+		let ringHash = try routeFrame(callA)
+		waitFor { self.messageEvent(sink, armorHash: ringHash) != nil }
+		XCTAssertEqual(announced, [callA], "the ringing offer is judged")
+		XCTAssertEqual(verdicts, ["pass_first_contact"], "the ringing offer's caller key passes")
+		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: ringHash), "the ringing offer is stored")
+		let rang = try XCTUnwrap(messageEvent(sink, armorHash: ringHash), "the offer that rings is handed to the page")
+		XCTAssertNil(rang["silentBusy"], "an offer that rings carries no silentBusy")
+	}
+
+	func testBusyFirst_clearInboundStateForgetsSilentKeys() throws {
+		try prepareRouting()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)   // X is ringing: the offer is silent
+		let key = BeamioNativeBusyGate.silentKey(localEoa: local, callId: callA, sessionId: session)
+		BeamioNativeBusyGate.routeOffer(localEoa: local, callId: callA, sessionId: session, silent: {}, judge: {})
+		XCTAssertTrue(BeamioNativeBusyGate.isSilentKey(key), "the silent offer is remembered")
+		let cleared = expectation(description: "inbound state cleared")
+		BeamioConetChatModule.clearInboundState { _ in cleared.fulfill() }
+		wait(for: [cleared], timeout: 10)
+		XCTAssertFalse(BeamioNativeBusyGate.isSilentKey(key), "a clear of the inbound state forgets the silent keys")
+	}
+
+	func testBusyFirst_silentKeyOfOneAccountDoesNotSilenceAnother() {
+		let other = "0x4444444444444444444444444444444444444444"
+		BeamioNativeBusyGate.register { _, _ in true }   // X is ringing: the offer of `local` is silent
+		BeamioNativeBusyGate.routeOffer(localEoa: local, callId: callA, sessionId: session, silent: {}, judge: {})
+		BeamioNativeBusyGate.register { _, _ in false }  // nothing is busy any more
+		var judged = 0
+		let otherSilent = BeamioNativeBusyGate.routeOffer(localEoa: other, callId: callA, sessionId: session, silent: {}, judge: { judged += 1 })
+		XCTAssertFalse(otherSilent, "the other account's offer rings: its key was never silent")
+		XCTAssertEqual(judged, 1, "the other account's offer is judged")
+		let localSilent = BeamioNativeBusyGate.routeOffer(localEoa: local, callId: callA, sessionId: session, silent: {}, judge: {})
+		XCTAssertTrue(localSilent, "the silent key of this account stays with it")
+	}
+
+	private final class EventSink {
+		var messages: [[String: Any]] = []
+	}
+
+	/// The payload of the page's message event for `armorHash`, once the page has been handed that frame.
+	private func messageEvent(_ sink: EventSink, armorHash: String) -> [String: Any]? {
+		for message in sink.messages {
+			guard let event = message["event"] as? [String: Any], event["type"] as? String == "event:message",
+			      let payload = event["payload"] as? [String: Any], payload["armorHash"] as? String == armorHash
+			else { continue }
+			return payload
+		}
+		return nil
+	}
+
+	/// The chain record of the caller names the subkey of the synthetic key: the caller's key is confirmed, so an offer from it passes.
+	private func recordCallerKey() {
+		let key = CallKeySynthetic.singleSubkeyKey()
+		chain.exists = true
+		chain.armor = key.armor
+		chain.keyID = String(key.subkeyFp.suffix(16))
+	}
+
+	/// Spins the run loop until `condition` holds or ten seconds pass: the page events are delivered on the main queue.
+	private func waitFor(_ condition: @escaping () -> Bool) {
+		let done = expectation(description: "condition holds")
+		let deadline = Date().addingTimeInterval(10)
+		func poll() {
+			if condition() {
+				done.fulfill()
+				return
+			}
+			guard Date() < deadline else { return }
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.02, execute: poll)
+		}
+		poll()
+		wait(for: [done], timeout: 11)
+	}
+
 	/// Installs the chain mock and the verdict recorder, as the listen-path tests do, and loads the shared positive offer.
 	private func prepareRouting() throws {
 		routing = true
@@ -342,8 +436,9 @@ final class BusyFirstTests: XCTestCase {
 		_ = BeamioConetChatInboxStore.clear()
 		_ = BeamioConetChatCallLedger.clear()
 		BeamioConetChatModule.callControlObserver = nil
-		BeamioConetChatModule.callKeyVerdictObserver = { [unowned self] callId, _, _, _ in
+		BeamioConetChatModule.callKeyVerdictObserver = { [unowned self] callId, _, _, verdict in
 			self.announced.append(callId)
+			self.verdicts.append(verdict)
 		}
 		offerTemplate = try positiveOffer()
 	}
@@ -378,7 +473,7 @@ final class BusyFirstTests: XCTestCase {
 		s.ready = true
 		BeamioConetChatModule.routeVerifiedFrame(
 			session: s, plaintext: plaintext, from: sender, armorHash: hash,
-			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\n-----END PGP MESSAGE-----", viaDomain: "d",
+			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\(hashCount)\n-----END PGP MESSAGE-----", viaDomain: "d",
 			generation: BeamioInboxIO.generation, nowMs: nowMs
 		)
 		return hash

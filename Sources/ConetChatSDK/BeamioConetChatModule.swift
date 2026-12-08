@@ -1972,6 +1972,7 @@ public enum BeamioConetChatModule {
 			BeamioCallerKeyJudge.forgetVerdicts()
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
+			BeamioNativeBusyGate.forgetSilent()
 			let owner = BeamioInboxOwner.remove()
 			return inbox && ledger && owner && callKeys
 		}, then: done)
@@ -5413,7 +5414,7 @@ public enum BeamioConetChatModule {
 				silent: {
 					BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
 					acceptVerifiedInbound(
-						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit, silentBusy: true
 					)
 					BeamioCallBusyNote.record(
 						localEoa: s.eoa, peer: from, callId: callId, sessionId: sessionId, createdAt: createdAt, target: keyNoteTarget(for: s.eoa)
@@ -5570,7 +5571,8 @@ public enum BeamioConetChatModule {
 		armor: String,
 		viaDomain: String,
 		generation gen: Int,
-		hit: BeamioConetChatCallSignal.Hit?
+		hit: BeamioConetChatCallSignal.Hit?,
+		silentBusy: Bool = false
 	) {
 		guard gen == BeamioInboxIO.generation else { return }
 		deliverCallSignal(plaintext: plaintext, from: from, generation: gen, hit: hit) { recorded in
@@ -5592,7 +5594,7 @@ public enum BeamioConetChatModule {
 					return
 				}
 				// Stored: shown now, then acked. The armor stays until the page's ackInbound.
-				emitInboundMessage(plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain)
+				emitInboundMessage(plaintext: plaintext, from: from, armorHash: armorHash, viaDomain: viaDomain, silentBusy: silentBusy)
 				postGossipAck(session: s, armorHash: armorHash, generation: gen)
 				let now = Date()
 				if s.deferAck {
@@ -5752,17 +5754,17 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	private static func emitInboundMessage(plaintext: String, from: String, armorHash: String, viaDomain: String) {
-		emitEvent([
-			"type": "event:message",
-			"payload": [
-				"line": plaintext,
-				"from": from,
-				"armorHash": armorHash,
-				"viaDomain": viaDomain,
-				"plain": false,
-			],
-		])
+	private static func emitInboundMessage(plaintext: String, from: String, armorHash: String, viaDomain: String, silentBusy: Bool = false) {
+		var payload: [String: Any] = [
+			"line": plaintext,
+			"from": from,
+			"armorHash": armorHash,
+			"viaDomain": viaDomain,
+			"plain": false,
+		]
+		// I1: a silent busy offer is marked, so the page shows its busy record and does not ring. Any other message carries no mark.
+		if silentBusy { payload["silentBusy"] = true }
+		emitEvent(["type": "event:message", "payload": payload])
 	}
 
 	/// The page has stored these messages (ackInbound). Their armor leaves the inbox; their record stays (dedupe). The sender gets the
