@@ -116,14 +116,17 @@ final class BusyFirstTests: XCTestCase {
 	}
 
 	func testBusyFirst_silentKeysAreCappedAt256() {
+		// The cap is 256 (U2). The number is written here, not read from the constant, so a change of the constant is caught by this test.
+		XCTAssertEqual(BeamioNativeBusyGate.silentLimit, 256)
 		let counts = Counts()
 		host.alwaysBusy = true
-		let ids = (0...BeamioNativeBusyGate.silentLimit).map { String(format: "%032x", $0 + 1) }
+		// 257 silent calls: the first one is dropped past the cap
+		let ids = (1...257).map { String(format: "%032x", $0) }
 		for id in ids { XCTAssertTrue(route(id, counts)) }
-		XCTAssertEqual(counts.silent.value, BeamioNativeBusyGate.silentLimit + 1)
+		XCTAssertEqual(counts.silent.value, 257)
 		host.alwaysBusy = false
 		XCTAssertFalse(route(ids[0], counts), "the oldest silent key was dropped past the limit, so the offer is judged afresh")
-		XCTAssertTrue(route(ids[BeamioNativeBusyGate.silentLimit], counts), "the newest silent key is still kept")
+		XCTAssertTrue(route(ids[256], counts), "the newest silent key is still kept")
 		XCTAssertEqual(counts.rang.value, 1)
 	}
 
