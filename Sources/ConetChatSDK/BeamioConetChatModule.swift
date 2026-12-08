@@ -178,6 +178,13 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+	/// Shell hook (contract G1): whether another unfinished call of this device exists, for the calls other than the excluded one (the
+	/// inbound call asking). Called on a background queue during an inbound offer, so it must be thread safe and must not wait for the main
+	/// queue. Without a provider no call is busy.
+	public static func setNativeBusyProvider(_ provider: ((_ excludingCallId: String, _ excludingSessionId: String) -> Bool)?) {
+		BeamioNativeBusyGate.register(provider)
+	}
+
 	/// Shell call layer: a verified peer call-control message arrived over Chat
 	/// (type, callId, sessionId, recovered signer). Called on the main queue.
 	public static var callControlObserver: ((_ type: String, _ callId: String, _ sessionId: String, _ from: String) -> Void)? {
