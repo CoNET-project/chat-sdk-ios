@@ -124,7 +124,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 	}
 
 	func testD9EAnEnvelopeNamingAnotherAccountIsSavedForItsOwnAccount() throws {
-		let answer = sync(["cipher": try envelopeA(), "eoa": eoaB])
+		let answer = sync(["cipher": try envelopeA(), "eoa": eoaB, "passcode": passcode])
 		XCTAssertNil(errorOf(answer), "the claim is not judged (decision 9): \(answer)")
 		XCTAssertEqual(result(answer)["code"] as? String, "ok", "\(answer)")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoaA, "the pointer names the envelope's account")

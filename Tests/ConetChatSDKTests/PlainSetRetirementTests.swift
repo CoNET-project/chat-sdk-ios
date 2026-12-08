@@ -74,6 +74,17 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated", "\(answer)")
 	}
 
+	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped), so the
+	/// record stays and the account is locked as a store-only setup left it.
+	@discardableResult
+	private func storeLocked(_ body: [String: Any]) -> [String: Any] {
+		var full = body
+		full["passcode"] = syn.passcode
+		let answer = sync(full)
+		BeamioCipherUnlock.clear()
+		return answer
+	}
+
 	/// The shell's preread allow-list (the codes and the fields of an ok answer), applied here to the real answers.
 	private func shellFilter(_ ack: [String: Any]) -> [String: Any] {
 		let prereadCodes: Set<String> = ["ok", "confirmed_missing", "read_error", "not_ready"]
@@ -107,7 +118,7 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	/// With a passcode: the cipher with its eight fields, equal to what was stored; no phrase.
 	func testPasscodeReturnsTheCipherWithEightFieldsAndNoPhrase() {
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		let answer = preread()
 		XCTAssertEqual(answer["code"] as? String, "ok")
 		XCTAssertNil(answer["mnemonic"])
@@ -146,7 +157,7 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	/// An account with only a v3 record and no plaintext set before: nothing to delete, the cleanup record is written and done, the answer is the cipher.
 	func testAnAccountWithNoPlainSetJustGetsTheTombstone() {
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertTrue(plainKey.isEmpty)
 		XCTAssertEqual(preread()["code"] as? String, "ok")
 	}
@@ -199,10 +210,10 @@ final class PlainSetRetirementTests: XCTestCase {
 	func testTheSameEnvelopeAgainFinishesAnInterruptedCleanup() {
 		syncPlain()
 		BeamioMnemonicSets.retireFaultForTests = .deleteFails
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertEqual(plainKey.count, 1)
 		BeamioMnemonicSets.retireFaultForTests = nil
-		let again = sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		let again = storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertEqual((again["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertTrue(plainKey.isEmpty)
 		XCTAssertEqual(versionKeys.count, 1, "no second version")
@@ -213,7 +224,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	func testAnOrphanAfterTheConversionNeverReturnsThePhrase() {
 		syncPlain()
 		BeamioMnemonicSets.retireFaultForTests = .deleteFails
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		BeamioMnemonicSets.retireFaultForTests = nil
 		for k in pointerKey { BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: k) } }
 		BeamioPwaPreread.restartForTests()
@@ -232,7 +243,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	private func makeUnverifiedCipher(damage: Bool) -> (name: String, bytes: Data) {
 		syncPlain()
 		BeamioMnemonicSets.retireFaultForTests = .deleteFails
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		BeamioMnemonicSets.retireFaultForTests = nil
 		XCTAssertEqual(plainKey.count, 1)
 		let version = versionKeys[0]
@@ -273,7 +284,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// The cleanup of a sync is not run on a version that does not read back: a retry of the same envelope with the version item gone writes it again, then verifies and deletes.
 	func testTheSameEnvelopeAgainRewritesTheLostVersionAndThenDeletes() {
 		_ = makeUnverifiedCipher(damage: false)
-		let again = sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		let again = storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertEqual((again["result"] as? [String: Any])?["code"] as? String, "ok", "\(again)")
 		XCTAssertEqual(versionKeys.count, 1)
 		XCTAssertTrue(plainKey.isEmpty)
@@ -284,7 +295,7 @@ final class PlainSetRetirementTests: XCTestCase {
 
 	private func makeReselected(_ fault: BeamioMnemonicSets.RetireFault?) -> BeamioMnemonicSets.Save {
 		syncPlain()
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertTrue(plainKey.isEmpty)
 		BeamioMnemonicSets.retireFaultForTests = fault
 		let saved = BeamioMnemonicSets.save(phrase: syn.phrase, store: raw, utc: "2026-11-23T00:00:00Z")
@@ -319,7 +330,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// A `reselected` record becomes `pending` again when the account goes back to a passcode record, and the plaintext set is then deleted.
 	func testAReselectedRecordIsRetiredAgainByANewV3Record() throws {
 		XCTAssertEqual(makeReselected(.reselectDeleteFails), .updated)
-		let again = sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		let again = storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertEqual((again["result"] as? [String: Any])?["code"] as? String, "ok", "\(again)")
 		XCTAssertTrue(plainKey.isEmpty)
 		let record = try? JSONSerialization.jsonObject(with: items[retireKey[0]] ?? Data()) as? [String: Any]
@@ -373,8 +384,8 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// proves nothing about the address, so it retires nothing: the older copies stay as they were. The later unlock with the passcode proves the address and retires them.
 	func testAV3RecordWithoutAPasscodeRetiresNothingAndTheLaterUnlockDoes() {
 		makeLegacyAccount()
-		let stored = sync(["eoa": syn.eoa, "cipher": theEnvelope])
-		XCTAssertEqual((stored["result"] as? [String: Any])?["decrypted"] as? Bool, false)
+		let stored = storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
+		XCTAssertEqual((stored["result"] as? [String: Any])?["decrypted"] as? Bool, true, "stored with its passcode, then locked again")
 		XCTAssertEqual(legacyKeys.count, 3, "nothing is deleted without the proof of the address")
 		XCTAssertTrue(items.keys.filter { $0.hasSuffix(BeamioMnemonicSets.legacyRetireName(syn.eoa)) }.isEmpty, "no retirement record")
 		XCTAssertEqual(kc.read(eoa: syn.eoa), derivedKey, "the older copies are still the key source (the combination exists)")
@@ -416,7 +427,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// The retirement itself refuses without the proof: no held key, or a held key that derives another address, deletes nothing and writes no record.
 	func testRetireLegacyNeedsTheHeldKeyOfThisAddress() {
 		makeLegacyAccount()
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertFalse(BeamioMnemonicSets.retireLegacy(eoa: syn.eoa, store: raw), "locked: no proof")
 		XCTAssertEqual(legacyKeys.count, 3)
 		BeamioCipherUnlock.hold(eoa: syn.eoa, key: [UInt8](repeating: 7, count: 32))
@@ -518,7 +529,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": syn.passcode])
 		BeamioMnemonicSets.retireFaultForTests = nil
 		sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		_ = preread()
 		_ = BeamioNativeWallet.keyStore.read(eoa: syn.eoa)
 		fflush(stderr)
@@ -551,7 +562,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// A damaged pointer, the device storage lock, and a store that cannot list its items are read errors, never a confirmed absence and never the phrase.
 	func testLockedAndUnreadableStatesAreReadErrors() {
 		syncPlain()
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		// storage lock
 		let locked = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": 5, "seq": NSNumber(value: 200_000), "trustedOrigin": true], snapshotKnown: true, storageLocked: true)
 		// r3 (decision 16): the storage lock is not a branch of the answer; the current record is read
@@ -582,7 +593,7 @@ final class PlainSetRetirementTests: XCTestCase {
 	/// A native import that names the plaintext set again (the pointer moves to it) makes it live again; the old cleanup record is marked, not deleted (r1, decision 7).
 	func testAPointerThatNamesThePlainSetAgainKeepsItLive() {
 		syncPlain()
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		XCTAssertTrue(plainKey.isEmpty)
 		XCTAssertEqual(retireKey.count, 1)
 		XCTAssertEqual(BeamioMnemonicSets.save(phrase: syn.phrase, store: raw, utc: "2026-11-23T00:00:00Z"), .updated)
@@ -607,7 +618,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": syn.passcode])
 		BeamioMnemonicSets.retireFaultForTests = nil
 		sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": "000000"])
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		_ = preread()
 		fflush(stderr)
 		dup2(saved, STDERR_FILENO); close(saved)
@@ -641,7 +652,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		let plainOut = (shellFilter(plainAck)["result"] as? [String: Any]) ?? [:]
 		XCTAssertEqual(Set(plainOut.keys), ["code", "mnemonic", "eoa"])
 		XCTAssertEqual(plainOut["mnemonic"] as? String, (plainAck["result"] as? [String: Any])?["mnemonic"] as? String)
-		sync(["eoa": syn.eoa, "cipher": theEnvelope])
+		storeLocked(["eoa": syn.eoa, "cipher": theEnvelope])
 		let cipherAck = prereadAck()
 		let cipherOut = (shellFilter(cipherAck)["result"] as? [String: Any]) ?? [:]
 		XCTAssertEqual(Set(cipherOut.keys), ["code", "cipher"])

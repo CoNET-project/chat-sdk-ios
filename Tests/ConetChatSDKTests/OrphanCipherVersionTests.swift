@@ -43,6 +43,16 @@ final class OrphanCipherVersionTests: XCTestCase {
 	private lazy var theEnvelope: [String: Any] = BeamioMnemonicCipherV3.sealForTests(phrase: syn.phrase, passcode: Array(syn.passcode.utf8), eoa: syn.eoa)!
 	private func envelope() -> [String: Any] { theEnvelope }
 
+	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped).
+	@discardableResult
+	private func storeLocked(_ body: [String: Any], passcode: String? = nil) -> [String: Any] {
+		var full = body
+		full["passcode"] = passcode ?? syn.passcode
+		let answer = sync(full)
+		BeamioCipherUnlock.clear()
+		return answer
+	}
+
 	@discardableResult
 	private func sync(_ body: [String: Any]) -> [String: Any] {
 		req += 1; seq += 1
@@ -66,7 +76,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// The state after a pointer write that was refused: the version item is stored, the pointer is not.
 	private func makeOrphan() {
-		let first = sync(["eoa": syn.eoa, "cipher": envelope()])
+		let first = storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertEqual((first["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertEqual(versionKeys.count, 1, "one version item")
 		let key = try? XCTUnwrap(pointerKey())
@@ -109,7 +119,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// With a pointer the versions are named and the answer is the normal one: another account's orphan version does not change it.
 	func testAVersionBesideANamingPointerKeepsTheNormalAnswer() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertNotNil(pointerKey())
 		let answer = preread()
 		XCTAssertEqual(answer["code"] as? String, "ok", "T3")
@@ -143,7 +153,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testTheSameEnvelopeAgainWritesThePointerAndTheStateIsNormalAgain() {
 		makeOrphan()
 		XCTAssertEqual(preread()["code"] as? String, "read_error")
-		let retry = sync(["eoa": syn.eoa, "cipher": envelope()])
+		let retry = storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertEqual((retry["result"] as? [String: Any])?["code"] as? String, "ok", "the retry is accepted: \(retry)")
 		XCTAssertEqual(versionKeys.count, 1, "no second version")
 		XCTAssertNotNil(pointerKey(), "the pointer is written")
@@ -185,7 +195,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// OV-02: two orphan versions of one account (a re-sealed envelope under another passcode, accepted with its passcode), no pointer: read_error, the guard denies, nothing changes.
 	func testTwoOrphanVersionsOfOneAccountAreAReadErrorAndDenyTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let second = BeamioMnemonicCipherV3.sealForTests(phrase: syn.phrase, passcode: Array("246810".utf8), eoa: syn.eoa)!
 		let accepted = sync(["eoa": syn.eoa, "cipher": second, "passcode": "246810"])
 		XCTAssertNotNil((accepted["result"] as? [String: Any])?["code"], "the second version is accepted with its passcode")
@@ -201,9 +211,9 @@ final class OrphanCipherVersionTests: XCTestCase {
 	/// OV-02: orphan versions of two different accounts, no pointer.
 	func testOrphanVersionsOfTwoAccountsAreAReadErrorAndDenyTheCreation() {
 		let b = ValidTestAccounts.accountB
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let envB = BeamioMnemonicCipherV3.sealForTests(phrase: ValidTestAccounts.phraseB, passcode: Array("246810".utf8), eoa: b.eoa)!
-		sync(["eoa": b.eoa, "cipher": envB])
+		storeLocked(["eoa": b.eoa, "cipher": envB], passcode: "246810")
 		XCTAssertEqual(items.keys.filter { $0.contains(".c.") }.count, 2, "one version of each account")
 		removePointer()
 		let before = items
@@ -215,7 +225,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// OV-03: the orphan version is damaged, no pointer: the name alone is enough, read_error and the guard denies; the damaged bytes are kept.
 	func testADamagedOrphanVersionIsAReadErrorAndDeniesTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let versionKey = try? XCTUnwrap(versionKeys.first)
 		let damaged = versionKey ?? ""
 		BeamioChatWalletTestMemory.mutateItems { $0[damaged] = Data("not a record".utf8) }
@@ -245,7 +255,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// A version with its pointer is no residue: the probe is absent, whatever versions the pointer's account keeps.
 	func testAVersionWithAPointerIsNoResidue() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertNotNil(pointerKey())
 		XCTAssertEqual(BeamioResidueProbe.probe(), .absent)
 		XCTAssertEqual(BeamioResidueProbe.probe(ignoringIntents: true), .absent)
@@ -253,7 +263,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// v3 account, pointer in place, identity cleared: the inventory lists no account, the versions stay (by design), and the creation goes ahead (not a permanent not_ready).
 	func testACleanedIdentityOfAV3AccountWithAPointerAllowsTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertTrue(BeamioIdentityCleared.record(accounts: [syn.eoa], store: BeamioNativeWallet.keyStore))
 		BeamioNativeKeySnapshot.invalidate()
 		XCTAssertTrue(BeamioNativeMnemonicInventory.read(store: BeamioNativeWallet.keyStore).accounts.isEmpty, "the cleared account is not listed")
@@ -272,7 +282,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	/// CASE 1 (cleared on purpose, aligned with Android): an orphan version of an identity that was cleared is ignored with it. The probe is absent, the preread is not a read
 	/// failure (the inventory lists nothing, so it is confirmed_missing), the creation goes ahead; the kept version and the marker stay byte for byte.
 	func testCase1AnOrphanVersionOfAClearedIdentityIsIgnoredAndAllowsTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertTrue(BeamioIdentityCleared.record(accounts: [syn.eoa], store: BeamioNativeWallet.keyStore))
 		removePointer()
 		let versionBefore = versionKeys.map { ($0, items[$0]) }
@@ -290,9 +300,9 @@ final class OrphanCipherVersionTests: XCTestCase {
 	/// CASE 1 (limit): only the cleared identity's versions are ignored. An orphan version of another identity that was not cleared still blocks.
 	func testCase1AnOrphanVersionOfAnotherIdentityStillBlocks() {
 		let b = ValidTestAccounts.accountB
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let envB = BeamioMnemonicCipherV3.sealForTests(phrase: ValidTestAccounts.phraseB, passcode: Array("246810".utf8), eoa: b.eoa)!
-		sync(["eoa": b.eoa, "cipher": envB])
+		storeLocked(["eoa": b.eoa, "cipher": envB], passcode: "246810")
 		XCTAssertTrue(BeamioIdentityCleared.record(accounts: [syn.eoa], store: BeamioNativeWallet.keyStore))   // A is cleared, B is not
 		removePointer()
 		XCTAssertEqual(BeamioResidueProbe.probe(), .present, "CASE 1: B's version is not cleared")
@@ -308,7 +318,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(preread()["code"] as? String, "read_error")
 		_ = BeamioNativeAccountCreate.makeAccount(store: BeamioNativeWallet.keyStore, entropy: nil, userExplicit: true)
 		XCTAssertEqual(items, snapshot, "CASE 2: no write and no delete by the preread or the guard")
-		let retry = sync(["eoa": syn.eoa, "cipher": envelope()])
+		let retry = storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertEqual((retry["result"] as? [String: Any])?["code"] as? String, "ok")
 		XCTAssertEqual(preread()["code"] as? String, "ok", "CASE 2: the self-heal still works")
 	}
@@ -317,7 +327,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testCase3TheUnreadablePointerIsAReadErrorAndKeepsTheData() {
 		let m = MemoryNativeKeyStore()
 		BeamioNativeWallet.keyStore = m
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertFalse(m.rawAccounts.isEmpty)
 		m.failRawReadAccounts.insert(BeamioMnemonicSets.currentName)
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
@@ -330,7 +340,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testCase3AnItemListThatFailsIsAReadErrorAndKeepsTheData() {
 		let m = MemoryNativeKeyStore()
 		BeamioNativeWallet.keyStore = m
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		m.rawAccounts.removeValue(forKey: BeamioMnemonicSets.currentName)
 		m.rawNamesUnavailable = true
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
@@ -343,7 +353,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	func testCase3AnUnreadableMarkerWithAnOrphanIsAReadErrorAndBlocks() {
 		let m = MemoryNativeKeyStore()
 		BeamioNativeWallet.keyStore = m
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		m.rawAccounts.removeValue(forKey: BeamioMnemonicSets.currentName)
 		m.failRawReadAccounts.insert(BeamioIdentityCleared.itemName)
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()
@@ -356,7 +366,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// CASE 3d (unknown: the residue probe fails, or the inventory cannot be read): the creation is not_ready and nothing is written; a failure is never a go-ahead.
 	func testCase3AFailedResidueProbeDeniesTheCreationAndWritesNothing() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let before = items
 		BeamioResidueProbe.overrideForTests = { .failed }
 		defer { BeamioResidueProbe.overrideForTests = nil }
@@ -390,7 +400,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// The pointer content is damaged (cannot be parsed), its version is in place: unknown.
 	func testADamagedPointerWithTheVersionInPlaceBlocksTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		XCTAssertEqual(versionKeys.count, 1)
 		setPointer(Data("not a pointer".utf8))
 		assertUnknownPointerBlocks("damaged pointer")
@@ -399,7 +409,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// The pointer parses but names a version that does not exist (another digest), the real version stays: unknown.
 	func testAPointerNamingAMissingVersionBlocksTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let missing = BeamioMnemonicSets.setName(syn.eoa) + ".c.0000000000000000"
 		let pointer = try? JSONSerialization.data(withJSONObject: ["v": 1, "eoa": syn.eoa, "kind": "cipher", "item": missing] as [String: Any], options: [.sortedKeys])
 		setPointer(pointer ?? Data())
@@ -408,7 +418,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// The version the pointer names was lost (the pointer stays): unknown.
 	func testAPointerWhoseVersionWasLostBlocksTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let version = versionKeys.first ?? ""
 		BeamioChatWalletTestMemory.mutateItems { _ = $0.removeValue(forKey: version) }
 		XCTAssertTrue(versionKeys.isEmpty)
@@ -427,7 +437,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 
 	/// The version the pointer names is damaged (the record does not verify): unknown.
 	func testAPointerWhoseVersionIsDamagedBlocksTheCreation() {
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let version = versionKeys.first ?? ""
 		BeamioChatWalletTestMemory.mutateItems { $0[version] = Data("not a record".utf8) }
 		BeamioPwaPreread.restartForTests(); BeamioNativeKeySnapshot.invalidate()

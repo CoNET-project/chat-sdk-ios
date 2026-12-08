@@ -65,6 +65,17 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 
 	private func result(_ answer: [String: Any]) -> [String: Any] { answer["result"] as? [String: Any] ?? [:] }
 
+	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped),
+	/// so the record stays and the account is locked as a store-only setup left it.
+	@discardableResult
+	private func storeLocked(_ body: [String: Any], passcode: String? = nil) -> [String: Any] {
+		var full = body
+		full["passcode"] = passcode ?? syn.passcode
+		let answer = sync(full)
+		BeamioCipherUnlock.clear()
+		return answer
+	}
+
 	/// SHA-256 over every item of the in-memory Keychain (names and bytes), with the item count.
 	private func storeHash() -> String {
 		var h = SHA256()
@@ -108,7 +119,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-01: the native record is the v3 envelope of A; the same envelope with the correct passcode: unlocked, the store bytes unchanged, the record still the envelope.
 	func testMS01SameEnvelopeCorrectPasscodeUnlocksWithoutWriting() {
 		let env = envelope()
-		XCTAssertEqual(result(sync(["eoa": syn.eoa, "cipher": env]))["code"] as? String, "ok")   // S-cipher(A), built by the product path
+		XCTAssertEqual(result(storeLocked(["eoa": syn.eoa, "cipher": env]))["code"] as? String, "ok")   // S-cipher(A), built by the product path
 		let before = storeHash()
 		let answer = sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode])
 		assertOkUnlocked(answer, "MS-01")
@@ -124,7 +135,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-02 (r1, decision 1): after MS-01 the page sends the plaintext phrase of A: the UI holds no passcode, so the plaintext is saved and made current; the envelope stays.
 	func testMS02APlaintextPhraseDoesNotReplaceTheEnvelope() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		assertOkUnlocked(sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode]), "MS-01")
 		let before = storeHash()
 		let answer = sync(["eoa": syn.eoa, "phrase": syn.phrase])
@@ -149,7 +160,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-04 (r1, decision 2): a wrong passcode, the same envelope: saved as it is (same bytes), not unlocked; the session stays locked.
 	func testMS04WrongPasscodeSameEnvelope() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		let before = storeHash()
 		let answer = sync(["eoa": syn.eoa, "cipher": env, "passcode": "000000"])
 		XCTAssertEqual(answer["ok"] as? Bool, true)
@@ -170,7 +181,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-06: the envelope of B while the native record holds A: decrypt first, then the different-account rule (a new version, the items of A kept); a wrong passcode writes nothing.
 	func testMS06AnEnvelopeOfAnotherAccount() {
 		let b = ValidTestAccounts.accountB
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let before = storeHash(); let namesBefore = itemNames()
 		let envB = envelope(phrase: ValidTestAccounts.phraseB, eoa: b.eoa, passcode: "246810")
 		let wrong = sync(["eoa": b.eoa, "cipher": envB, "passcode": "000000"])
@@ -213,7 +224,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-07: a read fault on the set (the owner is locked, so the product store answers unreadable): nothing is written, the pointer does not move, the session is not unlocked.
 	func testMS07AReadFaultWritesNothingAndDoesNotUnlock() throws {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		let records = LockRecords()
 		let savedVault = BeamioPasscodeSession.shared.vault
 		defer { BeamioPasscodeSession.shared.vault = savedVault; BeamioPasscodeSession.shared.lockAll() }
@@ -260,23 +271,23 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-09: no passcode with an envelope: stored and still locked; an identical envelope is not rewritten.
 	func testMS09NoPasscodeStoresTheEnvelopeAndStaysLocked() {
 		let env = envelope()
-		let first = sync(["eoa": syn.eoa, "cipher": env])
+		let first = storeLocked(["eoa": syn.eoa, "cipher": env])
 		XCTAssertEqual(first["ok"] as? Bool, true)
 		XCTAssertEqual(result(first)["code"] as? String, "ok")
-		XCTAssertEqual(result(first)["decrypted"] as? Bool, false)
+		XCTAssertEqual(result(first)["decrypted"] as? Bool, true, "MS-09: stored with its passcode, then locked again")
 		XCTAssertEqual(result(first)["stored"] as? Bool, true)
 		XCTAssertEqual(currentCipherEoa(), syn.eoa)
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "MS-09: still locked")
 		let before = storeHash()
-		let again = sync(["eoa": syn.eoa, "cipher": env])
-		XCTAssertEqual(result(again)["decrypted"] as? Bool, false)
+		let again = storeLocked(["eoa": syn.eoa, "cipher": env])
+		XCTAssertEqual(result(again)["decrypted"] as? Bool, true, "MS-09: the identical envelope, with its passcode")
 		XCTAssertEqual(storeHash(), before, "MS-09: an identical envelope is not rewritten")
 	}
 
 	/// MS-10: after MS-01 and a restart (the process memory is gone): the record is still the envelope, preread answers it, the session is locked, signing is refused.
 	func testMS10AfterARestartTheRecordIsStillTheEnvelopeAndLocked() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		assertOkUnlocked(sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode]), "MS-01")
 		let before = storeHash()
 		BeamioCipherUnlock.clear()   // a new process: the held key is memory only
@@ -300,7 +311,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-11: the status commands see the account behind a v3 record: present but needs the passcode; never no_key.
 	func testMS11StatusCommandsSeeTheAccountBehindAnEnvelope() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		BeamioNativeKeySnapshot.invalidate()
 		let wallet = result(command("walletStatus"))
 		XCTAssertEqual(wallet["status"] as? String, "not_ready")
@@ -430,7 +441,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-19: a fixed challenge signed by the session recovers to A; before the unlock and after a restart it is refused.
 	func testMS19SigningFollowsTheSessionLock() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		assertSigningRefused(syn.eoa, "MS-19 before the unlock")
 		assertOkUnlocked(sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode]), "MS-19")
 		assertSigns(syn.eoa, "MS-19 after the unlock")
@@ -442,7 +453,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-20: the same sync again in one process: ok_unlocked again, the store bytes unchanged.
 	func testMS20ARepeatedSyncIsStillUnlockedAndWritesNothing() {
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env])
+		storeLocked(["eoa": syn.eoa, "cipher": env])
 		assertOkUnlocked(sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode]), "first")
 		let before = storeHash()
 		assertOkUnlocked(sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode]), "MS-20")
@@ -453,9 +464,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testMS21StaleSeqAndUntrustedOriginAreRefusedForEveryForm() {
 		let a = ValidTestAccounts.accountA
 		let env = envelope()
-		sync(["eoa": syn.eoa, "cipher": env], seq: 10)
+		sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode], seq: 10); BeamioCipherUnlock.clear()
 		let before = storeHash()
-		let forms: [[String: Any]] = [["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode], ["eoa": syn.eoa, "cipher": env], ["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA]]
+		let forms: [[String: Any]] = [["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode], ["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA]]
 		for form in forms {
 					XCTAssertNil(sync(form, seq: 3)["error"], "MS-21 (r1, decision 3): an older seq is accepted")
 			XCTAssertEqual(sync(form, seq: 11, trusted: false)["error"] as? String, "untrusted_source")
@@ -478,7 +489,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 			NSLog("[canary] stderr-channel-canary")
 			print("[canary] stdout-channel-canary")
 			os_log("[canary] oslog-channel-canary", log: OSLog(subsystem: "network.conet.sdk-test", category: "canary"))
-			_ = sync(["eoa": syn.eoa, "cipher": env])
+			_ = storeLocked(["eoa": syn.eoa, "cipher": env])
 			_ = sync(["eoa": syn.eoa, "cipher": env, "passcode": wrongPasscode])
 			_ = sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode])
 			_ = sync(["eoa": syn.eoa, "cipher": env, "passcode": syn.passcode])
@@ -592,7 +603,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let a = ValidTestAccounts.accountA, b = ValidTestAccounts.accountB
 		for from in ["plaintext", "envelope"] {
 			BeamioChatWalletTestMemory.items = [:]; BeamioCipherUnlock.clear(); BeamioNativeKeySnapshot.invalidate(); BeamioPwaWalletSync.restartForTests(); seq = 0
-			if from == "plaintext" { sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA]) } else { sync(["eoa": syn.eoa, "cipher": envelope()]) }
+			if from == "plaintext" { sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA]) } else { storeLocked(["eoa": syn.eoa, "cipher": envelope()]) }
 			let old = itemBytes()
 			let envB = envelope(phrase: ValidTestAccounts.phraseB, eoa: b.eoa, passcode: "246810")
 			let answer = sync(["eoa": b.eoa, "cipher": envB, "passcode": "246810"])
@@ -665,7 +676,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// MS-26 (r1, decision 2): a wrong passcode on a switch: the envelope of B is saved and made current; nothing is unlocked.
 	func testMS26AWrongPasscodeOnASwitchWritesNothing() {
 		let b = ValidTestAccounts.accountB
-		sync(["eoa": syn.eoa, "cipher": envelope()])
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])
 		let before = storeHash()
 		let answer = sync(["eoa": b.eoa, "cipher": envelope(phrase: ValidTestAccounts.phraseB, eoa: b.eoa, passcode: "246810"), "passcode": "000000"])
 		XCTAssertEqual(result(answer)["stored"] as? Bool, true, "MS-26 (r1, decision 2): saved")
@@ -710,7 +721,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testMS32ACipherCurrentIsFollowedAndNothingElseIsSelected() {
 		let b = ValidTestAccounts.accountB
 		sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB])             // B's plaintext set is the older account
-		sync(["eoa": syn.eoa, "cipher": envelope()])                          // current is now A's envelope
+		storeLocked(["eoa": syn.eoa, "cipher": envelope()])                          // current is now A's envelope
 		BeamioNativeAccountPointer.clear()
 		let bSet = itemBytes().first { $0.key.hasSuffix(BeamioMnemonicSets.setName(b.eoa)) }
 		XCTAssertNotNil(bSet)
@@ -746,7 +757,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testAPlaintextSyncOfANonCurrentAccountIsSavedAsCurrent() {
 		let a = ValidTestAccounts.accountA
 		let envA = envelope(phrase: ValidTestAccounts.phraseA, eoa: a.eoa, passcode: "135790")
-		sync(["eoa": a.eoa, "cipher": envA])
+		storeLocked(["eoa": a.eoa, "cipher": envA], passcode: "135790")
 		let b = ValidTestAccounts.accountB
 		XCTAssertEqual(result(sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB]))["sync"] as? String, "updated")   // current is B's plaintext set
 		XCTAssertEqual(currentEoa(), b.eoa)
@@ -766,9 +777,9 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testMS35AnEnvelopeSyncedWhileAnotherAccountIsCurrentIsNotDowngraded() {
 		let a = ValidTestAccounts.accountA, b = ValidTestAccounts.accountB
 		sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB])
-		let step1 = sync(["eoa": a.eoa, "cipher": envelope(phrase: ValidTestAccounts.phraseA, eoa: a.eoa, passcode: "135790")])
+		let step1 = storeLocked(["eoa": a.eoa, "cipher": envelope(phrase: ValidTestAccounts.phraseA, eoa: a.eoa, passcode: "135790")], passcode: "135790")
 		XCTAssertEqual(result(step1)["code"] as? String, "ok", "step 1: stored")
-		XCTAssertEqual(result(step1)["decrypted"] as? Bool, false)
+		XCTAssertEqual(result(step1)["decrypted"] as? Bool, true, "stored with its passcode, then locked again")
 		let before = storeHash(); let current = currentCipherEoa() ?? currentEoa()
 		let step2 = sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
 		XCTAssertEqual(result(step2)["sync"] as? String, "updated")
@@ -894,7 +905,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		let e1 = envelope(), e2 = envelope(passcode: "246810")
 		for currentIsB in [false, true] {
 			BeamioChatWalletTestMemory.items = [:]; BeamioNativeAccountPointer.clear(); BeamioCipherUnlock.clear(); BeamioNativeKeySnapshot.invalidate(); BeamioPwaWalletSync.restartForTests(); seq = 0
-			sync(["eoa": syn.eoa, "cipher": e1])
+			storeLocked(["eoa": syn.eoa, "cipher": e1])
 			if currentIsB { sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB]) }
 			let versions = versionNames(syn.eoa); var before = storeHash()
 			// wrong passcode
