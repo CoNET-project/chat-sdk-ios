@@ -78,17 +78,20 @@ final class AccountSwitchCallKeysTests: XCTestCase {
 		XCTAssertEqual(pinnedFingerprint(account), pinnedFp, "switching back reads the original pinned key")
 	}
 
-	/// A switch drops the in-process verdicts of the account it leaves, so none outlives it.
-	func testAnAccountSwitchClearsTheInProcessVerdicts() {
+	/// J688 (Peter J587「只隔离、不删」): a switch keeps the in-process verdicts of every account. The cache key carries the local EOA, so the
+	/// verdict of the account switched away stays kept, and it is still there after switching back.
+	func testAccountSwitchKeepsVerdicts() {
 		XCTAssertTrue(BeamioInboxOwner.write(account))
 		keepVerdict(on: account, callId: "c-switch")
 		XCTAssertNotNil(keptVerdict(on: account, callId: "c-switch"), "the verdict is kept before the switch")
 		XCTAssertTrue(BeamioConetChatModule.enterIdentity(other))
-		XCTAssertNil(keptVerdict(on: account, callId: "c-switch"), "the verdict is gone after the switch")
+		XCTAssertNotNil(keptVerdict(on: account, callId: "c-switch"), "the verdict of the account switched away is kept")
+		XCTAssertTrue(BeamioConetChatModule.enterIdentity(account))
+		XCTAssertNotNil(keptVerdict(on: account, callId: "c-switch"), "switching back still finds the verdict")
 	}
 
 	/// The explicit identity clear removes the owner's caller key file and the in-process verdicts.
-	func testTheExplicitIdentityClearRemovesTheOwnersCallKeysAndVerdicts() {
+	func testExplicitClearForgetsVerdicts() {
 		XCTAssertTrue(BeamioInboxOwner.write(account))
 		pin(account)
 		keepVerdict(on: account, callId: "c-clear")
