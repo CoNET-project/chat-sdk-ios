@@ -7,7 +7,7 @@ import XCTest
 /// is read from IDENTITY_VECTORS and its SHA256 is checked. All cases use the declared capability list, because the vectors
 /// describe the `identity.native-keys.v1` answer. The production list does not declare it (the PWA and Android have not passed).
 final class IdentityVectorTests: XCTestCase {
-	private static let expectedSHA = "7aa7b4dbd93d0d42b594ab18f1d70e85a7d4b9dbba484bd7d6aba4e3851864b9"
+	private static let expectedSHA = "c34a4a2129c6880dfb8d843bf4145572cb15e074fec98867dfde477136e9063b"
 	private let declared = BeamioConetChatProtocol.capabilities + [BeamioConetChatModule.identityNativeKeysCapability]
 
 	private func loadVectors() throws -> [String: Any] {
