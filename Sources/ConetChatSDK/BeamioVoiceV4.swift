@@ -28,6 +28,20 @@ public enum BeamioVoiceV4 {
         guard let first = bytes.first, let last = bytes.last, first != 45, last != 45 else { return false }
         return bytes.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || $0 == 45 }
     }
+
+    /// PROTOCOL-B6 §6 relay table verdict for one signed ready announcement. Same order and rules as the Android shell table:
+    /// invalid identifiers are INVALID; a seq not above the adopted seq is STALE; while nothing is adopted yet, a seeded
+    /// accept relay must match the first announcement (§5.4), otherwise INVALID; everything else is ADOPT.
+    enum RelayVerdict: Equatable { case adopt, stale, invalid }
+
+    static func relayVerdict(announceSeq: Int64, adoptedSeq: Int64, voiceRelay: String?, videoRelay: String?,
+                             seedVoice: String?, seedVideo: String?) -> RelayVerdict {
+        guard validRelay(voiceRelay), validRelay(videoRelay) else { return .invalid }
+        if announceSeq <= adoptedSeq { return .stale }
+        if adoptedSeq == 0, validRelay(seedVoice), validRelay(seedVideo),
+           voiceRelay != seedVoice || videoRelay != seedVideo { return .invalid }
+        return .adopt
+    }
     /// Accept `ev`/`eV` channels carry `relay`; offer `cv`/`cV` channels must not (closed sets, §2).
     private static func channelFieldsOK(_ channel: [String: Any], role: String) -> Bool {
         let base = role.hasPrefix("e") ? channelRequired.union(["relay"]) : channelRequired
@@ -555,6 +569,8 @@ public enum BeamioVoiceV4 {
         private var highestHeader: UInt32?
         private var seenHeaders: Set<UInt32> = []
         private var lastReady: ReadyRelays?
+        /// Accept relays the first ready must match (§5.4). Internal seam only; no public setter is added (see receipt).
+        internal var peerSeed: ReadyRelays?
         private let lock = NSLock()
         private let callId: String
         private let sessionId: String
@@ -620,11 +636,19 @@ public enum BeamioVoiceV4 {
                   hex(callId,count:32), hex(sessionId,count:32), hex(channelSid,count:32), address(peer),
                   nowMs >= 0, nowMs <= safeMax,
                   let at = number(frame,"at"), at >= nowMs - framePastToleranceMs, at <= nowMs + frameFutureToleranceMs,
-                  let seq = number(frame,"seq"), seq > accepted,
-                  type != readyType || (validRelay(string(frame,"voiceRelay")) && validRelay(string(frame,"videoRelay"))),
+                  let seq = number(frame,"seq"),
                   signed(frameCanonical(frame),signature:string(frame,"sig"),expected:peer) else { return nil }
+            if type == endType {
+                guard seq > accepted else { return nil }
+                accepted = seq
+                ended = true
+                return .end
+            }
+            // PROTOCOL-B6 §6: only an ADOPT verdict changes the table; STALE and INVALID leave all state unchanged.
+            guard BeamioVoiceV4.relayVerdict(announceSeq: seq, adoptedSeq: accepted,
+                                             voiceRelay: string(frame,"voiceRelay"), videoRelay: string(frame,"videoRelay"),
+                                             seedVoice: peerSeed?.voiceRelay, seedVideo: peerSeed?.videoRelay) == .adopt else { return nil }
             accepted = seq
-            if type == endType { ended = true; return .end }
             lastReady = ReadyRelays(voiceRelay: string(frame,"voiceRelay") ?? "", videoRelay: string(frame,"videoRelay") ?? "")
             return .ready
         }
