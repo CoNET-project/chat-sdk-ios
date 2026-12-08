@@ -88,7 +88,7 @@ final class IdentityPublicVectorTests: XCTestCase {
 		let keyId = try XCTUnwrap(expected["pgpKeyID"] as? String)
 		let routeArmor = route ? try XCTUnwrap(expected["ownRouteArmoredPublicKey"] as? String) : ""
 		if legacy {
-			// The plain item names of the layout before per-account storage (BeamioChatPgpKeychain.adoptLegacyRecord).
+			// The plain item names of the layout before per-account storage (never read or copied by account).
 			let values = BeamioChatPgpKeychain.memory
 			values?.values["userPgpPrivateArmor"] = privateArmor
 			values?.values["userPgpPublicArmor"] = publicArmor
