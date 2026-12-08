@@ -13,6 +13,9 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		"C-07": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
 		"C-08": "target form per J776/J769: registration_missing answers 无数据 values, no failureClass; shared vector redo pending (D284)",
 		"C-09": "target form per J751/add1: every failed restore answers 无数据 values, no failureClass; shared vector redo pending (D284)",
+		// registerDirect rows of the shared vector (E-12 step 3, nativeConfirmed false): the vector expects native_confirmation_missing; the product answers
+		// confirmation_not_native on this path (add1 item 3, J769). No compiled test runs the registerDirect op yet, so this entry records the row only.
+		"E-12 registerDirect": "registerDirect (E-12): vector native_confirmation_missing vs product confirmation_not_native (add1 item 3, J769); shared vector redo pending (D284)",
 	]
 	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let contract = "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2"
@@ -40,6 +43,17 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 			phases[eoa.lowercased()] = phase == .none ? nil : phase
 			return true
 		}
+	}
+
+	/// A key store whose record exists and cannot be read: nothing is read or listed, and the record state is unreadable (the storage-locked family).
+	private final class UnreadableKeyRecordStore: BeamioChatWalletKeyStoring {
+		func enumerateKeyOwners() -> [String]? { nil }
+		func write(eoa: String, key: Data) -> Bool { false }
+		func read(eoa: String) -> Data? { nil }
+		func delete(eoa: String) {}
+		func migrationMarkerExists(eoa: String) -> Bool { false }
+		func setMigrationMarker(eoa: String) -> Bool { true }
+		func keyRecordState(eoa: String) -> BeamioChatWalletKeyRecordState { .unreadable }
 	}
 
 	/// The chain as the mock holds it.
@@ -369,6 +383,32 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-09", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
 		assertNoDataValues(result, id: "C-09 pgpRestore")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
+	}
+
+	/// I2 (J781 ③, brief-p3): a restore whose key record cannot be read (the storage-locked family) is refused at the gate: one ack, ok false,
+	/// error not_ready, and no result. So no evaluation state, offerEntry or failureClass is sent. Measured on the wire; no source change.
+	/// The brief's "undetermined / offerEntry=false" is the evaluation form, which this path does not reach. The passcode lock (pgp_locked) is not covered here.
+	func testI2RestoreWithAnUnreadableKeyRecordIsRefusedAsNotReadyWithoutFailureClass() throws {
+		try loadVectors()
+		try setChain(identity: "P1", blob: "B_P1_OK")
+		let savedStore = BeamioNativeWallet.keyStore
+		BeamioNativeWallet.keyStore = UnreadableKeyRecordStore()
+		BeamioConetChatSignBroker.setSignerEoa(account)
+		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
+		defer {
+			BeamioNativeWallet.keyStore = savedStore
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+		}
+		let events = dispatch("pgpRestoreEvaluate", reqId: "i2-locked-evaluate", expectingEvents: 1)
+		XCTAssertEqual(events.count, 1, "I2: one answer")
+		let ack = try XCTUnwrap(events.first)
+		XCTAssertEqual(ack["type"] as? String, "ack", "I2: an ack")
+		XCTAssertEqual(ack["ok"] as? Bool, false, "I2: refused")
+		XCTAssertEqual(ack["error"] as? String, "not_ready", "I2: not_ready at the gate")
+		XCTAssertNil(ack["result"], "I2: no evaluation result, so no state, offerEntry or failureClass")
+		XCTAssertFalse(ack.keys.contains("failureClass"), "I2: no failureClass key")
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account), "I2: a refused restore writes nothing")
 	}
 
 	/// The answer carries no key material, armor or backup text.

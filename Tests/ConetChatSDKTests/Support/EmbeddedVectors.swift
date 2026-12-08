@@ -2679,6 +2679,7 @@ enum EmbeddedVectors {
 
 """#
 		),
+		// 仅测试用：本条副本内的 mapsTo 引用 P-01、P-02（PWA 事件用例）只供测试读取，不新增生产路径。
 		EmbeddedVector(
 			file: "pgp-bridge-command-vectors.v1.json",
 			sha256: "5f01794621715ca338b539ae59632458ecc92284b97c0e1aa5f5304de9c3c7f8",
@@ -12039,6 +12040,7 @@ enum EmbeddedVectors {
 
 """#
 		),
+		// 仅测试用：本条副本内的 pwaEventCases 含 P-01、P-02（PWA 事件用例）只供测试读取，不新增生产路径。Q-05 不在本文件内。
 		EmbeddedVector(
 			file: "pgp-migration-vectors.v1.json",
 			sha256: "f71d2902b15bd2e259d616d33f4f35350322de325621bfb7d8c7850273dd94d1",
