@@ -161,9 +161,6 @@ enum BeamioPGPRestoreCommands {
 		guard BeamioChatPgpKeychain.recordState(eoa: eoa) != .unreadable else {
 			return ("not_ready", "undetermined")
 		}
- // a plain legacy record of this account is copied to its own account first (a copy only, nothing is deleted), so the comparison
-		// below sees it, with its route and entries.
-		_ = BeamioChatPgpKeychain.load(eoa: eoa)
 		switch BeamioChatPgpKeychain.recordState(eoa: eoa) {
 		case .unreadable:
 			return ("not_ready", "undetermined")

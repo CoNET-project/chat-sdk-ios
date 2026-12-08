@@ -5,9 +5,9 @@ import Foundation
 /// The ack is `{type, reqId, ok: true, accepted: true}`, or `{ok: false, error}` with a refusal code. The outcome follows as the event
 /// `pgpUpgradeState {type, code}`, which carries no reqId and no key material (25.52Y.62 第 1 条).
 ///
-/// Implemented: the refusals, `keep_existing` (a K_pgp already exists and is not overwritten), `upgraded_from_L` (the legacy record L, read
-/// only, whose private key and public key share one primary fingerprint and key ID, is written to K_pgp and read back; L is kept), and
-/// `pgp_migration_retry` for every other case.
+/// Implemented: the refusals, `keep_existing` (a K_pgp already exists and is not overwritten), `upgraded_from_L` (the account's own scoped
+/// record L, read only, whose private key and public key share one primary fingerprint and key ID, is written to K_pgp and read back; L is kept),
+/// and `pgp_migration_retry` for every other case. A plain-item record that only names the account is never used here.
 ///
 /// Not implemented, answered `pgp_migration_retry` (fail closed: nothing is generated, replaced or deleted):
 /// `upgraded_from_chain` (25.52Y.59 第 3 项 (b): the chain-backup source is not wired), and `generated_on_user_click`
@@ -42,7 +42,8 @@ enum BeamioPGPUpgradeRetry {
 		case .record: return .keepExisting
 		case .absent: break
 		}
-		guard let legacy = BeamioChatPgpKeychain.readOnlyRecord(eoa: eoa), legacy.hasUserPrivate,
+		// Only the account's own scoped record is read. A plain record that merely names the account is never copied by a tap.
+		guard let legacy = BeamioChatPgpKeychain.readScopedRecord(eoa: eoa), legacy.hasUserPrivate,
 		      let own = BeamioPGPBackup.keyIdentity(armor: legacy.privateKeyArmor),
 		      let published = BeamioPGPBackup.keyIdentity(armor: legacy.publicKeyArmor),
 		      own.fingerprint == published.fingerprint,

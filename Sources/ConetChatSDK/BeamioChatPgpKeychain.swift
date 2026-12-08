@@ -15,7 +15,7 @@ import Security
 public enum BeamioChatPgpKeychain {
 	private static let service = "com.beamio.beamio.chat-pgp"
 	/// Fields of one account's record. The keychain account name is `<accountKey>|<field>`. Before per-account storage the
-	/// same names were used without the prefix; `adoptLegacyRecord` moves that single record into its own account.
+	/// same names were used without the prefix; that single record is never read, copied or deleted by account (per-account storage ignores it).
 	private static let fieldPrivate = "userPgpPrivateArmor"
 	private static let fieldPublic = "userPgpPublicArmor"
 	private static let fieldKeyId = "userPgpKeyId"
@@ -119,7 +119,6 @@ public enum BeamioChatPgpKeychain {
 		      read(account: scoped(fieldRestoreIncomplete, eoa)) == nil,
 		      (allowActivation || !activationTransactionUnreadable(eoa: eoa) && activationTransaction(eoa: eoa)?.committed != false)
 		else { return nil }
-		adoptLegacyRecord(eoa: eoa)
 		guard let privateArmor = keyValue(fieldPrivate, eoa),
 		      privateArmor.contains("BEGIN PGP PRIVATE KEY")
 		else { return nil }
@@ -137,24 +136,32 @@ public enum BeamioChatPgpKeychain {
 		)
 	}
 
+	/// The account's own record in the scoped layout, read only. The plain item names are never read here, so a record of
+	/// the layout before per-account storage cannot be taken as this account's record by a label alone.
+	static func readScopedRecord(eoa rawEoa: String) -> Secrets? {
+		let eoa = normalized(rawEoa)
+		guard !eoa.isEmpty, !restoreIncomplete(eoa: eoa),
+		      let privateArmor = keyValue(fieldPrivate, eoa), privateArmor.contains("BEGIN PGP PRIVATE KEY")
+		else { return nil }
+		return Secrets(
+			privateKeyArmor: privateArmor,
+			publicKeyArmor: keyValue(fieldPublic, eoa) ?? "",
+			pgpKeyId: keyValue(fieldKeyId, eoa) ?? "",
+			routePublicKeyArmor: "",
+			entryDomains: [],
+			siNodes: [],
+			mailboxIp: "",
+			eoa: read(account: scoped(fieldEoa, eoa)) ?? ""
+		)
+	}
+
 	/// The record of one account, read only (`LegacyRecord.read`): nothing is adopted and nothing is written. A record in
 	/// the pre-layout is read only when its EOA is `eoa`. The EOA is returned as stored, so a caller can refuse a record that
 	/// names another account. nil when the account has no PGP private key on this device.
 	public static func readOnlyRecord(eoa rawEoa: String) -> Secrets? {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return nil }
-		if !restoreIncomplete(eoa: eoa), let privateArmor = keyValue(fieldPrivate, eoa), privateArmor.contains("BEGIN PGP PRIVATE KEY") {
-			return Secrets(
-				privateKeyArmor: privateArmor,
-				publicKeyArmor: keyValue(fieldPublic, eoa) ?? "",
-				pgpKeyId: keyValue(fieldKeyId, eoa) ?? "",
-				routePublicKeyArmor: "",
-				entryDomains: [],
-				siNodes: [],
-				mailboxIp: "",
-				eoa: read(account: scoped(fieldEoa, eoa)) ?? ""
-			)
-		}
+		if let own = readScopedRecord(eoa: eoa) { return own }
 		guard read(account: fieldEoa).map({ normalized($0) }) == eoa,
 		      let privateArmor = read(account: fieldPrivate), privateArmor.contains("BEGIN PGP PRIVATE KEY")
 		else { return nil }
@@ -499,7 +506,6 @@ public enum BeamioChatPgpKeychain {
 	public static func loadRoutePublicArmor(eoa rawEoa: String) -> String {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty, !restoreIncomplete(eoa: eoa) else { return "" }
-		adoptLegacyRecord(eoa: eoa)
 		return scopedRoute(eoa: eoa)
 	}
 
@@ -983,40 +989,15 @@ public enum BeamioChatPgpKeychain {
 		return (route, domains)
 	}
 
-	/// Logout / wallet removed or switched: forget only this account's PGP record (and a legacy record that names it).
-	/// The device roster and the other accounts' records are not touched.
+	/// Logout / wallet removed or switched: forget only this account's PGP record. A record kept in the layout before per-account
+	/// storage (plain item names) is never read or deleted here. The device roster and the other accounts' records are not touched.
 	public static func clear(eoa rawEoa: String) {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return }
 		for field in pendingFields { delete(account: scoped(field, eoa)) }
 		for field in recordFields { delete(account: scoped(field, eoa)) }
 		delete(account: kAccount(eoa: eoa), service: kService)
-		if read(account: fieldEoa).map({ normalized($0) }) == eoa {
-			for field in recordFields { delete(account: field) }
-		}
 	}
-
-	/// Copy of the single record kept before per-account storage (plain item names) into the account it names. A read path never deletes
-	/// the plain items stay, and the copy is made once, because the scoped record exists after it. Only a record whose EOA
-	/// matches is copied. A record with no EOA, or another EOA, is left where it is and never read for this account. A failed copy is retried
-	/// by the next load. The plain items are removed only by the explicit clear (`clear(eoa:)`) or the whole-store clear for a switch.
-	private static func adoptLegacyRecord(eoa: String) {
-		guard read(account: fieldEoa).map({ normalized($0) }) == eoa,
-		      read(account: fieldPrivate)?.contains("BEGIN PGP PRIVATE KEY") == true,
-		      keyValue(fieldPrivate, eoa) == nil
-		else { return }
-		var ok = true
-		for field in recordFields {
-			guard let value = read(account: field) else { continue }
-			ok = write(account: scoped(field, eoa), value: value) && ok
-		}
-		guard ok else {
-			NSLog("[BeamioChatPgp] legacy record not copied: a copy failed")
-			return
-		}
-		NSLog("[BeamioChatPgp] legacy record copied to its account %@", String(eoa.prefix(10)))
-	}
-
 
 	// MARK: - K record (25.52Y.77 第 2 条, 25.52Z.3 第 7 项)
 
