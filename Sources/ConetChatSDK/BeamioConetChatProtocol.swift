@@ -46,8 +46,6 @@ public enum BeamioConetChatProtocol {
 		"identity.first.status.v1",
 		// V4 wire validation, EIP-191 signing/recovery, temporary inner PGP, and the four ephemeral entries are implemented and tested.
 		"voiceCallV4",
-		// Shell-local first-screen reads are available while the SDK prepares the PGP identity.
-		"shell.chat.local-first.v1",
  // wallet.credential.v1 (outline 2026-12-06): declared in every build, Release included. The window-channel walletCredential
 		// answers (obtain and unseal) are implemented in BeamioWindowWallet and BeamioConetChatModule; the name is not in the command table.
 		BeamioWindowWallet.walletCredentialCapability,
