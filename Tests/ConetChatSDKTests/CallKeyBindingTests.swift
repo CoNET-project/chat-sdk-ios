@@ -403,6 +403,83 @@ final class CallKeyBindingTests: XCTestCase {
 		XCTAssertEqual(try judgeWithPin(text), .denyMismatch)
 	}
 
+	// MARK: - the subkey algorithm and a pinned primary without an encryption subkey
+
+	/// A synthetic v4 key: one Ed25519 primary and one subkey per `(algorithm, flags)` spec, each with a binding that verifies under the primary.
+	/// Only the subkey algorithm byte and the key flags differ between the subkeys.
+	private func keyWithSubkeys(_ specs: [(algorithm: UInt8, flags: UInt8)]) throws -> String {
+		let signer = Curve25519.Signing.PrivateKey()
+		var primary: [UInt8] = [4] + bigEndian(1_700_000_000) + [22]
+		primary += [0x09, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01]
+		primary += [0x01, 0x07, 0x40]
+		primary += [UInt8](signer.publicKey.rawRepresentation)
+		var list = [Packet(tag: 6, body: primary)]
+		for (index, spec) in specs.enumerated() {
+			var subkey: [UInt8] = [4] + bigEndian(1_700_000_000) + [spec.algorithm]
+			subkey += [0x01, 0x07, 0x40]
+			subkey += [UInt8](repeating: UInt8(0x5A + index), count: 32)
+			let binding = try signaturePacket(type: 0x18, signer: signer, primary: primary, subkey: subkey, hashed: [2, 27, spec.flags])
+			list.append(Packet(tag: 14, body: subkey))
+			list.append(Packet(tag: 2, body: binding))
+		}
+		return armor(list)
+	}
+
+	/// 本端夹具，非共享向量
+	/// The production shape (EdDSA 22 primary, one ECDH 18 encryption subkey) passes on both paths. The control for the cases below.
+	func testTheProductionShapeIsUnaffectedOnEitherPath() throws {
+		let text = try keyWithSubkeys([(18, 0x0C)])
+		let subkey = try XCTUnwrap(try packets(text).first { $0.tag == 14 })
+		XCTAssertEqual(result(text), .fingerprint(fingerprint(of: subkey.body)))
+		XCTAssertEqual(pinnedResult(text), .verified)
+		_ = BeamioCallKeyStore.remove(eoa: local)
+		chain.exists = true
+		chain.armor = text
+		chain.keyID = String(fingerprint(of: subkey.body).suffix(16)).uppercased()
+		XCTAssertEqual(judge(), .passFirstContact)
+		XCTAssertEqual(try judgeWithPin(text), .passSame)
+	}
+
+	/// 本端夹具，非共享向量
+	/// An EdDSA (22) subkey is not usable on either path (the SDK generates only ECDH 18 subkeys), even though its binding verifies. Alone, or beside
+	/// an encryption subkey, the first-contact path and the pinned path both deny (deny_mismatch). The record names the subkey in each case, so the algorithm decides.
+	func testAnEdDSASigningSubkeyIsNotUsableOnEitherPath() throws {
+		let shapes: [[(algorithm: UInt8, flags: UInt8)]] = [[(22, 0x02)], [(18, 0x0C), (22, 0x02)]]
+		for (index, shape) in shapes.enumerated() {
+			let text = try keyWithSubkeys(shape)
+			XCTAssertEqual(result(text), .notUsable, "shape \(index), first contact")
+			XCTAssertEqual(pinnedResult(text), .notUsable, "shape \(index), pinned")
+			let subkey = try XCTUnwrap(try packets(text).first { $0.tag == 14 })
+			_ = BeamioCallKeyStore.remove(eoa: local)
+			chain.exists = true
+			chain.armor = text
+			chain.keyID = String(fingerprint(of: subkey.body).suffix(16)).uppercased()
+			XCTAssertEqual(judge(), .denyMismatch, "shape \(index), first contact judgement")
+			XCTAssertEqual(try judgeWithPin(text), .denyMismatch, "shape \(index), pinned judgement")
+			_ = BeamioCallKeyStore.remove(eoa: local)
+		}
+	}
+
+	/// 本端夹具，非共享向量
+	/// A pinned primary whose only subkey carries no encryption flags has no usable encryption subkey: denied (deny_mismatch). The pinned primary matches.
+	func testAPinnedPrimaryWithOnlyASignOnlySubkeyIsDenied() throws {
+		let text = try keyWithSubkeys([(18, 0x02)])
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+		XCTAssertNotNil(BeamioPGPFingerprint.fingerprint(armor: text))
+		XCTAssertEqual(try judgeWithPin(text), .denyMismatch)
+	}
+
+	/// 本端夹具，非共享向量
+	/// A pinned primary with no subkey at all has no encryption subkey: denied (deny_mismatch), though the primary fingerprint matches the pin.
+	func testAPinnedPrimaryWithNoSubkeyIsDenied() throws {
+		let text = try keyWithSubkeys([])
+		XCTAssertEqual(result(text), .notUsable)
+		XCTAssertEqual(pinnedResult(text), .notUsable)
+		XCTAssertNotNil(BeamioPGPFingerprint.fingerprint(armor: text))
+		XCTAssertEqual(try judgeWithPin(text), .denyMismatch)
+	}
+
 	// MARK: - a primary body under sixteen octets
 
 	/// 本端夹具，非共享向量
