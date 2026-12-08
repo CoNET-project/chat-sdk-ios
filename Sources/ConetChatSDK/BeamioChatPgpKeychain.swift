@@ -2,6 +2,35 @@ import CryptoKit
 import Foundation
 import Security
 
+/// The Keychain calls of the PGP keychain, as a storage protocol (internal). The product store `BeamioChatPgpSecItemStore` forwards
+/// each call to Security unchanged. A test target injects an in-memory store through `BeamioChatPgpKeychain.keyStore` with `@testable`.
+/// There is no `#if` and no QA flag: the default is the real Keychain. Same pattern as `BeamioChatWalletKeyStoring`.
+protocol BeamioChatPgpKeyStoring {
+	func add(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
+	func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
+	func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus
+	func delete(_ query: CFDictionary) -> OSStatus
+}
+
+/// The product store: the Security framework's generic-password items, called as they always were.
+struct BeamioChatPgpSecItemStore: BeamioChatPgpKeyStoring {
+	func add(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+		SecItemAdd(attributes, result)
+	}
+
+	func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus {
+		SecItemCopyMatching(query, result)
+	}
+
+	func update(_ query: CFDictionary, _ attributesToUpdate: CFDictionary) -> OSStatus {
+		SecItemUpdate(query, attributesToUpdate)
+	}
+
+	func delete(_ query: CFDictionary) -> OSStatus {
+		SecItemDelete(query)
+	}
+}
+
 /// Permanent storage for the user PGP record and the device SI roster.
 ///
 /// The PGP record (private armor, public armor, key ID, route public key, entry domains, EOA) is kept per account
@@ -41,6 +70,9 @@ public enum BeamioChatPgpKeychain {
 
 	/// The workspace of the device's chat (spec). The only workspace in this build.
 	public static let defaultWorkspace = "default"
+
+	/// The Keychain injection point of the PGP keychain (internal). A test target replaces it with an in-memory store; the default is Security.
+	static var keyStore: BeamioChatPgpKeyStoring = BeamioChatPgpSecItemStore()
 
 	public struct SiNode: Equatable {
 		public var ip: String
@@ -410,7 +442,7 @@ public enum BeamioChatPgpKeychain {
 			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
 			kSecValueData as String: Data(value.utf8),
 		]
-		return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+		return keyStore.add(item as CFDictionary, nil) == errSecSuccess
 	}
 
 	/// Optional host hook when PWA sends a roster payload.
@@ -889,7 +921,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
 		var item: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &item)
+		let status = keyStore.copyMatching(query as CFDictionary, &item)
 		if status == errSecItemNotFound { return true }
 		guard status == errSecSuccess, let data = item as? Data else { return false }
 		return String(data: data, encoding: .utf8) != nil
@@ -942,7 +974,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitAll,
 		]
 		var items: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &items)
+		let status = keyStore.copyMatching(query as CFDictionary, &items)
 		if status == errSecItemNotFound { return false }
 		guard status == errSecSuccess, let rows = items as? [[String: Any]] else { return true }
 		return rows.contains { row in
@@ -964,7 +996,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitAll,
 		]
 		var items: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &items)
+		let status = keyStore.copyMatching(query as CFDictionary, &items)
 		if status == errSecItemNotFound { return false }
 		guard status == errSecSuccess, let rows = items as? [[String: Any]] else { return nil }
 		var present = false
@@ -1027,7 +1059,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
 		var item: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &item)
+		let status = keyStore.copyMatching(query as CFDictionary, &item)
 		if status == errSecItemNotFound { return .absent }
 		guard status == errSecSuccess, let data = item as? Data, let text = String(data: data, encoding: .utf8) else {
 			return .unreadable
@@ -1121,7 +1153,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitAll,
 		]
 		var items: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &items)
+		let status = keyStore.copyMatching(query as CFDictionary, &items)
 		if status == errSecItemNotFound { return [] }
 		guard status == errSecSuccess, let rows = items as? [[String: Any]] else { return nil }
 		var accounts: [String] = []
@@ -1181,7 +1213,7 @@ public enum BeamioChatPgpKeychain {
 			kSecMatchLimit as String: kSecMatchLimitOne,
 		]
 		var item: CFTypeRef?
-		let status = SecItemCopyMatching(query as CFDictionary, &item)
+		let status = keyStore.copyMatching(query as CFDictionary, &item)
 		if status == errSecItemNotFound { return .success(nil) }
 		guard status == errSecSuccess, let data = item as? Data,
 		      let text = String(data: data, encoding: .utf8) else { return .failure(.unavailable) }
@@ -1201,13 +1233,13 @@ public enum BeamioChatPgpKeychain {
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		let update = SecItemUpdate(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+		let update = keyStore.update(base as CFDictionary, [kSecValueData as String: data] as CFDictionary)
 		if update == errSecSuccess { return true }
 		guard update == errSecItemNotFound else { return false }
 		var add = base
 		add[kSecValueData as String] = data
 		add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-		let status = SecItemAdd(add as CFDictionary, nil)
+		let status = keyStore.add(add as CFDictionary, nil)
 		return status == errSecSuccess
 	}
 
@@ -1220,7 +1252,7 @@ public enum BeamioChatPgpKeychain {
 			kSecAttrService as String: service,
 			kSecAttrAccount as String: account,
 		]
-		let status = SecItemDelete(base as CFDictionary)
+		let status = keyStore.delete(base as CFDictionary)
 		return status == errSecSuccess || status == errSecItemNotFound
 	}
 }
