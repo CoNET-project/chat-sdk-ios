@@ -13,9 +13,19 @@ final class BusyFirstTests: XCTestCase {
 	private let callC = "a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3a3"
 	private let caller = "0x3333333333333333333333333333333333333333"
 	private var host = BusyHost()
+	private let nowMs: Int64 = 1_796_256_001_000
+	private let chain = CallKeyChainMock()
+	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
+	/// Set by `prepareRouting`: the routed-offer tests installed the chain mock and the verdict recorder, and tearDown undoes them.
+	private var routing = false
+	/// The callIds of the verdicts the observer received, in order.
+	private var announced: [String] = []
+	private var offerTemplate: [String: Any] = [:]
+	private var hashCount = 0
 
 	override func setUp() {
 		super.setUp()
+		savedTransport = AddressPGPChain.transport
 		BeamioNativeBusyGate.forgetSilent()
 		host = BusyHost()
 		BeamioNativeBusyGate.register { [host] callId, sessionId in host.answer(excludingCallId: callId, excludingSessionId: sessionId) }
@@ -26,6 +36,15 @@ final class BusyFirstTests: XCTestCase {
 		BeamioNativeBusyGate.register(nil)
 		BeamioNativeBusyGate.forgetSilent()
 		_ = BeamioCallKeyStore.remove(eoa: local)
+		if routing { settle() }
+		AddressPGPChain.transport = savedTransport
+		BeamioConetChatModule.callKeyVerdictObserver = nil
+		_ = BeamioInboxOwner.remove()
+		BeamioCallerKeyJudge.forgetVerdicts()
+		_ = BeamioConetChatInboxStore.clear()
+		BeamioVoiceV4CallStage.clear()
+		_ = BeamioConetChatCallLedger.clear()
+		routing = false
 		super.tearDown()
 	}
 
@@ -228,6 +247,135 @@ final class BusyFirstTests: XCTestCase {
 		               "a flood of busy notes does not evict the key judgement note")
 		XCTAssertEqual(doc.pendingNotes.filter { $0.kind == BeamioCallKeyStore.NoteKind.busy }.count, BeamioCallKeyStore.pendingLimit,
 		               "busy notes keep their own limit")
+	}
+
+	// MARK: - the routed offer (the listen path)
+
+	func testBusyFirst_silentOfferSkipsKeyJudgementAndWritesNoMismatchNote() throws {
+		try prepareRouting()
+		chain.exists = true   // the caller has a key on the chain: a judgement would read it
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)   // X is ringing
+		let hash = try routeFrame(callA)
+		settle()
+		XCTAssertTrue(chain.keysCalls.isEmpty, "a silent offer makes no key read")
+		XCTAssertTrue(announced.isEmpty, "a silent offer announces no verdict")
+		XCTAssertFalse(savedNotes().contains { $0.kind == BeamioCallKeyStore.NoteKind.keyjudge }, "a silent offer writes no mismatch note")
+		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hash), "the silent offer is handed to the page")
+	}
+
+	func testBusyFirst_silentOfferWritesOneBusyRowOnceTheHistoryIsReady() throws {
+		try prepareRouting()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)
+		try routeFrame(callA)
+		try routeFrame(callA)   // the same call again: still silent, and its busy row is not written twice
+		settle()
+		XCTAssertTrue(announced.isEmpty)
+		let log = AppendLog()
+		BeamioCallKeyNotes.flush(localEoa: local, target: readyHistory(log))
+		XCTAssertEqual(log.entries.count, 1, "one busy row for the call")
+		XCTAssertEqual(log.entries.first?["sendId"] as? String, "phone:\(session):busy")
+		BeamioCallKeyNotes.flush(localEoa: local, target: readyHistory(log))
+		XCTAssertEqual(log.entries.count, 1, "a later flush writes nothing more for the call")
+	}
+
+	func testBusyFirst_redeliveredSilentOfferStaysSilentAfterTheRingingCallEnds() throws {
+		try prepareRouting()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)
+		try routeFrame(callA)
+		host.end(callX)
+		try routeFrame(callA)   // redelivered after X ended: its silent key is still remembered
+		settle()
+		XCTAssertTrue(chain.keysCalls.isEmpty, "the redelivery is silent: no key read")
+		XCTAssertTrue(announced.isEmpty, "the redelivery announces no verdict")
+	}
+
+	func testBusyFirst_silentOfferEndsItsCallStageSoALaterEndSignalIsRefused() throws {
+		try prepareRouting()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)
+		try routeFrame(callA)
+		settle()
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callA, sessionId: session, nowMs: nowMs), "the silent call holds no call stage")
+		let sender = try XCTUnwrap(offerTemplate["from"] as? String)
+		let end: [String: Any] = ["type": "voice_end_v1", "from": sender, "callId": callA, "sessionId": session]
+		XCTAssertNotNil(
+			BeamioVoiceV4InboundAdmission.admit(end, outerFrom: sender, localEoa: local, nowMs: nowMs),
+			"a later end signal for the silent call is refused"
+		)
+	}
+
+	func testBusyFirst_routedNewCallWhileRingingIsSilentWithItsStageEndedAndABusyNote() throws {
+		try prepareRouting()
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)
+		try routeFrame(callA)
+		settle()
+		XCTAssertEqual(host.unfinishedCalls, [callX], "the new call did not replace the ringing one")
+		XCTAssertTrue(announced.isEmpty, "the new call is not judged")
+		XCTAssertEqual(savedNotes().filter { $0.kind == BeamioCallKeyStore.NoteKind.busy }.map { $0.callId }, [callA], "one busy note for the new call")
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callA, sessionId: session, nowMs: nowMs), "the new call holds no call stage")
+	}
+
+	/// Installs the chain mock and the verdict recorder, as the listen-path tests do, and loads the shared positive offer.
+	private func prepareRouting() throws {
+		routing = true
+		chain.install()
+		chain.readable = true
+		chain.exists = false
+		BeamioCallerKeyJudge.forgetVerdicts()
+		BeamioNativeAccountPointer.setRunAccountForTests(nil)
+		_ = BeamioInboxOwner.remove()
+		BeamioVoiceV4CallStage.clear()
+		_ = BeamioConetChatInboxStore.clear()
+		_ = BeamioConetChatCallLedger.clear()
+		BeamioConetChatModule.callControlObserver = nil
+		BeamioConetChatModule.callKeyVerdictObserver = { [unowned self] callId, _, _, _ in
+			self.announced.append(callId)
+		}
+		offerTemplate = try positiveOffer()
+	}
+
+	/// The shared positive offer of the voice-v4 wire vectors: a valid offer for the local account.
+	private func positiveOffer() throws -> [String: Any] {
+		let url = try XCTUnwrap(
+			Bundle.module.url(forResource: "offer-admission-shared", withExtension: "json", subdirectory: "voice-v4/vectors/wire"),
+			"bundled voice-v4/vectors/wire/offer-admission-shared.json"
+		)
+		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
+		let row = try XCTUnwrap(cases.first(where: { ($0["id"] as? String) == "positive_v4_offer" }))
+		return try XCTUnwrap(row["offer"] as? [String: Any])
+	}
+
+	/// Routes one verified offer of `callId` through the routing seam, as the listen path receives it: the shared positive offer with its ids
+	/// replaced. Returns the armor hash of the frame.
+	@discardableResult
+	private func routeFrame(_ callId: String) throws -> String {
+		var offer = offerTemplate
+		offer["callId"] = callId
+		offer["sessionId"] = session
+		let sender = try XCTUnwrap(offer["from"] as? String)
+		hashCount += 1
+		let hash = "0x" + String(format: "%064x", hashCount)
+		let text = String(decoding: try JSONSerialization.data(withJSONObject: offer, options: [.sortedKeys]), as: UTF8.self)
+		let envelope: [String: Any] = ["timestamp": 1, "text": text, "from": sender, "signMessage": "0x00"]
+		let plaintext = String(decoding: try JSONSerialization.data(withJSONObject: envelope, options: [.sortedKeys]), as: UTF8.self)
+		let s = BeamioConetChatModule.Session()
+		s.eoa = local
+		s.ready = true
+		BeamioConetChatModule.routeVerifiedFrame(
+			session: s, plaintext: plaintext, from: sender, armorHash: hash,
+			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\n-----END PGP MESSAGE-----", viaDomain: "d",
+			generation: BeamioInboxIO.generation, nowMs: nowMs
+		)
+		return hash
+	}
+
+	/// Lets the inbox queue run the work queued so far: the accept path works on it.
+	private func settle(rounds: Int = 6) {
+		for _ in 0..<rounds {
+			let done = expectation(description: "inbox IO round")
+			BeamioInboxIO.perform(generation: BeamioInboxIO.generation, { true }) { _ in done.fulfill() }
+			wait(for: [done], timeout: 10)
+		}
 	}
 
 	// MARK: - helpers

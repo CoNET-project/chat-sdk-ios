@@ -5399,9 +5399,31 @@ public enum BeamioConetChatModule {
 		let hit = signedCallSignalHit(plaintext: plaintext)
 		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else { return }
 		if let hit, (hit.object["type"] as? String) == "voice_call_offer_v1" {
-			// An admitted offer is judged before the page sees it: only a passing verdict is handed over.
-			judgeAdmittedOffer(
-				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+			// Busy first: an offer that comes while another call is unfinished is silent. It is judged for no key and writes no mismatch note.
+			// Any other admitted offer is judged before the page sees it: only a passing verdict is handed over.
+			guard let callId = hit.object["callId"] as? String, let sessionId = hit.object["sessionId"] as? String else {
+				judgeAdmittedOffer(
+					session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+				)
+				return
+			}
+			let createdAt = (hit.object["createdAt"] as? NSNumber)?.intValue ?? Int(nowMs)
+			BeamioNativeBusyGate.routeOffer(
+				localEoa: s.eoa, callId: callId, sessionId: sessionId,
+				silent: {
+					BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+					acceptVerifiedInbound(
+						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+					)
+					BeamioCallBusyNote.record(
+						localEoa: s.eoa, peer: from, callId: callId, sessionId: sessionId, createdAt: createdAt, target: keyNoteTarget(for: s.eoa)
+					)
+				},
+				judge: {
+					judgeAdmittedOffer(
+						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+					)
+				}
 			)
 			return
 		}
