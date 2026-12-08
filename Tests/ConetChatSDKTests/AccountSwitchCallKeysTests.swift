@@ -62,7 +62,7 @@ final class AccountSwitchCallKeysTests: XCTestCase {
 	}
 
 	private func keptVerdict(on eoa: String, callId: String) -> BeamioCallerKeyJudge.Verdict? {
-		BeamioCallerKeyJudge.keptVerdict(localEoa: eoa, callId: callId, sessionId: "s1", now: now)
+		BeamioCallerKeyJudge.keptVerdict(localEoa: eoa, callerEoa: caller, callId: callId, sessionId: "s1", now: now)
 	}
 
 	/// A switch leaves the old account's caller key file in place; switching back reads the same pinned key.
