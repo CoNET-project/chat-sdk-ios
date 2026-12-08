@@ -314,6 +314,21 @@ final class BusyFirstTests: XCTestCase {
 		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callA, sessionId: session, nowMs: nowMs), "the new call holds no call stage")
 	}
 
+	func testBusyFirst_coldStartSilentBusyWritesBusyRowAndSkipsKeyJudgement() throws {
+		try prepareRouting()
+		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
+		chain.exists = true
+		_ = host.answer(excludingCallId: callX, excludingSessionId: session)   // X is ringing
+		let sender = try XCTUnwrap(offerTemplate["from"] as? String)
+		BeamioConetChatModule.beginIncomingCallKeyJudgement(callId: callA, sessionId: session, callerEoa: sender)
+		settle()
+		XCTAssertTrue(chain.keysCalls.isEmpty, "a silent cold-start entry makes no key read")
+		XCTAssertTrue(announced.isEmpty, "a silent cold-start entry announces no verdict")
+		XCTAssertFalse(savedNotes().contains { $0.kind == BeamioCallKeyStore.NoteKind.keyjudge }, "no mismatch note")
+		XCTAssertEqual(savedNotes().filter { $0.kind == BeamioCallKeyStore.NoteKind.busy }.map { $0.callId }, [callA], "one busy note for the call")
+		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callA, sessionId: session, nowMs: nowMs), "the silent call holds no call stage")
+	}
+
 	/// Installs the chain mock and the verdict recorder, as the listen-path tests do, and loads the shared positive offer.
 	private func prepareRouting() throws {
 		routing = true

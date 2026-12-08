@@ -5532,6 +5532,12 @@ public enum BeamioConetChatModule {
 			announceCallKeyVerdict(.unconfirmed, localEoa: "", callId: callId, sessionId: sessionId, from: callerEoa, offerCreatedAt: nil)
 			return
 		}
+		// Busy first: a silent cold-start entry ends the call stage and writes its busy note with the time now. A ring falls through to the judgement.
+		if BeamioNativeBusyGate.routeOffer(
+			localEoa: local, callId: callId, sessionId: sessionId,
+			silent: { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId); BeamioCallBusyNote.record(localEoa: local, peer: callerEoa, callId: callId, sessionId: sessionId, createdAt: Int(Date().timeIntervalSince1970 * 1000), target: keyNoteTarget(for: local)) },
+			judge: {}
+		) { return }
 		BeamioCallerKeyJudge.judgeAsync(callerEoa: callerEoa, localEoa: local, callId: callId, sessionId: sessionId) { verdict in
 			announceCallKeyVerdict(verdict, localEoa: local, callId: callId, sessionId: sessionId, from: callerEoa, offerCreatedAt: nil)
 		}
