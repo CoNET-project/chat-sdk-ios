@@ -151,4 +151,24 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs), .ready)
         XCTAssertEqual(seq.readyRelays(), relays("TESTRELAY1", "TESTRELAY2"))
     }
+
+    /// Call end clears every per-call container for that call only. The containers are private; the observers read them:
+    /// hasRetained (retained, retainedOrder), isOwned (owners), acceptRelays (acceptRelays). A stale retainedOrder slot
+    /// with no retained entry is not observable through these readers.
+    func testMarkEndedEmptiesRetainedOwnerAndSeedOnlyForThatCall() {
+        let otherCall = String(repeating: "c3", count: 16)
+        BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: nowMs + 900_000, owner: peer)
+        BeamioVoiceV4CallStage.retain(callId: otherCall, sessionId: sessionId, expiresAt: nowMs + 900_000, owner: peer)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY1", video: "TESTRELAY2", nowMs: nowMs)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: otherCall, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", nowMs: nowMs)
+        XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
+        XCTAssertTrue(BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: peer))
+        BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+        XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs), "retained entry gone")
+        XCTAssertFalse(BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: peer), "owner mark gone")
+        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId), "accept relay seed gone")
+        XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: otherCall, sessionId: sessionId, nowMs: nowMs), "other call keeps its entry")
+        XCTAssertTrue(BeamioVoiceV4CallStage.isOwned(callId: otherCall, sessionId: sessionId, by: peer), "other call keeps its owner")
+        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: otherCall, sessionId: sessionId), "other call keeps its seed")
+    }
 }
