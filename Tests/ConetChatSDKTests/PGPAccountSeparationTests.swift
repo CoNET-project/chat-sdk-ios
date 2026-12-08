@@ -300,6 +300,20 @@ final class PGPAccountSeparationTests: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioChatPgpKeychain.scopedSnapshot(eoa: alice), before, "nothing is written")
 	}
 
+	/// The same key with the scoped record unreadable: the only refusal left is the unreadable path. Read back, the same key is already_exists
+	/// (see the test above); here the record cannot be read, so the answer is not_ready and nothing is written.
+	func testWriteLocalWithTheSameKeyRefusesWhileTheScopedRecordCannotBeReadAndWritesNothing() {
+		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
+		let before = pgp.values
+		pgp.unreadableAccounts = [BeamioChatPgpKeychain.accountKey(eoa: alice) + "|userPgpPublicArmor"]
+		defer { pgp.unreadableAccounts = [] }
+
+		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateA, publicA, "keyA"))
+
+		XCTAssertEqual(result.code, "not_ready", "an unreadable record is not_ready, not already_exists, even for the same key")
+		XCTAssertEqual(pgp.values, before, "nothing is written")
+	}
+
 	/// (spec): a pending migration (its copy N has no marker M, or N and M differ) refuses the write (not_ready). Nothing is
 	/// written, and the copy is not overwritten. The detection reads the migration copy from the Security store, so the test seeds a copy N
 	/// there with no marker M (dD4: the seed replaces the removed migration-pending hook).
