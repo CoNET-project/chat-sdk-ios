@@ -65,8 +65,8 @@ final class HelloShippedListTests: XCTestCase {
 		XCTAssertEqual(ios["capabilities"] as? [String], chatDaemonIosBaseline, "the chat daemon vector stays at its own baseline")
 	}
 
-	/// Pins the frozen hello capability vector: iOS release lists local-first and matches releaseCount.
-	func testCapabilityJsonIosReleaseListsLocalFirst() throws {
+	/// Pins the frozen hello capability vector: iOS release omits shell.chat.local-first.v1 (J228 item 3, J229, J687) and matches releaseCount.
+	func testCapabilityJsonIosReleaseOmitsLocalFirst() throws {
 		// Bundle.module — sim host cannot read #filePath under Downloads (sandbox Code=257).
 		let url = try XCTUnwrap(
 			Bundle.module.url(
@@ -81,7 +81,7 @@ final class HelloShippedListTests: XCTestCase {
 		let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
 		let release = try XCTUnwrap(ios["release"] as? [String])
 		let releaseCount = try XCTUnwrap(ios["releaseCount"] as? Int)
-		XCTAssertTrue(release.contains("shell.chat.local-first.v1"), "capability.json must list local-first")
+		XCTAssertFalse(release.contains("shell.chat.local-first.v1"), "capability.json must omit local-first (J228 item 3, J229, J687)")
 		XCTAssertEqual(release.count, releaseCount)
 		XCTAssertEqual(release, Self.shippedIosList)
 	}
