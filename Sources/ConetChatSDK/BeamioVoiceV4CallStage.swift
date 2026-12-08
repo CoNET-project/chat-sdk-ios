@@ -5,13 +5,16 @@ import Foundation
 /// Retained entries come from an outbound offer that passed `BeamioVoiceV4OutgoingGuard`,
 /// or an inbound offer that passed `BeamioVoiceV4.verifyOffer`. Control-frame admission
 /// requires a live retained preconnect row for the same callId/sessionId
-/// (Android `VoiceV4CallStage`).
+/// (Android `VoiceV4CallStage`). Each entry records the account it belongs to, and
+/// admission only hands a control frame to the account that owns the entry.
 public enum BeamioVoiceV4CallStage {
 	private static let lock = NSLock()
 	private static var active = Set<String>()
 	private static var ended = [String]()
 	/// callId:sessionId → offer expiresAt (ms). Insertion order for cap eviction.
 	private static var retained: [String: Int64] = [:]
+	/// callId:sessionId → lowercased account (EOA) the entry belongs to.
+	private static var owners: [String: String] = [:]
 	private static var retainedOrder = [String]()
 	private static let sid = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
 	private static let maxRetained = 1000
@@ -27,8 +30,17 @@ public enum BeamioVoiceV4CallStage {
 		return regex.firstMatch(in: text, range: range)?.range.length == text.utf16.count
 	}
 
-	/// Record a verified offer (outbound or inbound). Expiry follows offer `expiresAt`.
-	public static func retain(callId: String, sessionId: String, expiresAt: Int64) {
+	/// Drops one retained entry together with its owner mark.
+	private static func dropRetainedLocked(_ k: String) {
+		retained.removeValue(forKey: k)
+		owners.removeValue(forKey: k)
+		if let idx = retainedOrder.firstIndex(of: k) {
+			retainedOrder.remove(at: idx)
+		}
+	}
+
+	/// Record a verified offer (outbound or inbound). Expiry follows offer `expiresAt`. `owner` is the account the call belongs to.
+	public static func retain(callId: String, sessionId: String, expiresAt: Int64, owner: String = "") {
 		lock.lock()
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId), !ended.contains(k) else { return }
@@ -36,10 +48,12 @@ public enum BeamioVoiceV4CallStage {
 			retainedOrder.remove(at: idx)
 		}
 		retained[k] = expiresAt
+		owners[k] = owner.lowercased()
 		retainedOrder.append(k)
 		while retainedOrder.count > maxRetained {
 			let first = retainedOrder.removeFirst()
 			retained.removeValue(forKey: first)
+			owners.removeValue(forKey: first)
 		}
 	}
 
@@ -48,6 +62,14 @@ public enum BeamioVoiceV4CallStage {
 		lock.lock()
 		defer { lock.unlock() }
 		return hasRetainedLocked(callId: callId, sessionId: sessionId, nowMs: nowMs)
+	}
+
+	/// True when the retained entry of this call/session belongs to `eoa` (case-insensitive). An entry with no owner belongs to no account.
+	static func isOwned(callId: String, sessionId: String, by eoa: String) -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId), let owner = owners[k], !owner.isEmpty else { return false }
+		return owner == eoa.lowercased()
 	}
 
 	/// Retained and still preconnect (not active, not ended). Used by inbound control
@@ -66,10 +88,7 @@ public enum BeamioVoiceV4CallStage {
 		      let expiresAt = retained[k]
 		else { return false }
 		if nowMs > expiresAt {
-			retained.removeValue(forKey: k)
-			if let idx = retainedOrder.firstIndex(of: k) {
-				retainedOrder.remove(at: idx)
-			}
+			dropRetainedLocked(k)
 			return false
 		}
 		return true
@@ -87,10 +106,7 @@ public enum BeamioVoiceV4CallStage {
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId) else { return }
 		active.remove(k)
-		retained.removeValue(forKey: k)
-		if let idx = retainedOrder.firstIndex(of: k) {
-			retainedOrder.remove(at: idx)
-		}
+		dropRetainedLocked(k)
 		ended.removeAll { $0 == k }
 		ended.append(k)
 		while ended.count > maxEnded { ended.removeFirst() }
@@ -112,6 +128,7 @@ public enum BeamioVoiceV4CallStage {
 		active.removeAll()
 		ended.removeAll()
 		retained.removeAll()
+		owners.removeAll()
 		retainedOrder.removeAll()
 	}
 }

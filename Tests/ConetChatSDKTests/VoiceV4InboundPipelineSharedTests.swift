@@ -82,7 +82,8 @@ final class VoiceV4InboundPipelineSharedTests: XCTestCase {
 				BeamioVoiceV4CallStage.retain(
 					callId: try XCTUnwrap(retain["callId"] as? String, id),
 					sessionId: try XCTUnwrap(retain["sessionId"] as? String, id),
-					expiresAt: try XCTUnwrap((retain["expiresAt"] as? NSNumber)?.int64Value, id)
+					expiresAt: try XCTUnwrap((retain["expiresAt"] as? NSNumber)?.int64Value, id),
+					owner: localEoa
 				)
 			}
 			let expect = try XCTUnwrap(row["expect"] as? [String: Any], id)

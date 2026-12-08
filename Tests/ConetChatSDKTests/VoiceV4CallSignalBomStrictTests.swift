@@ -69,7 +69,8 @@ final class VoiceV4CallSignalBomStrictTests: XCTestCase {
 		BeamioVoiceV4CallStage.retain(
 			callId: try XCTUnwrap(shared.offer["callId"] as? String),
 			sessionId: try XCTUnwrap(shared.offer["sessionId"] as? String),
-			expiresAt: try XCTUnwrap((shared.offer["expiresAt"] as? NSNumber)?.int64Value)
+			expiresAt: try XCTUnwrap((shared.offer["expiresAt"] as? NSNumber)?.int64Value),
+			owner: shared.localEoa
 		)
 	}
 

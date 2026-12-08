@@ -99,7 +99,7 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				if let offer, !innerType.hasPrefix("voice_call_accept"),
 				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String,
 				   let expiresAt = int64Value(offer["expiresAt"]) {
-					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt)
+					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa)
 				}
 				if (row["callStageActive"] as? NSNumber)?.boolValue == true, let offer,
 				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String {
