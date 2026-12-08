@@ -114,7 +114,10 @@ enum BeamioPGPRestoreCommands {
 	/// The outward (state, code, uiKey) of an evaluation for the page. J751 / F1 and J776: a missing record (`registration_missing`)
 	/// answers the existing「无数据」values (undetermined, not_ready, uiKey null). The coordinator keeps the internal failure.
 	static func outward(_ e: Evaluation) -> (state: String, code: String?, offerEntry: Bool, uiKey: String?) {
-		if e.internalFailure == "registration_missing" {
+		// J751 / J781①（brief-p2 F2, add1）：every failed restore (backup_missing, authentication/undecryptable, invalid_private,
+		// fingerprint_mismatch, registration_missing, verify_failed) answers the 无数据 values to the page. No restore_failed code, no uiKey.
+		// The fine class stays internal for the coordinator (internalFailure) and is never sent.
+		if e.state == "failed" {
 			return ("undetermined", "not_ready", false, nil)
 		}
 		// The SDK owns first-identity initialization. The page only sees an unavailable/pending
