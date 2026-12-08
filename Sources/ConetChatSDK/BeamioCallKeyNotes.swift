@@ -41,7 +41,10 @@ enum BeamioCallKeyNotes {
 		guard verdict == .denyMismatch else { return }
 		let id = sendId(callId: callId, sessionId: sessionId)
 		if isNoted(localEoa: localEoa, sendId: id) { return }
-		let note = BeamioCallKeyStore.PendingNote(sendId: id, peer: peer.lowercased(), createdAt: createdAt, failReason: failReason)
+		let note = BeamioCallKeyStore.PendingNote(
+			sendId: id, peer: peer.lowercased(), createdAt: createdAt, failReason: failReason,
+			kind: BeamioCallKeyStore.NoteKind.keyjudge, sessionId: sessionId, callId: callId
+		)
 		guard let createdAt else {
 			addPending(localEoa: localEoa, note)
 			return
@@ -64,26 +67,39 @@ enum BeamioCallKeyNotes {
 	static func flush(localEoa: String, target: Target?) {
 		guard let pending = pendingNotes(localEoa: localEoa), !pending.isEmpty else { return }
 		for note in pending {
-			if isNoted(localEoa: localEoa, sendId: note.sendId) {
-				removePending(localEoa: localEoa, sendId: note.sendId)
+			switch note.kind {
+			case BeamioCallKeyStore.NoteKind.keyjudge:
+				flushKeyjudge(localEoa: localEoa, note: note, target: target)
+			case BeamioCallKeyStore.NoteKind.busy:
+				BeamioCallBusyNote.flush(localEoa: localEoa, note: note, target: target)
+			default:
+				// A note of an unknown kind is kept: this build neither writes it nor deletes it.
 				continue
-			}
-			guard let createdAt = note.createdAt else { continue }
-			guard let target, target.ready() else { continue }
-			let parts = note.sendId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
-			guard parts.count == 3, parts[0] == "keyjudge" else {
-				removePending(localEoa: localEoa, sendId: note.sendId)
-				continue
-			}
-			let entry = entry(peer: note.peer, callId: parts[1], sessionId: parts[2], createdAt: createdAt, failReason: note.failReason)
-			target.append(entry) { ok in
-				if ok { markWritten(localEoa: localEoa, sendId: note.sendId) }
 			}
 		}
 	}
 
+	/// Writes one pending key judgement note while the target is ready. A note whose write succeeds leaves the list.
+	private static func flushKeyjudge(localEoa: String, note: BeamioCallKeyStore.PendingNote, target: Target?) {
+		if isNoted(localEoa: localEoa, sendId: note.sendId) {
+			removePending(localEoa: localEoa, sendId: note.sendId)
+			return
+		}
+		guard let createdAt = note.createdAt else { return }
+		guard let target, target.ready() else { return }
+		let parts = note.sendId.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+		guard parts.count == 3, parts[0] == "keyjudge" else {
+			removePending(localEoa: localEoa, sendId: note.sendId)
+			return
+		}
+		let item = entry(peer: note.peer, callId: parts[1], sessionId: parts[2], createdAt: createdAt, failReason: note.failReason)
+		target.append(item) { ok in
+			if ok { markWritten(localEoa: localEoa, sendId: note.sendId) }
+		}
+	}
+
 	/// Adds the note as pending, one per sendId. A hint is replaced by the note of its offer; no other note replaces a waiting one.
-	private static func addPending(localEoa: String, _ note: BeamioCallKeyStore.PendingNote) {
+	static func addPending(localEoa: String, _ note: BeamioCallKeyStore.PendingNote) {
 		BeamioCallerKeyJudge.storeLock.lock()
 		defer { BeamioCallerKeyJudge.storeLock.unlock() }
 		let doc = loadedDocument(localEoa)
@@ -98,7 +114,7 @@ enum BeamioCallKeyNotes {
 	}
 
 	/// The note is written: its sendId is kept as written, and the note leaves the pending list.
-	private static func markWritten(localEoa: String, sendId: String) {
+	static func markWritten(localEoa: String, sendId: String) {
 		BeamioCallerKeyJudge.storeLock.lock()
 		defer { BeamioCallerKeyJudge.storeLock.unlock() }
 		var next = BeamioCallKeyStore.withNoted(loadedDocument(localEoa), sendId: sendId)
@@ -106,7 +122,7 @@ enum BeamioCallKeyNotes {
 		_ = BeamioCallKeyStore.save(next)
 	}
 
-	private static func removePending(localEoa: String, sendId: String) {
+	static func removePending(localEoa: String, sendId: String) {
 		BeamioCallerKeyJudge.storeLock.lock()
 		defer { BeamioCallerKeyJudge.storeLock.unlock() }
 		guard case .loaded(var doc) = BeamioCallKeyStore.load(eoa: localEoa) else { return }
@@ -114,7 +130,7 @@ enum BeamioCallKeyNotes {
 		_ = BeamioCallKeyStore.save(doc)
 	}
 
-	private static func isNoted(localEoa: String, sendId: String) -> Bool {
+	static func isNoted(localEoa: String, sendId: String) -> Bool {
 		BeamioCallerKeyJudge.storeLock.lock()
 		defer { BeamioCallerKeyJudge.storeLock.unlock() }
 		guard case .loaded(let doc) = BeamioCallKeyStore.load(eoa: localEoa) else { return false }

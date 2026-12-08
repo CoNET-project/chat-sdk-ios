@@ -31,12 +31,24 @@ enum BeamioCallKeyStore {
 		var prev: String?
 	}
 
+	/// The kinds of a pending note. A note written before kinds existed has none and reads as a key judgement note.
+	enum NoteKind {
+		static let keyjudge = "keyjudge"
+		static let busy = "busy"
+	}
+
 	struct PendingNote: Equatable {
 		var sendId: String
 		var peer: String
 		/// The time of the note: the offer's createdAt. Nil for an awaiting entry whose offer has not been seen yet (the cold-start entry).
 		var createdAt: Int?
 		var failReason: String
+		/// `keyjudge` or `busy`. A note of an unknown kind is kept as it is and is neither written nor deleted by this build.
+		var kind: String = NoteKind.keyjudge
+		/// The session of the call. Empty for a note written before the field existed.
+		var sessionId: String = ""
+		/// The callId of the call. Empty for a note written before the field existed.
+		var callId: String = ""
 	}
 
 	struct Document: Equatable {
@@ -115,13 +127,14 @@ enum BeamioCallKeyStore {
 		return next
 	}
 
-	/// The note appended. The notes that carry a createdAt keep `pendingLimit`, and the awaiting entries keep `awaitingLimit`: each kind is counted
-	/// apart, and the oldest of that kind is dropped.
+	/// The note appended. Each kind is counted apart: the key judgement notes that carry a createdAt keep `pendingLimit`, the awaiting entries keep
+	/// `awaitingLimit`, and the busy notes keep `pendingLimit` of their own. The oldest of a kind is dropped. A note of an unknown kind is neither counted nor dropped.
 	static func withPendingNote(_ doc: Document, _ note: PendingNote) -> Document {
 		var next = doc
 		next.pendingNotes.append(note)
-		dropOldest(&next.pendingNotes, limit: pendingLimit) { $0.createdAt != nil }
-		dropOldest(&next.pendingNotes, limit: awaitingLimit) { $0.createdAt == nil }
+		dropOldest(&next.pendingNotes, limit: pendingLimit) { $0.kind == NoteKind.keyjudge && $0.createdAt != nil }
+		dropOldest(&next.pendingNotes, limit: awaitingLimit) { $0.kind == NoteKind.keyjudge && $0.createdAt == nil }
+		dropOldest(&next.pendingNotes, limit: pendingLimit) { $0.kind == NoteKind.busy }
 		return next
 	}
 
@@ -164,7 +177,10 @@ enum BeamioCallKeyStore {
 			contacts[peer] = entry
 		}
 		let notes: [[String: Any]] = doc.pendingNotes.map { note in
-			var entry: [String: Any] = ["sendId": note.sendId, "peer": note.peer, "failReason": note.failReason]
+			var entry: [String: Any] = [
+				"sendId": note.sendId, "peer": note.peer, "failReason": note.failReason,
+				"kind": note.kind, "sessionId": note.sessionId, "callId": note.callId,
+			]
 			if let createdAt = note.createdAt { entry["createdAt"] = createdAt }
 			return entry
 		}
@@ -207,7 +223,25 @@ enum BeamioCallKeyStore {
 				guard let value = raw as? Int else { return nil }
 				createdAt = value
 			}
-			notes.append(PendingNote(sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason))
+			// kind, sessionId and callId are optional: a note written before them reads with the defaults (a key judgement note).
+			var kind = NoteKind.keyjudge
+			if let raw = entry["kind"] {
+				guard let text = raw as? String else { return nil }
+				kind = text
+			}
+			var sessionId = ""
+			if let raw = entry["sessionId"] {
+				guard let text = raw as? String else { return nil }
+				sessionId = text
+			}
+			var callId = ""
+			if let raw = entry["callId"] {
+				guard let text = raw as? String else { return nil }
+				callId = text
+			}
+			notes.append(PendingNote(
+				sendId: sendId, peer: peer, createdAt: createdAt, failReason: failReason, kind: kind, sessionId: sessionId, callId: callId
+			))
 		}
 		var noted: [String] = []
 		if let raw = root["noted"] {
