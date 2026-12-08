@@ -1,5 +1,5 @@
 {
-  "source": "Astra §3; iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02; D74续6 drop wallet.passcode.v1",
+  "source": "iOS/Android call-v4-sdk BeamioConetChatProtocol source on 2026-12-02",
   "sourceBaseline": {
     "ios": {
       "commit": "76e03b486aab5e7e66c4c28fa331170a24285c27",
@@ -27,6 +27,7 @@
     "layout.cache.v1",
     "identity.kpresent.v1",
     "identity.native-keys.v1",
+    "wallet.passcode.v1",
     "receipt.delivery.v1",
     "identity.first.status.v1",
     "voiceCallV4",
@@ -52,10 +53,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4",
-        "wallet.credential.v1"
+        "voiceCallV4"
       ],
       "qa": [
         "identity.provision",
@@ -74,6 +75,7 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -81,7 +83,7 @@
         "wallet.credential.v1"
       ],
       "releaseCount": 20,
-      "qaCount": 21,
+      "qaCount": 22,
       "nativeApp": {
         "platform": "ios",
         "version": "1.5.8",
@@ -107,7 +109,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "qa": [
         "identity.provision",
@@ -130,7 +133,7 @@
         "voiceCallV4",
         "wallet.credential.v1"
       ],
-      "releaseCount": 18,
+      "releaseCount": 19,
       "qaCount": 19,
       "nativeApp": {
         "platform": "android",
@@ -162,10 +165,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4",
-        "wallet.credential.v1"
+        "voiceCallV4"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -195,6 +198,7 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -230,7 +234,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
@@ -292,10 +297,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4",
-        "wallet.credential.v1"
+        "voiceCallV4"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -324,6 +329,7 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
@@ -358,7 +364,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
@@ -417,9 +424,9 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
-        "identity.first.status.v1",
-        "wallet.credential.v1"
+        "identity.first.status.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -448,7 +455,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -477,10 +485,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4",
-        "wallet.credential.v1"
+        "voiceCallV4"
       ],
       "expect": "old_shell"
     },
@@ -503,10 +511,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4",
-        "wallet.credential.v1"
+        "voiceCallV4"
       ],
       "nativeApp": {
         "platform": "ios",
@@ -535,7 +543,8 @@
         "identity.native-keys.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
-        "voiceCallV4"
+        "voiceCallV4",
+        "wallet.credential.v1"
       ],
       "nativeApp": {
         "platform": "android",
@@ -563,10 +572,10 @@
         "layout.cache.v1",
         "identity.kpresent.v1",
         "identity.native-keys.v1",
+        "wallet.passcode.v1",
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
-        "wallet.credential.v1",
         "voiceCallV4"
       ],
       "nativeApp": {
