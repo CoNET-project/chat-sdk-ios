@@ -1928,16 +1928,17 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The clear for an account switch, run now: the generation advances, the retries go, and the wipe completes before this returns. The
-	/// marker moves to the account only after the wipe succeeded.
+	/// marker moves to the account only after the wipe succeeded. The caller key files of every account stay (they are grouped by account,
+	/// so the switch only isolates them); the in-process verdicts are dropped. The explicit identity clear is `clearInboundState`, which
+	/// removes the caller key file of the owner.
 	private static func clearAndMark(_ account: String) -> Bool {
 		gossipRetry.clear()
 		currentSession()?.clearReceiptState()
 		let wiped = BeamioInboxIO.wipeNow {
-			let callKeys = BeamioCallKeyStore.removeForOwner(BeamioInboxOwner.read())
 			BeamioCallerKeyJudge.forgetVerdicts()
 			let inbox = BeamioConetChatInboxStore.clear()
 			let ledger = BeamioConetChatCallLedger.clear()
-			return inbox && ledger && callKeys
+			return inbox && ledger
 		}
 		announceInboundGeneration()
 		guard wiped else { return false }
