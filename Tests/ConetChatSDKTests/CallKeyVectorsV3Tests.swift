@@ -3,8 +3,8 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// The shared call-key vectors v3: all 54 cases of `firstContactChainTrust.v3.json`, copied unchanged from the shared vector set at source commit
-/// 0fe3e4aa1ef5a1cbcf8493e46cea01463f5b1cea (provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
+/// The shared call-key vectors v3: all 54 cases of `firstContactChainTrust.v3.json`, copied unchanged from beamio-UI branch
+/// `fix/fc74-deny-vector` at commit b32685d0 (provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
 ///
 /// Each case: the chain read is the mock node (the read the case names, or a failure), the stored pin is the case's `storedVerifiedFingerprint`. The
 /// verdict, the two fingerprints, `sendDecision`, `firstPin` and `replacesPin` must equal the vector. The judgement's mock always reads the whitelisted
@@ -12,7 +12,7 @@ import XCTest
 /// `chainRecordTrusted` with the case's own source, unless its verdict is a pass (then the judgement runs: an equal pin does not consult the source).
 /// Synthetic addresses only.
 final class CallKeyVectorsV3Tests: XCTestCase {
-	private static let vectorSHA256 = "e0e8702a7a5fa1c45160fc522287cae0967570363e9d57f67fceccb83290c728"
+	private static let vectorSHA256 = "0ffa356662c2c37e69347eed620d12633a0fec11efed58a3e282f8f9927841fe"
 	private static let caseCount = 54
 	private let local = "0x2222222222222222222222222222222222222222"
 	private let now = Date(timeIntervalSince1970: 1_796_256_001)
