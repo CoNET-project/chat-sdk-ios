@@ -17,7 +17,17 @@ enum CallKeySynthetic {
 
 	/// A v4 key body: version, creation time, Ed25519 (EdDSA legacy) algorithm, the OID, and the public point as an MPI with the `0x40` prefix.
 	static func keyBody(creation: UInt32, material: UInt8, algorithm: UInt8 = 22) -> [UInt8] {
-		[4] + be32(creation) + [algorithm, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(publicKey(material: material).rawRepresentation)
+		var body: [UInt8] = [4] + be32(creation)
+		if algorithm == 18 {
+			// An ECDH subkey on Curve25519 (RFC 6637 §9): the OID with its length octet, the point as an MPI, then the KDF parameters.
+			body += [18, 10, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01, 0x01, 0x07, 0x40]
+			body += Array(publicKey(material: material).rawRepresentation)
+			body += [0x03, 0x01, 0x08, 0x07]
+			return body
+		}
+		body += [algorithm, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40]
+		body += Array(publicKey(material: material).rawRepresentation)
+		return body
 	}
 
 	static func packet(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {

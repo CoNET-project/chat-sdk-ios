@@ -5,7 +5,7 @@ import Foundation
 /// This is the same key only when the choice is unambiguous, so the answer is given in that case alone: exactly one subkey, one binding signature
 /// (0x18) whose hashed key flags include an encryption flag (0x04 or 0x08), no subkey revocation (0x28), not expired at `now`, a v4 key packet.
 /// Every other shape is `notUsable` (deny_mismatch): several subkeys, no subkey, sign-only or missing flags, revoked, expired, version 6, malformed
-/// packets. The primary key is Ed25519 (algorithm 22) and the subkey is ECDH (algorithm 18), the shapes the SDK generates; the binding signature must verify
+/// packets. The primary key is Ed25519 (algorithm 22) and the subkey is ECDH (algorithm 18) on Curve25519, the shapes the SDK generates; the binding signature must verify
 /// under the primary key (`BeamioPGPBinding`, CryptoKit). One that does not verify is `notUsable` too. A primary key or signature algorithm this device does not verify is invalid (deny_mismatch): the check has two outcomes only, valid and invalid.
 extension BeamioPGPFingerprint {
 	/// The outcome of the encryption subkey choice: the one usable subkey, or a key that is not usable (deny_mismatch). A binding that does not verify,
@@ -36,7 +36,7 @@ extension BeamioPGPFingerprint {
 		guard let layout = subkeyLayout(armor: armor) else { return nil }
 		let subkeys = layout.subkeys
 		guard subkeys.count == 1, let subkey = subkeys.first, subkey.body.first == 4, subkey.body.count >= 6, subkey.body.count <= 0xFFFF,
-		      subkey.body[5] == subkeyEcdhAlgorithm
+		      subkey.body[5] == subkeyEcdhAlgorithm, subkeyIsCurve25519(subkey.body)
 		else { return nil }
 		var binding: [UInt8]?
 		for signature in subkey.signatures {
@@ -86,6 +86,18 @@ extension BeamioPGPFingerprint {
 	/// The only subkey algorithm the SDK generates: ECDH (18). Any other subkey algorithm is not usable.
 	private static let subkeyEcdhAlgorithm: UInt8 = 18
 
+	/// The OID of Curve25519 as an ECDH key packet writes it, after its length octet (10): 1.3.6.1.4.1.3029.1.5.1 (RFC 6637 §9). The only curve the SDK
+	/// generates; any other curve, or an OID of another length or value, is not usable.
+	private static let curve25519Oid: [UInt8] = [0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01]
+
+	/// Whether a subkey body carries the Curve25519 OID: the length octet at index 6 is 10, and the 10 octets after it are the OID. A body too short to hold
+	/// the OID is not Curve25519.
+	private static func subkeyIsCurve25519(_ body: [UInt8]) -> Bool {
+		let start = 7
+		guard body.count >= start + curve25519Oid.count, body[6] == UInt8(curve25519Oid.count) else { return false }
+		return Array(body[start ..< start + curve25519Oid.count]) == curve25519Oid
+	}
+
 	/// The public-key algorithm IDs 100 to 110 are the experimental range: a subkey with one of them is not verified by this device, so it is not usable (deny).
 	private static func subkeyAlgorithmIsExperimental(_ body: [UInt8]) -> Bool {
 		body.count > 5 && (100 ... 110).contains(body[5])
@@ -121,7 +133,8 @@ extension BeamioPGPFingerprint {
 		guard let layout = subkeyLayout(armor: armor), !layout.subkeys.isEmpty else { return .notUsable }
 		var usable = 0
 		for subkey in layout.subkeys {
-			guard subkey.body.first == 4, subkey.body.count >= 6, subkey.body.count <= 0xFFFF, subkey.body[5] == subkeyEcdhAlgorithm
+			guard subkey.body.first == 4, subkey.body.count >= 6, subkey.body.count <= 0xFFFF, subkey.body[5] == subkeyEcdhAlgorithm,
+			      subkeyIsCurve25519(subkey.body)
 			else { return .notUsable }
 			var binding: [UInt8]?
 			var revoked = false
