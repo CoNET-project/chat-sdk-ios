@@ -713,6 +713,12 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	public func mnemonicReadFailureIsTransient(owner rawOwner: String) -> Bool {
 		let owner = Self.owner(rawOwner)
 		guard !owner.isEmpty else { return true }
+		// S2: the mnemonic file first (see `BeamioMnemonicSets.s2FileFirst`). An unknown file is transient (fail closed, never a deterministic absence); a file
+		// that answers is deterministic. The device item is classified only when the file is absent.
+		if let answer = BeamioMnemonicSets.s2FileFirst(store: self) {
+			if case .unknown = answer { return true }
+			return false
+		}
 		let got = legacyAwareItem(.mnemonic, owner: owner)
 		switch got.status {
 		case errSecItemNotFound, errSecDecode: return false
@@ -741,6 +747,15 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	public func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {
 		let owner = Self.owner(eoa)
 		guard !owner.isEmpty else { return .unreadable }
+		// S2: the mnemonic file first (see `BeamioMnemonicSets.s2FileFirst`). The owner's set in use is present (plain, or a v3 envelope); another account's is absent;
+		// an unknown file is unreadable. The device item is judged only when the file is absent.
+		if kind == .mnemonic, let answer = BeamioMnemonicSets.s2FileFirst(store: self) {
+			switch answer {
+			case .found(let fileOwner, _, _, _): return fileOwner == owner ? .present : .absent
+			case .unknown: return .unreadable
+			case .absent: break
+			}
+		}
 		let got = legacyAwareItem(kind, owner: owner)
 		if got.status == errSecItemNotFound {
 			// no `mnemonic:<eoa>` item: the no-passcode set of the same owner is the mnemonic of the account
@@ -806,6 +821,12 @@ extension BeamioChatWalletKeychainStore: BeamioChatMnemonicKeyStoring {
 	public func readItem(_ kind: BeamioChatWalletItemKind, eoa: String) -> Data? {
 		let owner = Self.owner(eoa)
 		guard !owner.isEmpty else { return nil }
+		// S2: the mnemonic file first (see `BeamioMnemonicSets.s2FileFirst`). A file that answers is the answer: the plain phrase of this owner, or nil for
+		// another account, a v3 envelope, or an unknown file. The device item is read only when the file is absent.
+		if kind == .mnemonic, let answer = BeamioMnemonicSets.s2FileFirst(store: self) {
+			guard case .found(let fileOwner, .plain, let value, _) = answer, fileOwner == owner else { return nil }
+			return Data(value.utf8)
+		}
 		let found = legacyAwareItem(kind, owner: owner)
 		guard let data = found.data else {
 			if kind == .mnemonic, found.status == errSecItemNotFound, case .phrase(let phrase) = BeamioMnemonicSets.readSet(store: self, eoa: owner) { return phrase }

@@ -53,6 +53,102 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		BeamioNativeWallet.withAccountKeyUnchecked(eoa: eoa) { _ in true }
 	}
 
+	// MARK: - S2 read adapter (I2-2 S2): the file first; the device item only when the file is absent; an unknown file never falls back
+
+	/// A key store over a fresh mnemonic directory. The cases below read set files only, so no Keychain write is needed.
+	private func s2Keychain() -> (store: BeamioChatWalletKeychainStore, files: BeamioMnemonicFileStore) {
+		let dir = ValidTestAccounts.makeTemporaryDirectory()
+		let store = BeamioChatWalletKeychainStore(service: "com.beamio.qa.s2-read.\(UUID().uuidString.lowercased())", mnemonicDirectory: dir)
+		return (store, BeamioMnemonicFileStore(dir: dir))
+	}
+
+	/// Branch "file ok": the set in use names the owner, so the phrase comes from the file. Another account reads as absent.
+	func testS2FileOkAnswersFromTheFileForItsOwnerOnly() {
+		let (store, files) = s2Keychain()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		let b = ValidTestAccounts.derived(ValidTestAccounts.phraseB)
+		guard case .stored = files.writePlain(eoa: a.eoa, phrase: ValidTestAccounts.phraseA) else { return XCTFail("the set file was not written") }
+		XCTAssertEqual(store.readItem(.mnemonic, eoa: a.eoa), Data(ValidTestAccounts.phraseA.utf8), "the file's phrase is the answer")
+		XCTAssertEqual(store.itemState(.mnemonic, eoa: a.eoa), .present)
+		XCTAssertFalse(store.mnemonicReadFailureIsTransient(owner: a.eoa), "a readable file is deterministic")
+		XCTAssertNil(store.readItem(.mnemonic, eoa: b.eoa), "another account is not the set in use")
+		XCTAssertEqual(store.itemState(.mnemonic, eoa: b.eoa), .absent)
+	}
+
+	/// Branch "file unknown": a set file without its pointer is unknown. It is never read as absent, and the device item is never read in its place.
+	func testS2UnknownFileIsUnreadableAndNeverFallsBack() throws {
+		let (store, files) = s2Keychain()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		guard case .stored = files.writePlain(eoa: a.eoa, phrase: ValidTestAccounts.phraseA) else { return XCTFail("the set file was not written") }
+		try FileManager.default.removeItem(at: files.dir.appendingPathComponent(BeamioMnemonicFileStore.pointerName))
+		XCTAssertEqual(files.current(), .unknown("pointer_missing"))
+		XCTAssertNil(store.readItem(.mnemonic, eoa: a.eoa), "unknown: no phrase")
+		XCTAssertEqual(store.itemState(.mnemonic, eoa: a.eoa), .unreadable, "unknown is unreadable, never absent")
+		XCTAssertTrue(store.mnemonicReadFailureIsTransient(owner: a.eoa), "unknown is transient, never a deterministic absence")
+	}
+
+	/// Branch "unknown, device item present": with the device set item of the owner in place, an unknown file still answers unreadable (readSet) and a read
+	/// error (current). The set item is not read.
+	func testS2UnknownFileDoesNotReadTheDeviceSetItem() throws {
+		let keyStore = MemoryNativeKeyStore()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: ValidTestAccounts.phraseA, store: keyStore, utc: "2026-12-08T00:00:00Z"), .updated)
+		let files = BeamioMnemonicFileStore(dir: keyStore.mnemonicDirectory)
+		guard case .stored = files.writePlain(eoa: a.eoa, phrase: ValidTestAccounts.phraseA) else { return XCTFail("the set file was not written") }
+		try FileManager.default.removeItem(at: files.dir.appendingPathComponent(BeamioMnemonicFileStore.pointerName))
+		if case .unreadable = BeamioMnemonicSets.readSet(store: keyStore, eoa: a.eoa) {} else {
+			XCTFail("unknown: readSet must answer unreadable, not the device set item")
+		}
+		XCTAssertEqual(BeamioMnemonicSets.current(store: keyStore), .readError, "the device set item is there but the unknown file wins")
+	}
+
+	/// Branch "file absent": with no set file, the owner's device set item answers as before (the adapter returns nil and the old reader runs).
+	func testS2AbsentFileFallsBackToTheDeviceSetItem() {
+		let keyStore = MemoryNativeKeyStore()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: ValidTestAccounts.phraseA, store: keyStore, utc: "2026-12-08T00:00:00Z"), .updated)
+		guard case .phrase(let phrase) = BeamioMnemonicSets.readSet(store: keyStore, eoa: a.eoa) else {
+			return XCTFail("no set file: the device set item answers its phrase")
+		}
+		XCTAssertEqual(phrase, Data(ValidTestAccounts.phraseA.utf8))
+		XCTAssertEqual(BeamioMnemonicSets.current(store: keyStore), .ok(eoa: a.eoa.lowercased(), phrase: ValidTestAccounts.phraseA))
+	}
+
+	/// Branch "file ok" at the facade: the set in use is another account (or a v3 record that does not read), so this owner has no plaintext set, though its
+	/// device set item is there.
+	func testS2FileNamingAnotherAccountOrAnUnreadableV3HidesTheOwnersPlainSet() {
+		let keyStore = MemoryNativeKeyStore()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		let b = ValidTestAccounts.derived(ValidTestAccounts.phraseB)
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: ValidTestAccounts.phraseA, store: keyStore, utc: "2026-12-08T00:00:00Z"), .updated)
+		let files = BeamioMnemonicFileStore(dir: keyStore.mnemonicDirectory)
+		guard case .stored = files.writePlain(eoa: b.eoa, phrase: ValidTestAccounts.phraseB) else { return XCTFail("the set file was not written") }
+		if case .absent = BeamioMnemonicSets.readSet(store: keyStore, eoa: a.eoa) {} else {
+			XCTFail("the set in use is B: A's device set item is not read")
+		}
+		XCTAssertEqual(BeamioMnemonicSets.current(store: keyStore), .ok(eoa: b.eoa.lowercased(), phrase: ValidTestAccounts.phraseB))
+		guard case .stored = files.writeCipher(eoa: a.eoa, canonical: Data("{}".utf8)) else { return XCTFail("the v3 file was not written") }
+		if case .absent = BeamioMnemonicSets.readSet(store: keyStore, eoa: a.eoa) {} else {
+			XCTFail("a v3 set in use has no plaintext")
+		}
+		XCTAssertEqual(BeamioMnemonicSets.current(store: keyStore), .verifyFailed, "a v3 record that does not parse is verify-failed, not absent")
+	}
+
+	/// Branch "unreadable before the first unlock": a pointer that cannot be read is a read failure, never absent and never a fallback. It is simulated by a
+	/// directory in the pointer's place, which fails the read the same way a protected file does before the first unlock.
+	func testS2UnreadablePointerIsUnreadableNotAbsent() throws {
+		let (store, files) = s2Keychain()
+		let a = ValidTestAccounts.derived(ValidTestAccounts.phraseA)
+		guard case .stored = files.writePlain(eoa: a.eoa, phrase: ValidTestAccounts.phraseA) else { return XCTFail("the set file was not written") }
+		let pointer = files.dir.appendingPathComponent(BeamioMnemonicFileStore.pointerName)
+		try FileManager.default.removeItem(at: pointer)
+		try FileManager.default.createDirectory(at: pointer, withIntermediateDirectories: false)
+		guard case .unknown = files.current() else { return XCTFail("a pointer that cannot be read is unknown") }
+		XCTAssertNil(store.readItem(.mnemonic, eoa: a.eoa))
+		XCTAssertEqual(store.itemState(.mnemonic, eoa: a.eoa), .unreadable, "a read failure is unreadable, never absent")
+		XCTAssertEqual(BeamioMnemonicSets.current(store: store), .readError, "the facade reads the failure as a read error, never confirmed missing")
+	}
+
 	/// Control: no item anywhere is a missing key, and only then.
 	func testNoRecordAtAllIsReportedAsAMissingKey() {
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .absent)

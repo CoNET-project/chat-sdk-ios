@@ -365,22 +365,59 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 	/// A listed item is not a key source (see `keyRecordState`).
 	/// Fail closed: a layer that cannot enumerate answers true.
 	public func hasAnyKeyRecord() -> Bool {
-		legacy.hasAnyKeyRecord()
+		// S2: the file first (see `BeamioMnemonicSets.s2FileFirst`). A file that answers (a set in use, or unknown) counts as a key record; unknown is true (fail closed).
+		if let raw = rawLegacyStore, let answer = BeamioMnemonicSets.s2FileFirst(store: raw) {
+			switch answer {
+			case .found, .unknown: return true
+			case .absent: break
+			}
+		}
+		return legacy.hasAnyKeyRecord()
 	}
 
 	/// The owners of the published key records (E1, G1). The old passcode layer is not listed. nil when the legacy layer cannot list.
 	public func enumerateKeyOwners() -> [String]? {
-		legacy.enumerateKeyOwners()?.map { $0.lowercased() }
+		// S2: the file first (see `BeamioMnemonicSets.s2FileFirst`). The owner of the set in use is listed (a v3 envelope too, locked or not); unknown is nil.
+		if let raw = rawLegacyStore, let answer = BeamioMnemonicSets.s2FileFirst(store: raw) {
+			switch answer {
+			case .found(let owner, _, _, _): return [owner]
+			case .unknown: return nil
+			case .absent: break
+			}
+		}
+		return legacy.enumerateKeyOwners()?.map { $0.lowercased() }
 	}
 
 	/// The creation time of every published key record (E1, G1). nil when the legacy layer cannot list.
 	public func enumerateKeyCreations() -> [BeamioChatKeyCreation]? {
-		legacy.enumerateKeyCreations()?.map { BeamioChatKeyCreation(owner: $0.owner.lowercased(), created: $0.created) }
+		// S2: the file first (see `BeamioMnemonicSets.s2FileFirst`). The set file has no creation time, so the owner of the set in use is listed with nil.
+		if let raw = rawLegacyStore, let answer = BeamioMnemonicSets.s2FileFirst(store: raw) {
+			switch answer {
+			case .found(let owner, _, _, _): return [BeamioChatKeyCreation(owner: owner, created: nil)]
+			case .unknown: return nil
+			case .absent: break
+			}
+		}
+		return legacy.enumerateKeyCreations()?.map { BeamioChatKeyCreation(owner: $0.owner.lowercased(), created: $0.created) }
 	}
 
 	/// Every published key record of this store (E1, G1). The old passcode layer is not checked. nil when the legacy layer cannot enumerate.
 	public func enumerateKeyEntries() -> [BeamioChatKeyEntryCheck]? {
-		legacy.enumerateKeyEntries()
+		// S2: the file first (see `BeamioMnemonicSets.s2FileFirst`). The set in use is judged as its record is: a plain phrase by its derivation, a v3 envelope
+		// as locked unless the session holds it. Unknown is nil.
+		if let raw = rawLegacyStore, let answer = BeamioMnemonicSets.s2FileFirst(store: raw) {
+			switch answer {
+			case .found(let owner, .plain, let value, _):
+				guard var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: value) else { return [.corrupt] }
+				defer { BeamioNativeWallet.wipe(&derived.key) }
+				return [derived.eoa == owner ? .valid(eoa: owner) : .corrupt]
+			case .found(let owner, .v3, _, _):
+				return [BeamioCipherUnlock.isUnlocked(eoa: owner) ? .valid(eoa: owner) : .locked(eoa: owner)]
+			case .unknown: return nil
+			case .absent: break
+			}
+		}
+		return legacy.enumerateKeyEntries()
 	}
 
 

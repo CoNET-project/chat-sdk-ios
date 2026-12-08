@@ -38,6 +38,17 @@ enum BeamioMnemonicSets {
 
 	static func setName(_ eoa: String) -> String { setPrefix + eoa.lowercased() }
 
+	/// S2 read adapter (I2-2 S2; the only adapter, deleted whole in S5). The mnemonic file store answers first: `found` and `unknown` are the answer, and an
+	/// unknown is never read as absent and never falls back to the device items. Only `absent` (no set file, or none written after an identity clear) returns nil,
+	/// and the caller then reads the device items as before. A store that names no directory answers unknown; a store that is not a file provider answers nil.
+	static func s2FileFirst(store: BeamioChatRawItemStoring) -> BeamioMnemonicFileStore.Current? {
+		guard let provider = store as? BeamioMnemonicFileProviding else { return nil }
+		guard let files = provider.mnemonicFiles else { return .unknown("store_unreadable") }
+		let answer = files.current()
+		if case .absent = answer { return nil }
+		return answer
+	}
+
 	/// The set of one owner as the key store reads it (account judgement, phrase read, key derivation). The set is read by its own name, whatever `current` says.
 	enum SetRead {
 		case absent
@@ -49,6 +60,16 @@ enum BeamioMnemonicSets {
 
 	static func readSet(store: BeamioChatRawItemStoring, eoa rawEoa: String) -> SetRead {
 		let eoa = rawEoa.lowercased()
+		// S2: the file first (see `s2FileFirst`). The file names this owner's plaintext set, or the set in use is another account or a v3 envelope (absent for this
+		// owner), or it cannot be read (unreadable). Only an absent file reaches the device items below.
+		if let answer = s2FileFirst(store: store) {
+			switch answer {
+			case .found(let owner, .plain, let value, _): return owner == eoa ? .phrase(Data(value.utf8)) : .absent
+			case .found: return .absent
+			case .unknown: return .unreadable
+			case .absent: break
+			}
+		}
 		// a plaintext set that the passcode state has replaced is never read again (see `plainRetirement`): it reads as absent whether or not its cleanup finished
 		switch plainRetirement(store: store, eoa: eoa) {
 		case .yes: return .absent
@@ -360,6 +381,22 @@ enum BeamioMnemonicSets {
 
 	/// The cold-start reading of `current`.
 	static func current(store: BeamioChatRawItemStoring) -> Current {
+		// S2: the file first (see `s2FileFirst`). A set file is judged as the device item was; an unknown file is a read error, never absent.
+		if let answer = s2FileFirst(store: store) {
+			switch answer {
+			case .found(let owner, .plain, let value, _):
+				guard var derived = BeamioPwaWalletSync.derivedAccountUnchecked(phrase: value) else { return .verifyFailed }
+				defer { BeamioNativeWallet.wipe(&derived.key) }
+				return derived.eoa == owner ? .ok(eoa: owner, phrase: value) : .verifyFailed
+			case .found(let owner, .v3, let value, _):
+				guard let object = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any],
+				      let parsed = BeamioMnemonicCipherV3.parse(object)
+				else { return .verifyFailed }
+				return .cipher(eoa: owner, envelope: parsed.canonical)
+			case .unknown: return .readError
+			case .absent: break
+			}
+		}
 		switch store.rawRead(account: currentName) {
 		case .absent:
 			return .confirmedMissing

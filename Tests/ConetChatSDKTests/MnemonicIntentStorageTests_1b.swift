@@ -333,7 +333,8 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 		// An uncommitted import of EOA: its intent, key and mnemonic are removed by the reconciliation.
 		XCTAssertTrue(store.writeItem(.intent, eoa: eoa, value: Data("{\"v\":1,\"eoa\":\"\(eoa)\",\"mnemonicPlanned\":true,\"startedAt\":\"x\",\"phase\":\"begun\"}".utf8)))
 		XCTAssertTrue(store.writeItem(.key, eoa: eoa, value: Data(key)))
-		XCTAssertEqual(MnemonicSeed.plain(store, phrase: phraseA, movePointer: true).eoa, eoa)
+		// The import of this EOA is the legacy mnemonic item only (no set file: the import writes files from S3 on). Reconciliation deletes that item.
+		XCTAssertTrue(store.writeItem(.mnemonic, eoa: eoa, value: BeamioPwaWalletSync.normalized(phraseA)))
 		// An intent of another EOA that cannot be read: nothing is deleted, only that account is marked.
 		XCTAssertTrue(store.writeItem(.intent, eoa: other.eoa, value: Data("not json".utf8)))
 		XCTAssertTrue(store.writeItem(.key, eoa: other.eoa, value: Data(other.key)))
