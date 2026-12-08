@@ -437,9 +437,9 @@ final class VoiceV4ContractTests: XCTestCase {
         let platforms = try XCTUnwrap(hello["platforms"] as? [String: Any])
         let ios = try XCTUnwrap(platforms["ios"] as? [String: Any])
         let release = try XCTUnwrap(ios["release"] as? [String])
-        // D79: Release hello pin matches the product table exactly (21 items; shell.chat.local-first.v1 removed). Full-table equality, not a prefix check.
+        // D79: Release hello pin matches the product table exactly (20 items; shell.chat.local-first.v1 removed). Full-table equality, not a prefix check.
         XCTAssertEqual(BeamioConetChatProtocol.capabilities, release)
-        XCTAssertEqual(release.count, 21)
+        XCTAssertEqual(release.count, 20)
         XCTAssertFalse(release.contains("shell.chat.local-first.v1"))
         XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
     }
