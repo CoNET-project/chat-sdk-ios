@@ -43,9 +43,11 @@ enum BeamioPGPRestoreCommands {
 		           uiKey: "chat.restore_retry.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
 	}
 
+	/// J751 / F5: the fine class stays inside the SDK (`internalFailure`); no `failureClass` is ever sent on a restore result.
 	static func failed(_ failureClass: String, code: String) -> Evaluation {
-		Evaluation(state: "failed", failureClass: failureClass, code: code, offerEntry: true,
-		           uiKey: "chat.restore_failed.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
+		Evaluation(state: "failed", failureClass: nil, code: code, offerEntry: true,
+		           uiKey: "chat.restore_failed.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil,
+		           internalFailure: failureClass)
 	}
 
 	/// A failed evaluation that keeps its fine name inside the SDK. The bridge gets no failureClass (J70, Q1): the page reads an
@@ -109,21 +111,29 @@ enum BeamioPGPRestoreCommands {
 		                  restoredSubkeyKeyID: restored.subkeyKeyID)
 	}
 
-	/// The `result` of `pgpRestoreEvaluate`: no key material.
-	static func evaluationResult(_ e: Evaluation) -> [String: Any] {
+	/// The outward (state, code, uiKey) of an evaluation for the page. J751 / F1 and J776: a missing record (`registration_missing`)
+	/// answers the existing「无数据」values (undetermined, not_ready, uiKey null). The coordinator keeps the internal failure.
+	static func outward(_ e: Evaluation) -> (state: String, code: String?, offerEntry: Bool, uiKey: String?) {
+		if e.internalFailure == "registration_missing" {
+			return ("undetermined", "not_ready", false, nil)
+		}
 		// The SDK owns first-identity initialization. The page only sees an unavailable/pending
 		// evaluation while the coordinator reuses, restores or creates the account's identity.
-		let state = e.state == "first_identity" ? "undetermined" : e.state
-		let code = e.state == "first_identity" ? "not_ready" : e.code
-		var result: [String: Any] = [
-			"state": state,
-			"code": code as Any? ?? NSNull(),
-			"offerEntry": e.state == "first_identity" ? false : e.offerEntry,
-			"uiKey": e.state == "first_identity" ? NSNull() : (e.uiKey as Any? ?? NSNull()),
+		if e.state == "first_identity" {
+			return ("undetermined", "not_ready", false, nil)
+		}
+		return (e.state, e.code, e.offerEntry, e.uiKey)
+	}
+
+	/// The `result` of `pgpRestoreEvaluate`: no key material. J751 / F5: no `failureClass` key is ever sent.
+	static func evaluationResult(_ e: Evaluation) -> [String: Any] {
+		let o = outward(e)
+		return [
+			"state": o.state,
+			"code": o.code as Any? ?? NSNull(),
+			"offerEntry": o.offerEntry,
+			"uiKey": o.uiKey as Any? ?? NSNull(),
 		]
-		// J70 Q1: an absent class is omitted, never sent as null.
-		if let failureClass = e.failureClass { result["failureClass"] = failureClass }
-		return result
 	}
 
 	/// Steps 6: judge the local record, then write it and read it back. Returns the code of the event.

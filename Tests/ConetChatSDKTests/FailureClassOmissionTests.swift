@@ -24,10 +24,12 @@ final class FailureClassOmissionTests: XCTestCase {
 		XCTAssertEqual(evaluation.internalFailure, "invalid_private")
 	}
 
-	func testBackupMissingStillSendsItsClass() {
+	/// F5 (J751 / J769): no failureClass key on any restore result, the fine class stays inside the SDK as internalFailure.
+	func testBackupMissingKeepsItsClassInternalAndSendsNoKey() {
 		let evaluation = BeamioPGPRestoreCommands.failed("backup_missing", code: "pgp_backup_missing")
 		let result = BeamioPGPRestoreCommands.evaluationResult(evaluation)
-		XCTAssertEqual(result["failureClass"] as? String, "backup_missing")
-		XCTAssertNil(evaluation.internalFailure)
+		XCTAssertFalse(result.keys.contains("failureClass"), "F5: no failureClass key")
+		XCTAssertEqual(evaluation.internalFailure, "backup_missing")
+		XCTAssertNil(evaluation.failureClass)
 	}
 }

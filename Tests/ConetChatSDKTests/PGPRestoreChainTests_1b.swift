@@ -4,6 +4,15 @@ import XCTest
 import X19
 
 final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
+
+	/// KNOWN_STALE (J749④, J769, J776): pinned shared-vector rows that differ from the target form. Only these rows may differ;
+	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone (D284).
+	static let KNOWN_STALE_VECTORS: [String: String] = [
+		"C-01": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
+		"C-02": "target form per J776/J769: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending (D284)",
+		"C-07": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
+		"C-08": "target form per J776/J769: registration_missing answers 无数据 values, no failureClass; shared vector redo pending (D284)",
+	]
 	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let contract = "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2"
 
@@ -196,6 +205,10 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		let row = try GroupCVector.row(id)
 		let differing = try GroupCVector.differences(row: row, answers: events)
 		print("GROUP-C-RUN \(id): \(differing.isEmpty ? "matches the vector" : "differs in \(differing.joined(separator: ", "))")")
+		if Self.KNOWN_STALE_VECTORS[id] != nil {
+			XCTAssertFalse(differing.isEmpty, "\(id): KNOWN_STALE row turned green; remove it from KNOWN_STALE_VECTORS")
+			return
+		}
 		XCTAssertTrue(differing.isEmpty, "\(id): the answer differs from the vector in \(differing.joined(separator: ", "))")
 	}
 
@@ -208,7 +221,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		let events = dispatch("pgpRestoreEvaluate", reqId: "c3-c-01", expectingEvents: 1)
 		let r = try XCTUnwrap(events.first?["result"] as? [String: Any])
 		XCTAssertEqual(r["state"] as? String, "failed")
-		XCTAssertEqual(r["failureClass"] as? String, "backup_missing")
+		XCTAssertNil(r["failureClass"] as? String, "F5: no failureClass key on a restore result")
 		XCTAssertEqual(r["code"] as? String, "pgp_backup_missing")
 		XCTAssertEqual(r["offerEntry"] as? Bool, true)
 		XCTAssertEqual(r["uiKey"] as? String, "chat.restore_failed.body")
@@ -309,7 +322,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try setChain(identity: "P1", blob: "B_P2_UNDER_A")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-07", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
 		XCTAssertEqual(result["code"] as? String, "pgp_fingerprint_mismatch")
-		XCTAssertEqual(result["failureClass"] as? String, "fingerprint_mismatch")
+		XCTAssertNil(result["failureClass"] as? String, "F5: no failureClass key on a restore result")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -318,8 +331,10 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_P1_OK")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-08", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		XCTAssertEqual(result["code"] as? String, "pgp_registration_missing")
-		XCTAssertEqual(result["failureClass"] as? String, "registration_missing")
+		// F1 / J776: registration_missing answers the 无数据 values, with no failureClass key.
+		XCTAssertEqual(result["state"] as? String, "undetermined")
+		XCTAssertEqual(result["code"] as? String, "not_ready")
+		XCTAssertNil(result["failureClass"] as? String, "F5: no failureClass key on a restore result")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
@@ -354,7 +369,6 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 
 	/// C-02: no record and no backup is the first identity, not a failure.
 	func testGroupCRowC02FirstIdentity() throws {
-		throw XCTSkip("E-16 C-02: product answer differs from the pinned pgp-bridge vector (ack.result code, offerEntry, state, uiKey, missing:failureClass); cause not established, pending project ruling")
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_EMPTY")
