@@ -56,6 +56,18 @@ final class CallStageLockRetentionTests: SecurityFakeTestCase {
 		XCTAssertNil(admitCancel(to: accountA), "the cancel of the retained call is admitted")
 	}
 
+	/// The same account written in another letter case (checksum form) after a lock keeps the retained call: the comparison is not case sensitive.
+	func testAfterDestroyAndChecksumCaseOfTheSameAccountKeepsTheCall() {
+		let mixed = "0x" + String(repeating: "Ab", count: 20)
+		BeamioConetChatModule.setNativeGateForTests(account: mixed.lowercased(), sessionReady: true)
+		retainCall(owner: mixed.lowercased())
+		BeamioConetChatModule.destroy()
+		XCTAssertFalse(BeamioConetChatModule.callStageClearOnInit(runningEoa: nil, nextEoa: mixed),
+		               "a checksum-case spelling of the locked account does not clear the call stage")
+		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs()),
+		              "the retained call survives the same-account init in another letter case")
+	}
+
 	func testAfterDestroyAndOtherAccountInitTheRetainedCallIsGone() {
 		BeamioConetChatModule.setNativeGateForTests(account: accountA, sessionReady: true)
 		retainCall(owner: accountA)
