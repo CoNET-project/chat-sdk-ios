@@ -243,6 +243,16 @@ final class CallKeyBindingTests: XCTestCase {
 		return [UInt8(bits >> 8), UInt8(bits & 0xFF)] + octets
 	}
 
+	/// The part of a synthetic subkey body after its algorithm octet, for a 32-octet `point`. An ECDH (18) subkey carries the Curve25519 OID with its length octet
+	/// before the point, and the KDF parameters after it (RFC 6637 §9). Other algorithms keep the point alone: they are denied by their algorithm.
+	private func subkeyTail(algorithm: UInt8, point: [UInt8]) -> [UInt8] {
+		guard algorithm == 18 else { return [0x01, 0x07, 0x40] + point }
+		var tail: [UInt8] = [10, 0x2B, 0x06, 0x01, 0x04, 0x01, 0x97, 0x55, 0x01, 0x05, 0x01, 0x01, 0x07, 0x40]
+		tail += point
+		tail += [0x03, 0x01, 0x08, 0x07]
+		return tail
+	}
+
 	/// Four octets, big-endian.
 	private func bigEndian(_ value: UInt32) -> [UInt8] {
 		[UInt8(value >> 24), UInt8((value >> 16) & 0xFF), UInt8((value >> 8) & 0xFF), UInt8(value & 0xFF)]
@@ -279,8 +289,7 @@ final class CallKeyBindingTests: XCTestCase {
 		primary += [0x01, 0x07, 0x40]
 		primary += [UInt8](signer.publicKey.rawRepresentation)
 		var subkey: [UInt8] = [4] + bigEndian(creation) + [subkeyAlgorithm]
-		subkey += [0x01, 0x07, 0x40]
-		subkey += [UInt8](repeating: 0x5A, count: 32)
+		subkey += subkeyTail(algorithm: subkeyAlgorithm, point: [UInt8](repeating: 0x5A, count: 32))
 		var hashed: [UInt8] = [2, 27, 0x0C]
 		if let expirySeconds { hashed += [5, 9] + bigEndian(expirySeconds) }
 		var list = [Packet(tag: 6, body: primary), Packet(tag: 14, body: subkey)]
@@ -356,8 +365,7 @@ final class CallKeyBindingTests: XCTestCase {
 		var list = [Packet(tag: 6, body: primary)]
 		for (index, spec) in specs.enumerated() {
 			var subkey: [UInt8] = [4] + bigEndian(creation) + [18]
-			subkey += [0x01, 0x07, 0x40]
-			subkey += [UInt8](repeating: UInt8(0x5A + index), count: 32)
+			subkey += subkeyTail(algorithm: 18, point: [UInt8](repeating: UInt8(0x5A + index), count: 32))
 			var hashed: [UInt8] = [2, 27, spec.flags]
 			if let expirySeconds = spec.expirySeconds { hashed += [5, 9] + bigEndian(expirySeconds) }
 			var binding = try signaturePacket(type: 0x18, signer: signer, primary: primary, subkey: subkey, hashed: hashed)
@@ -416,8 +424,7 @@ final class CallKeyBindingTests: XCTestCase {
 		var list = [Packet(tag: 6, body: primary)]
 		for (index, spec) in specs.enumerated() {
 			var subkey: [UInt8] = [4] + bigEndian(1_700_000_000) + [spec.algorithm]
-			subkey += [0x01, 0x07, 0x40]
-			subkey += [UInt8](repeating: UInt8(0x5A + index), count: 32)
+			subkey += subkeyTail(algorithm: spec.algorithm, point: [UInt8](repeating: UInt8(0x5A + index), count: 32))
 			let binding = try signaturePacket(type: 0x18, signer: signer, primary: primary, subkey: subkey, hashed: [2, 27, spec.flags])
 			list.append(Packet(tag: 14, body: subkey))
 			list.append(Packet(tag: 2, body: binding))
