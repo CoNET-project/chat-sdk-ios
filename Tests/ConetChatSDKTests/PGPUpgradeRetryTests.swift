@@ -5,15 +5,24 @@ import XCTest
 /// build. `upgraded_from_L` needs the X-19 identity check on a real key; it is not covered here (see the receipt).
 /// Synthetic data only: the account is a made-up EOA, and the armor text is a placeholder that never parses as a key.
 final class PGPUpgradeRetryTests: XCTestCase {
+	/// The default PGP store, restored after each test (dD4: the suite installs the in-memory injection store).
+	private var defaultPgpStore: BeamioChatPgpKeyStoring!
+	/// The default wallet key store. `storageDerivedLocked` reads it; the test host cannot read the Keychain, so an empty double (no key record) is installed (dD5).
+	private var defaultWalletKeyStore: BeamioChatWalletKeyStoring!
+
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()
 		// The PGP records stay in memory: the Keychain of the test host is never written by this suite.
-		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
+		defaultPgpStore = BeamioChatPgpKeychain.keyStore
+		BeamioChatPgpKeychain.keyStore = MemoryBeamioChatPgpKeyStore()
+		defaultWalletKeyStore = BeamioNativeWallet.keyStore
+		BeamioNativeWallet.keyStore = AccountSelectVectorStore()
 	}
 
 	override func tearDown() {
-		BeamioChatPgpKeychain.memory = nil
+		BeamioChatPgpKeychain.keyStore = defaultPgpStore
+		BeamioNativeWallet.keyStore = defaultWalletKeyStore
 		super.tearDown()
 	}
 

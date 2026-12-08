@@ -3,14 +3,17 @@ import XCTest
 
 /// The PGP migration import, by class: interruption, failure and re-entry, plus the X-19 approval gate,
 /// the bridge refusals and the Keychain items. The state vectors are in PgpMigrationVectorTests. X-19 is needed (iOS simulator).
-final class PgpMigrationImportTests: XCTestCase {
+final class PgpMigrationImportTests: SecurityFakeTestCase {
 	private typealias MemoryStore = PgpMigrationTestSupport.MemoryStore
 	private typealias Crypto = PgpMigrationTestSupport.Crypto
 	private typealias Key = PgpMigrationTestSupport.Key
 
 	private let eoa = PgpMigrationTestSupport.eoa
 	private let account = PgpMigrationTestSupport.account
-	private var savedMemory: BeamioChatPgpKeychain.MemoryRecords?
+	/// The PGP records (L, K and the scoped items) run on the in-memory injection store (dD4). The migration copy, its marker and the last code
+	/// are written by `BeamioPgpMigrationImport.KeychainStore` straight to the Security store, so the tests read them from the Security fake.
+	private var defaultPgpStore: BeamioChatPgpKeyStoring!
+	private var pgp: MemoryBeamioChatPgpKeyStore!
 	private var savedKeyStore: BeamioChatWalletKeyStoring!
 	private var savedVault: BeamioPasscodeVault?
 	private var events: [[String: Any]] = []
@@ -18,7 +21,9 @@ final class PgpMigrationImportTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()
-		savedMemory = BeamioChatPgpKeychain.memory
+		defaultPgpStore = BeamioChatPgpKeychain.keyStore
+		pgp = MemoryBeamioChatPgpKeyStore()
+		BeamioChatPgpKeychain.keyStore = pgp
 		savedKeyStore = BeamioNativeWallet.keyStore
 		savedVault = BeamioPasscodeSession.shared.vault
 		events = []
@@ -26,12 +31,17 @@ final class PgpMigrationImportTests: XCTestCase {
 
 	override func tearDown() {
 		BeamioConetChatModule.pgpMigrationEnvironmentOverride = nil
-		BeamioChatPgpKeychain.memory = savedMemory
+		BeamioChatPgpKeychain.keyStore = defaultPgpStore
 		BeamioPasscodeSession.shared.lockAll()
 		BeamioPasscodeSession.shared.vault = savedVault
 		BeamioNativeWallet.keyStore = savedKeyStore
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
+	}
+
+	/// The text of one item of the Security fake (the migration copy, its marker and the last code are kept there).
+	private func securityText(_ account: String) -> String? {
+		PgpKeychainFake.values()[account].map { String(decoding: $0, as: UTF8.self) }
 	}
 
 	// MARK: Fixtures
@@ -377,20 +387,18 @@ final class PgpMigrationImportTests: XCTestCase {
 		let savedConfiguration = AddressPGPChain.configuration
 		AddressPGPChain.configuration = nil
 		defer { AddressPGPChain.configuration = savedConfiguration }
-		let memory = BeamioChatPgpKeychain.MemoryRecords()
-		BeamioChatPgpKeychain.memory = memory
 		let a = PgpMigrationTestSupport.key("A")
 		XCTAssertTrue(BeamioChatPgpKeychain.save(BeamioChatPgpKeychain.Secrets(
 			privateKeyArmor: a.privateArmor, publicKeyArmor: a.publicArmor, pgpKeyId: a.keyId,
 			routePublicKeyArmor: "", entryDomains: [], siNodes: [], mailboxIp: "", eoa: eoa
 		)))
-		let stored = memory.values
+		let stored = pgp.values
 
 		XCTAssertEqual(BeamioPgpMigrationImport.run(eoa: eoa).code, "chain_unavailable")
 		// The finished run records its last code; no copy or marker may change.
-		let copies = memory.values.filter { !$0.key.hasSuffix("|migrationLastCode") }
+		let copies = pgp.values.filter { !$0.key.hasSuffix("|migrationLastCode") }
 		XCTAssertEqual(copies, stored.filter { !$0.key.hasSuffix("|migrationLastCode") }, "no copy or marker is written when the chain cannot confirm the registration")
-		XCTAssertEqual(memory.values[account + "|migrationLastCode"], "chain_unavailable")
+		XCTAssertEqual(securityText(account + "|migrationLastCode"), "chain_unavailable")
 	}
 
 	// MARK: Bridge
@@ -464,7 +472,6 @@ final class PgpMigrationImportTests: XCTestCase {
 
 	func testTheCopyIsOneItemThatAnUpdateReplacesAndTheMarkerHoldsNoKey() throws {
 		try PgpMigrationTestSupport.requireX19()
-		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
 		let store = BeamioPgpMigrationImport.KeychainStore()
 		let a = PgpMigrationTestSupport.staged(PgpMigrationTestSupport.key("A"))
 		let b = PgpMigrationTestSupport.staged(PgpMigrationTestSupport.key("B"))
@@ -477,27 +484,25 @@ final class PgpMigrationImportTests: XCTestCase {
 		let marker = PgpMigrationTestSupport.marker(PgpMigrationTestSupport.key("A"))
 		XCTAssertTrue(store.writeMarker(account: account, marker))
 		XCTAssertEqual(store.marker(account: account), marker)
-		let markerJSON = try XCTUnwrap(BeamioChatPgpKeychain.memory?.values[account + "|migrationMarker"])
+		let markerJSON = try XCTUnwrap(securityText(account + "|migrationMarker"))
 		XCTAssertFalse(markerJSON.contains("PRIVATE KEY"))
 		XCTAssertFalse(markerJSON.contains("BEGIN"))
 	}
 
 	func testTheReadOnlyRecordAdoptsNothingAndWritesNothing() throws {
 		try PgpMigrationTestSupport.requireX19()
-		let memory = BeamioChatPgpKeychain.MemoryRecords()
-		BeamioChatPgpKeychain.memory = memory
 		let a = PgpMigrationTestSupport.key("A")
 		// A record in the pre-D5 layout (plain item names), naming this account.
-		memory.values["userPgpPrivateArmor"] = a.privateArmor
-		memory.values["userPgpPublicArmor"] = a.publicArmor
-		memory.values["userPgpKeyId"] = a.keyId
-		memory.values["recipientEoa"] = eoa
-		let before = memory.values
+		pgp.values["userPgpPrivateArmor"] = a.privateArmor
+		pgp.values["userPgpPublicArmor"] = a.publicArmor
+		pgp.values["userPgpKeyId"] = a.keyId
+		pgp.values["recipientEoa"] = eoa
+		let before = pgp.values
 
 		let read = try XCTUnwrap(BeamioChatPgpKeychain.readOnlyRecord(eoa: eoa))
 		XCTAssertEqual(read.privateKeyArmor, a.privateArmor)
 		XCTAssertEqual(read.eoa, eoa)
-		XCTAssertEqual(memory.values, before, "the legacy record is read, not moved")
+		XCTAssertEqual(pgp.values, before, "the legacy record is read, not moved")
 		XCTAssertNil(BeamioChatPgpKeychain.readOnlyRecord(eoa: PgpMigrationTestSupport.otherEoa), "a record of another account is not read")
 	}
 

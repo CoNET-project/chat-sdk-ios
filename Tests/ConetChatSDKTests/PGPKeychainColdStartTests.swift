@@ -22,7 +22,6 @@ final class PGPKeychainColdStartTests: XCTestCase {
 	override func setUpWithError() throws {
 		try XCTSkipIf(ProcessInfo.processInfo.environment["BEAMIO_KEYCHAIN_PHASE"] == nil,
 		              "set BEAMIO_KEYCHAIN_PHASE to write, read or cleanup in a signed integration build")
-		BeamioChatPgpKeychain.memory = nil
 	}
 
 	func testPhase() throws {

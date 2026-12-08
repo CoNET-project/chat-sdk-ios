@@ -3,10 +3,10 @@ import XCTest
 
 /// Per-account PGP records: one record per `accountKey` (EOA and workspace). Two accounts on one
 /// device never overwrite each other, a read returns only the named account, and a delete removes only that account.
-/// Synthetic values only (marker strings, not key material). Runs on the in-memory seam: the simulator test host has no
-/// Keychain entitlement (errSecMissingEntitlement, -34018), so the real Keychain round trip is left to the app-host
-/// integration build.
-final class PGPAccountSeparationTests: XCTestCase {
+/// Synthetic values only (marker strings, not key material). Runs on the injected in-memory store (`MemoryBeamioChatPgpKeyStore`, dD4).
+/// The simulator test host has no Keychain entitlement (errSecMissingEntitlement, -34018), so the real Keychain round trip is left to the app-host
+/// integration build. The migration copy that one test needs is seeded in the Security fake, where the migration detection reads it.
+final class PGPAccountSeparationTests: SecurityFakeTestCase {
 	private let alice = "0xA11CE00000000000000000000000000000000001"
 	private let bob = "0xB0B0000000000000000000000000000000000002"
 	private let privateA = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsynthetic-alice\n-----END PGP PRIVATE KEY BLOCK-----"
@@ -15,13 +15,19 @@ final class PGPAccountSeparationTests: XCTestCase {
 	private let publicB = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-bob\n-----END PGP PUBLIC KEY BLOCK-----"
 	private let routeA = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-route-alice\n-----END PGP PUBLIC KEY BLOCK-----"
 
+	/// The PGP records run on the injected in-memory store (dD4); the default Security store is restored after each test.
+	private var defaultPgpStore: BeamioChatPgpKeyStoring!
+	private var pgp: MemoryBeamioChatPgpKeyStore!
+
 	override func setUp() {
 		super.setUp()
-		BeamioChatPgpKeychain.memory = BeamioChatPgpKeychain.MemoryRecords()
+		defaultPgpStore = BeamioChatPgpKeychain.keyStore
+		pgp = MemoryBeamioChatPgpKeyStore()
+		BeamioChatPgpKeychain.keyStore = pgp
 	}
 
 	override func tearDown() {
-		BeamioChatPgpKeychain.memory = nil
+		BeamioChatPgpKeychain.keyStore = defaultPgpStore
 		super.tearDown()
 	}
 
@@ -84,7 +90,7 @@ final class PGPAccountSeparationTests: XCTestCase {
 	func testRecordWithoutAnAccountIsRefused() {
 		XCTAssertFalse(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "k", eoa: "")))
 		XCTAssertFalse(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "k", eoa: "   ")))
-		XCTAssertEqual(BeamioChatPgpKeychain.memory?.values.count, 0)
+		XCTAssertEqual(pgp.values.count, 0)
 	}
 
 	// MARK: - Route key and roster
@@ -122,31 +128,29 @@ final class PGPAccountSeparationTests: XCTestCase {
 
 	/// A legacy record with no EOA has no owner, so no account adopts it and it is left in place.
 	func testLegacyRecordWithoutAnOwnerIsLeftAlone() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values["userPgpPrivateArmor"] = privateA
+		pgp.values["userPgpPrivateArmor"] = privateA
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: alice))
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: bob))
-		XCTAssertEqual(values?.values["userPgpPrivateArmor"], privateA)
+		XCTAssertEqual(pgp.values["userPgpPrivateArmor"], privateA)
 	}
 
 	/// a read-back that does not match rolls back only the record just written. The plain legacy record of the same EOA stays, and so do
 	/// its plain items; the scoped record of the account is removed.
 	func testAFailedReadBackRemovesOnlyTheRecordJustWrittenAndKeepsTheLegacyRecord() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values["userPgpPrivateArmor"] = privateA
-		values?.values["userPgpPublicArmor"] = publicA
-		values?.values["userPgpKeyId"] = "legacy-keyA"
-		values?.values["recipientEoa"] = alice.lowercased()
+		pgp.values["userPgpPrivateArmor"] = privateA
+		pgp.values["userPgpPublicArmor"] = publicA
+		pgp.values["userPgpKeyId"] = "legacy-keyA"
+		pgp.values["recipientEoa"] = alice.lowercased()
 		let previous = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateB, publicB, keyId: "keyB", eoa: alice)))
 		let scopedPrivate = BeamioChatPgpKeychain.kAccount(eoa: alice)
-		XCTAssertNotNil(values?.values[scopedPrivate], "the record just written is there before the read-back")
+		XCTAssertNotNil(pgp.values[scopedPrivate], "the record just written is there before the read-back")
 
 		XCTAssertEqual(BeamioPGPRestoreCommands.verifyReadBack(eoa: alice, armor: privateB, publicArmor: publicB, previous: previous, readBack: { nil }), .mismatchRestored)
 
-		XCTAssertNil(values?.values[scopedPrivate], "the record just written is removed")
-		XCTAssertEqual(values?.values["userPgpPrivateArmor"], privateA, "the legacy plain item stays (,)")
-		XCTAssertEqual(values?.values["recipientEoa"], alice.lowercased(), "the legacy owner item stays")
+		XCTAssertNil(pgp.values[scopedPrivate], "the record just written is removed")
+		XCTAssertEqual(pgp.values["userPgpPrivateArmor"], privateA, "the legacy plain item stays (,)")
+		XCTAssertEqual(pgp.values["recipientEoa"], alice.lowercased(), "the legacy owner item stays")
 		XCTAssertEqual(BeamioChatPgpKeychain.readOnlyRecord(eoa: alice)?.privateKeyArmor, privateA, "the plain legacy record is still the record of the account")
 	}
 
@@ -162,9 +166,8 @@ final class PGPAccountSeparationTests: XCTestCase {
 	/// synthetic: the account has a scoped record and no plain legacy record. A read-back that does not match puts the old scoped record
 	/// back exactly, field by field, and the new record is not left behind.
 	func testAFailedReadBackKeepsTheExistingScopedRecordExactly() {
-		let values = BeamioChatPgpKeychain.memory
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		XCTAssertNil(values?.values["userPgpPrivateArmor"], "no plain legacy record in this case")
+		XCTAssertNil(pgp.values["userPgpPrivateArmor"], "no plain legacy record in this case")
 		let before = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
 		XCTAssertFalse(before.isEmpty, "the old scoped record is there")
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateB, publicB, keyId: "keyB", eoa: alice)))
@@ -178,7 +181,7 @@ final class PGPAccountSeparationTests: XCTestCase {
 		XCTAssertEqual(back?.publicKeyArmor, publicA)
 		XCTAssertEqual(back?.pgpKeyId, "keyA")
 		XCTAssertEqual(back?.routePublicKeyArmor, routeA)
-		XCTAssertNil(values?.values["userPgpPrivateArmor"], "the rollback creates no legacy item")
+		XCTAssertNil(pgp.values["userPgpPrivateArmor"], "the rollback creates no legacy item")
 	}
 
 	/// synthetic: the account has a scoped record. A matching read-back leaves the new record in effect.
@@ -239,9 +242,8 @@ final class PGPAccountSeparationTests: XCTestCase {
 
 	/// a partial scoped record (its route, but no private armor) is completed, and its route is kept, not blanked.
 	func testWriteLocalCompletesAPartialRecordAndKeepsItsRoute() {
-		let values = BeamioChatPgpKeychain.memory
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		values?.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
+		pgp.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 
@@ -276,7 +278,7 @@ final class PGPAccountSeparationTests: XCTestCase {
 	/// spec: a record whose account is not the account of the restore is not_ready, and nothing is written.
 	func testWriteLocalWithARecordOfAnotherAccountIsNotReadyAndWritesNothing() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.accountKey(eoa: alice) + "|recipientEoa"] = bob.lowercased()
+		pgp.values[BeamioChatPgpKeychain.accountKey(eoa: alice) + "|recipientEoa"] = bob.lowercased()
 		let before = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateA, publicA, "keyA"))
@@ -289,8 +291,8 @@ final class PGPAccountSeparationTests: XCTestCase {
 	func testWriteLocalRefusesWhileTheScopedRecordCannotBeRead() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
 		let before = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
-		BeamioChatPgpKeychain.testUnreadableFields = ["userPgpPublicArmor"]
-		defer { BeamioChatPgpKeychain.testUnreadableFields = [] }
+		pgp.unreadableAccounts = [BeamioChatPgpKeychain.accountKey(eoa: alice) + "|userPgpPublicArmor"]
+		defer { pgp.unreadableAccounts = [] }
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 
@@ -299,19 +301,21 @@ final class PGPAccountSeparationTests: XCTestCase {
 	}
 
 	/// (spec): a pending migration (its copy N has no marker M, or N and M differ) refuses the write (not_ready). Nothing is
-	/// written, and the copy is not overwritten. The detection itself reads the migration store, which the test host cannot read, so the test sets it.
+	/// written, and the copy is not overwritten. The detection reads the migration copy from the Security store, so the test seeds a copy N
+	/// there with no marker M (dD4: the seed replaces the removed migration-pending hook).
 	func testWriteLocalRefusesWhileTheMigrationIsPendingAndLeavesTheCopy() {
-		defer { BeamioPGPRestoreCommands.testMigrationPending = nil }
-		BeamioPGPRestoreCommands.testMigrationPending = true
+		let copy = BeamioPgpMigrationImport.StagedRecord(
+			eoa: alice.lowercased(), privateArmor: Array(privateB.utf8), publicArmor: publicB, keyId: "keyB",
+			fingerprint: "synthetic-fingerprint-b", fp16: "synthetic-fp16-b", source: BeamioPgpMigrationImport.Source.legacyPwa)
+		XCTAssertTrue(BeamioPgpMigrationImport.KeychainStore().writeStaged(account: BeamioChatPgpKeychain.accountKey(eoa: alice), copy))
+
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 		XCTAssertEqual(result.code, "not_ready")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: alice), "nothing is written")
 	}
 
-	/// (spec): failed, verified and none do not block a restore write.
+	/// (spec): failed, verified and none do not block a restore write. No copy is seeded, so the migration is not pending.
 	func testWriteLocalIsNotBlockedWhenTheMigrationIsNotPending() {
-		defer { BeamioPGPRestoreCommands.testMigrationPending = nil }
-		BeamioPGPRestoreCommands.testMigrationPending = false
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 		XCTAssertEqual(result.code, "ok")
 	}
@@ -319,15 +323,14 @@ final class PGPAccountSeparationTests: XCTestCase {
 	/// (spec): the PGP record has three states. An unreadable private item is not_ready and nothing is written. A missing record is
 	/// absent and is written.
 	func testAnUnreadablePrivateItemIsNotReadyAndNothingIsWritten() {
-		let values = BeamioChatPgpKeychain.memory
-		values?.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = "not a PGP private key"
+		pgp.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = "not a PGP private key"
 		XCTAssertEqual(BeamioChatPgpKeychain.recordState(eoa: alice), .unreadable, "the record exists and does not open")
-		let before = values?.values
+		let before = pgp.values
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 
 		XCTAssertEqual(result.code, "not_ready")
-		XCTAssertEqual(values?.values, before, "nothing is written")
+		XCTAssertEqual(pgp.values, before, "nothing is written")
 	}
 
 	/// the three states of the PGP record.
@@ -335,19 +338,19 @@ final class PGPAccountSeparationTests: XCTestCase {
 		XCTAssertEqual(BeamioChatPgpKeychain.recordState(eoa: alice), .absent, "no record")
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
 		XCTAssertEqual(BeamioChatPgpKeychain.recordState(eoa: alice), .present, "the private key can be read")
-		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.accountKey(eoa: alice) + "|userPgpPublicArmor"] = nil
-		BeamioChatPgpKeychain.testUnreadableFields = ["userPgpPublicArmor"]
-		defer { BeamioChatPgpKeychain.testUnreadableFields = [] }
+		pgp.values[BeamioChatPgpKeychain.accountKey(eoa: alice) + "|userPgpPublicArmor"] = nil
+		pgp.unreadableAccounts = [BeamioChatPgpKeychain.accountKey(eoa: alice) + "|userPgpPublicArmor"]
+		defer { pgp.unreadableAccounts = [] }
 		XCTAssertEqual(BeamioChatPgpKeychain.recordState(eoa: alice), .unreadable, "an item cannot be read")
 	}
 
 	/// (distinct outcome): a read-back that differs, with a clean rollback, is readback_failed (undetermined), and the record is as it was.
 	func testACleanReadBackFailureIsReadBackFailedWithTheRecordIntact() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
+		pgp.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
 		let before = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
-		BeamioPGPRestoreCommands.testReadBackOverride = { _ in nil }
-		defer { BeamioPGPRestoreCommands.testReadBackOverride = nil }
+		pgp.readBackOverride = true
+		defer { pgp.readBackOverride = false }
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 
@@ -360,16 +363,16 @@ final class PGPAccountSeparationTests: XCTestCase {
 	/// (distinct outcome): a read-back that differs, with a rollback that does not complete, is not_ready (terminal). The record is marked.
 	func testAnIncompleteRollbackAfterAReadBackFailureIsNotReadyAndMarked() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
-		BeamioPGPRestoreCommands.testReadBackOverride = { _ in
-			BeamioChatPgpKeychain.testWriteBudget = 0
-			return nil
-		}
-		BeamioChatPgpKeychain.testWriteBudgetExemptFields = ["userPgpRestoreIncomplete"]
+		pgp.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
+		let store = pgp!
+		pgp.readBackOverride = true
+		pgp.onReadBackOverride = { store.writeBudget = 0 }
+		pgp.writeBudgetExemptFields = ["userPgpRestoreIncomplete"]
 		defer {
-			BeamioPGPRestoreCommands.testReadBackOverride = nil
-			BeamioChatPgpKeychain.testWriteBudget = nil
-			BeamioChatPgpKeychain.testWriteBudgetExemptFields = []
+			pgp.readBackOverride = false
+			pgp.onReadBackOverride = nil
+			pgp.writeBudget = nil
+			pgp.writeBudgetExemptFields = []
 		}
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
@@ -384,12 +387,12 @@ final class PGPAccountSeparationTests: XCTestCase {
 	/// incomplete: no reader returns it and no later restore writes over it. The answer is distinct from a clean failure (next test).
 	func testAFailedSaveWhoseRollbackFailsIsNotReadyAndMarkedIncomplete() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
-		BeamioChatPgpKeychain.memory?.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
-		BeamioChatPgpKeychain.testWriteBudget = 1
-		BeamioChatPgpKeychain.testWriteBudgetExemptFields = ["userPgpRestoreIncomplete"]
+		pgp.values[BeamioChatPgpKeychain.kAccount(eoa: alice)] = nil
+		pgp.writeBudget = 1
+		pgp.writeBudgetExemptFields = ["userPgpRestoreIncomplete"]
 		defer {
-			BeamioChatPgpKeychain.testWriteBudget = nil
-			BeamioChatPgpKeychain.testWriteBudgetExemptFields = []
+			pgp.writeBudget = nil
+			pgp.writeBudgetExemptFields = []
 		}
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
@@ -404,8 +407,8 @@ final class PGPAccountSeparationTests: XCTestCase {
 
 	/// a save whose rollback completes is an ordinary failure (write_failed, undetermined), and the record is not marked.
 	func testAFailedSaveWithACleanRollbackIsAnOrdinaryFailure() {
-		BeamioChatPgpKeychain.testWriteBudget = 0
-		defer { BeamioChatPgpKeychain.testWriteBudget = nil }
+		pgp.writeBudget = 0
+		defer { pgp.writeBudget = nil }
 
 		let result = BeamioPGPRestoreCommands.writeLocal(eoa: alice, evaluation: evaluation(privateB, publicB, "keyB"))
 
@@ -418,14 +421,14 @@ final class PGPAccountSeparationTests: XCTestCase {
 	func testAReadBackMismatchWhoseRollbackFailsIsReportedAsFailed() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: alice, route: routeA)))
 		let previous = BeamioChatPgpKeychain.scopedSnapshot(eoa: alice)
-		BeamioChatPgpKeychain.testWriteBudget = 0
-		defer { BeamioChatPgpKeychain.testWriteBudget = nil }
+		pgp.writeBudget = 0
+		defer { pgp.writeBudget = nil }
 
 		XCTAssertEqual(BeamioPGPRestoreCommands.verifyReadBack(eoa: alice, armor: privateB, publicArmor: publicB, previous: previous, readBack: { nil }),
 		               .mismatchRestoreFailed)
 	}
 
-// MARK: - Wallet key (BeamioChatWalletKeychain): one keychain item per EOA
+	// MARK: - Wallet key (BeamioChatWalletKeychain): one keychain item per EOA
 
 	/// The wallet key is one item per account (`walletKey:<eoa>`, lower-cased), so two accounts never share an item. The
 	/// Keychain round trip itself needs the app-host build (the simulator test host has no entitlement).
