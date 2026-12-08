@@ -9,7 +9,7 @@ enum SecurityFakeStore {
 	private static let lock = NSLock()
 	private static var items: [String: Data] = [:]
 	private static var log: [String] = []
-	/// D74c10: "service|account" name -> the read number (1-based, per name) from which the single-item read fails (errSecInteractionNotAllowed),
+	/// "service|account" name -> the read number (1-based, per name) from which the single-item read fails (errSecInteractionNotAllowed),
 	/// as a locked or damaged Keychain item does. Test-only.
 	static var failingReadsFrom: [String: Int] = [:]
 	private static var readCounts: [String: Int] = [:]

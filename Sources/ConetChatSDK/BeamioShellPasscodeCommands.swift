@@ -1,6 +1,6 @@
 import Foundation
 
-/// Helpers retained after the shell passcode bridge commands were retired (Peter J246 / D74续6).
+/// Helpers retained after the shell passcode bridge commands were retired (Peter / 续6).
 /// The five write commands (`passcodeProvision`, `passcodeUnlock`, `passcodeChange`, `passcodeDisable`,
 /// `nativeRepairProvide`) are no longer registered; the bridge answers `unknown_command`.
 /// `nativeIdentityCheck` stays: public-address match only, no Keychain passcode read or write.

@@ -66,7 +66,7 @@ final class ShellRecordTransportTests: XCTestCase {
 
 	/// Every payload the chat-module channel emits for the command. The main queue is drained first, so a late emit is seen.
 	/// Only events that echo this request's `reqId` are kept: earlier suites can leave main-queue work that later
-	/// fires through the module's static `emit` sink and would otherwise inflate the count (D74 isolation).
+	/// fires through the module's static `emit` sink and would otherwise inflate the count (isolation).
 	private func chatPayloads(_ body: [String: Any]) -> [[String: Any]] {
 		var payloads: [[String: Any]] = []
 		let wantReqId = body["reqId"] as? String
@@ -84,7 +84,7 @@ final class ShellRecordTransportTests: XCTestCase {
 		return payloads
 	}
 
-	///,: the chat channel does not receive the origin. The shell has verified the sender before the call, so the SDK answers
+	///: the chat channel does not receive the origin. The shell has verified the sender before the call, so the SDK answers
 	/// shellRecordRead and shellRecordWrite with the record (one answer, reqId echoed), and any other shellRecord* name with `unknown_command`, exactly
 	/// once. The rule (`not_supported` on the chat channel) is the Android rule and does not apply to iOS.
 	func testTheChatChannelAnswersTheRecordAndUnknownNamesOnceTheShellHasVerifiedTheSender() {

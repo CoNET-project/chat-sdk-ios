@@ -70,7 +70,7 @@ extension CallSignalLedgerTests {
 }
 
 extension CallSignalLedgerTests {
-	/// D5: a claim is held from the hand-over until it is marked or released; a delivered key cannot be claimed.
+	/// a claim is held from the hand-over until it is marked or released; a delivered key cannot be claimed.
 	func testAClaimIsHeldUntilMarkedOrReleased() {
 		let key = BeamioConetChatCallLedger.key(callId: "call-11", sessionId: "sess-11")
 		let p = BeamioConetChatCallLedger.Pending(key: key, type: "end", callId: "call-11", sessionId: "sess-11", from: "0xabc")

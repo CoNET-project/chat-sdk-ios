@@ -149,7 +149,7 @@ final class IdentityGuardVectorTests: XCTestCase {
 		XCTAssertEqual(cases.count, Self.expectedCases)
 		// Most cases sign and encrypt with real OpenPGP keys made by X-19. Without X-19 (a macOS build) the keys are pending: an environment item,
 		// skipped here, not a failure. The iOS simulator gate links X-19 and runs every case.
-		try XCTSkipUnless(BeamioPGPNative.linked, "identity-guard cases need X-19 PGP keys (pgp_native_pending in this build)")
+		try XCTSkipUnless(BeamioPGPNative.linked, "identity-guard cases need PGP keys from the native layer (not yet available in this build)")
 		for c in cases {
 			let id = try XCTUnwrap(c["id"] as? String)
 			let expect = try XCTUnwrap(c["expect"] as? [String: Any])

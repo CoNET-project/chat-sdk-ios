@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Native import for the D8 migration (spec 11.1 M2–M3, 11.2): `historyImportBatch` and `historyVerifyImport`.
+/// Native import for the migration (spec 11.1 –, 11.2): `historyImportBatch` and `historyVerifyImport`.
 /// Idempotent by sendKey / stable_id. Bodies are stored encrypted, like any other row.
 extension BeamioConetChatLocalStore {
 	public static let importBatchLimit = 200
@@ -38,7 +38,7 @@ extension BeamioConetChatLocalStore {
 		}
 	}
 
-	/// Row count and digest for the M3 comparison. Live rows only (deleted = 0). The computation is
+	/// Row count and digest for the comparison. Live rows only (deleted = 0). The computation is
 	/// `BeamioChatImportDigest`, shared with the vectors in interface/protocol/import-digest-vectors.v1.json.
 	public func verifyImport(accountKey rawAccount: String) throws -> (rows: Int, digest: String) {
 		try queue.sync {

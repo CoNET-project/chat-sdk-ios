@@ -4,7 +4,7 @@ import XCTest
 
 /// The native page-record bridge of the shell: the native answers of the
 /// cases TR-01 to TR-19 (TR-08b included), the wallet merge cases WM-01 to WM-08, the first-run import cases IM-01 to IM-08 of
-/// `pgp-migration-vectors.v1.json`, and the decisions D1 to D14 and section 7 notes. Synthetic data only. The vector file is shared
+/// `pgp-migration-vectors.v1.json`, and the decisions to and section 7 notes. Synthetic data only. The vector file is shared
 /// with the migration tests (PGP_MIGRATION_VECTORS, TEST_RUNNER_ prefix on the simulator). No X-19 call is made here.
 final class PgpShellRecordTests: XCTestCase {
 	private var eoa = PgpMigrationTestSupport.eoa
@@ -280,7 +280,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertFalse(BeamioShellRecord.isMigrating(eoa))
 	}
 
-	/// D8: an absence is answered only when the legacy store is confirmed empty. Any other first state is an error.
+	/// an absence is answered only when the legacy store is confirmed empty. Any other first state is an error.
 	func testAFirstReadIsAbsentOnlyWhenTheLegacyStoreIsConfirmedEmpty() {
 		let store = MemoryShellStore()
 		func read(_ state: BeamioShellRecord.FirstRunState, marker: Bool = false, found: Bool = false) -> [String: Any] {
@@ -320,7 +320,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertNil(store.records[eoa])
 	}
 
-	/// D5: a stored copy with W fields takes only schemaVersion 2 writes; schema 1 and a missing schemaVersion are refused.
+	/// a stored copy with W fields takes only schemaVersion 2 writes; schema 1 and a missing schemaVersion are refused.
 	func testAStoredWalletCopyTakesOnlySchemaTwoWrites() {
 		let store = MemoryShellStore()
 		store.records[eoa] = ["rev": 1, "schemaVersion": 2, "profiles": [["keyID": eoa, "emailAddr": "a", "privateKeyArmor": PgpMigrationTestSupport.armorA]]]
@@ -378,7 +378,7 @@ final class PgpShellRecordTests: XCTestCase {
 
 	// MARK: Whitelist, placement and PGP fields
 
-	/// D10 (T-295, TR-15): a PGP public field is not a page field; the write is refused as a bad request, naming the paths only.
+	/// (T-295, TR-15): a PGP public field is not a page field; the write is refused as a bad request, naming the paths only.
 	func testAPGPPublicFieldIsABadRequestAndNamesOnlyThePaths() {
 		let store = MemoryShellStore()
 		let body: [String: Any] = [
@@ -395,7 +395,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertNil(store.records[eoa])
 	}
 
-	/// D13 (TR-16): a W-class key under a whitelisted subtree is refused as key-shaped content, naming the path only.
+	/// (TR-16): a W-class key under a whitelisted subtree is refused as key-shaped content, naming the path only.
 	func testAWalletKeyUnderASubtreeIsKeyShapedContent() {
 		let store = MemoryShellStore()
 		let body: [String: Any] = [
@@ -408,7 +408,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertNil(store.records[eoa])
 	}
 
-	/// D14: the size is the raw request as received (rawByteCount); a request over the limit is too large.
+	/// the size is the raw request as received (rawByteCount); a request over the limit is too large.
 	func testTheRawRequestSizeCountsTowardTheLimit() {
 		let store = MemoryShellStore()
 		let body: [String: Any] = ["type": "shellRecordWrite", "reqId": "w16", "record": ["rev": 0, "schemaVersion": 1]]
@@ -422,7 +422,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertTrue(store.records.isEmpty)
 	}
 
-	/// D14: the answer envelope counts too. A record that fits alone but not with its envelope is too large.
+	/// the answer envelope counts too. A record that fits alone but not with its envelope is too large.
 	func testTheAnswerEnvelopeCountsTowardTheLimit() {
 		let store = MemoryShellStore()
 		var record: [String: Any] = ["rev": 1, "schemaVersion": 1, "pad": ""]
@@ -437,7 +437,7 @@ final class PgpShellRecordTests: XCTestCase {
 
 	// MARK: Merge by keyID
 
-	/// D6: the W fields belong to the profile whose keyID is the account, not to the profile at the same position.
+	/// the W fields belong to the profile whose keyID is the account, not to the profile at the same position.
 	func testWalletFieldsMatchTheProfileByKeyIDNotByPosition() {
 		let store = MemoryShellStore()
 		store.records[eoa] = [
@@ -474,7 +474,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertEqual(store.records[eoa]?["rev"] as? Int, 1)
 	}
 
-	/// D6: a stored key that no profile of the account matches is never dropped by a write that omits it.
+	/// a stored key that no profile of the account matches is never dropped by a write that omits it.
 	func testAStoredKeyWithNoMatchingProfileIsNotDropped() {
 		let store = MemoryShellStore()
 		store.records[eoa] = ["rev": 1, "schemaVersion": 2, "profiles": [["emailAddr": "a", "privateKeyArmor": PgpMigrationTestSupport.armorA]]]
@@ -610,7 +610,7 @@ final class PgpShellRecordTests: XCTestCase {
 		}
 	}
 
-	/// D8: the import never creates a wallet over an existing copy, and a readable copy is never replaced.
+	/// the import never creates a wallet over an existing copy, and a readable copy is never replaced.
 	func testAnExistingCopyIsNeverReplacedByAnImport() {
 		let store = MemoryShellStore()
 		store.records[eoa] = ["rev": 3, "schemaVersion": 2]
@@ -622,7 +622,7 @@ final class PgpShellRecordTests: XCTestCase {
 
 	// MARK: Keychain and the encrypted copy
 
-	/// D1, D11: the key item is AfterFirstUnlockThisDeviceOnly and never synchronized.
+	///the key item is AfterFirstUnlockThisDeviceOnly and never synchronized.
 	func testTheKeyItemIsAfterFirstUnlockThisDeviceOnlyAndNeverSynchronized() {
 		let add = BeamioShellRecord.KeychainKeyStorage.addAttributes(account: eoa, key: Data(repeating: 1, count: 32))
 		XCTAssertEqual(add[kSecAttrAccessible as String] as? String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
@@ -630,7 +630,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertEqual(BeamioShellRecord.KeychainKeyStorage.itemAttributes(account: eoa)[kSecAttrSynchronizable as String] as? Bool, false)
 	}
 
-	/// D2, D3: the directory and the file are excluded from backup; the file starts with the version byte.
+	///the directory and the file are excluded from backup; the file starts with the version byte.
 	func testTheEncryptedCopyIsExcludedFromBackupAndVersioned() throws {
 		let directory = FileManager.default.temporaryDirectory.appendingPathComponent("shell-record-backup-\(UUID().uuidString)")
 		defer { try? FileManager.default.removeItem(at: directory) }
@@ -647,7 +647,7 @@ final class PgpShellRecordTests: XCTestCase {
 		XCTAssertEqual(store.read(account: eoa), .record(["rev": 1, "schemaVersion": 2]))
 	}
 
-	/// D3: the account key is the lowercase EOA with the workspace.
+	/// the account key is the lowercase EOA with the workspace.
 	func testTheAccountKeyIsTheLowercaseEoaAndTheWorkspace() {
 		XCTAssertEqual(BeamioShellRecord.accountKey("0xABCdef"), "0xabcdef:default")
 	}

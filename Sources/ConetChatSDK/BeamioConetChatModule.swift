@@ -37,7 +37,7 @@ public enum BeamioConetChatModule {
 		public var ready = false
 		/// A session started without a page (wake, call push, pwaWalletSync): its wallet is usable, so the first-identity run may go on. G2 is not granted.
 		var noPageWalletReady = false
-		/// The identity of this session for the first-identity schedule: a new session is a new token (S5). Internal: no host reads it (F-B).
+ /// The identity of this session for the first-identity schedule: a new session is a new token. Internal: no host reads it (F-B).
 		let token = UUID().uuidString
 		/// The first-identity run may act for this session: it is ready (G2), or a no-page session with a usable wallet.
 		var firstIdentityUsable: Bool { ready || noPageWalletReady }
@@ -316,7 +316,7 @@ public enum BeamioConetChatModule {
 		// not_ready when there is none.
 		"accountCreateRegister",
 	]
-	/// The family commands that a storage-derived Locked answers `not_ready` at G2: C1 to C5, W7, N0 to N4, the PGP decrypt and
+	/// The family commands that a storage-derived Locked answers `not_ready` at G2: to, W7, N0 to N4, the PGP decrypt and
 	/// the PGP restore and create commands. `chatRouteRegister` (W5 by bridge name) is judged in its own answer path.
 	/// E4: an unsettled overwrite marker (rollback_pending) or discard intent (DISCARD_PENDING) is answered like a storage-derived lock: the family
 	/// commands answer not_ready once and walletStatus answers not_ready / unreadable. Reads only.
@@ -521,7 +521,7 @@ public enum BeamioConetChatModule {
 				reply(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: result, error: nil))
 				return
 			}
-			// J75 (spec C-28): a passcode lock that came while the read was held cancels the restore: no answer beyond the code, no write.
+ // (spec C-28): a passcode lock that came while the read was held cancels the restore: no answer beyond the code, no write.
 			if BeamioPasscodeSession.shared.isLocked(eoa: account) {
 				reply(["type": "pgpRestoreResult", "reqId": echo, "code": "cancelled"])
 				return
@@ -536,7 +536,7 @@ public enum BeamioConetChatModule {
 			}
 			let outcome: (code: String, state: String)
 			if evaluation.state == "ok" {
-				// J75 (spec C-28): a passcode lock that comes after `accepted` and before the local write cancels the restore: no write, code only.
+ // (spec C-28): a passcode lock that comes after `accepted` and before the local write cancels the restore: no write, code only.
 				outcome = writeRestoredPGP(eoa: account, evaluation: evaluation, routeOwner: routeOwner,
 				                           stillUnlocked: { !BeamioPasscodeSession.shared.isLocked(eoa: account) })
 			} else {
@@ -1445,7 +1445,7 @@ public enum BeamioConetChatModule {
 	private static func finishInit(reqId: Int, session s: Session, attach: Bool, since: Date) {
 		initStageLog(reqId, "finishInit", "phase=start attach=\(attach)")
 		do {
-			// S7 (addendum-4): the history store is shared with the no-page start. An attached session keeps its prepared store (P-D); otherwise it is rebuilt.
+ // (addendum-4): the history store is shared with the no-page start. An attached session keeps its prepared store (P-D); otherwise it is rebuilt.
 			if !(attach && s.history != nil) {
 				s.history?.destroy()
 				s.history = nil
@@ -1486,7 +1486,7 @@ public enum BeamioConetChatModule {
 			}
 			// only a page that calls ackInbound (deferAck) has unconfirmed messages to get again on attach.
 			if s.deferAck { replayInbox(session: s) }
-			// The prepare runs beside the PGP run (S7): it needs the wallet's history key, not the PGP identity.
+ // The prepare runs beside the PGP run: it needs the wallet's history key, not the PGP identity.
 			prepareHistory(session: s)
 		}
 	}
@@ -1494,7 +1494,7 @@ public enum BeamioConetChatModule {
 	/// Unlocks the local library with the history master (spec 6.4). Logs only the outcome code.
 	private static func unlockLocalLibrary(session s: Session) {
 		guard let local = s.localStore else { return }
-		// accountKey = eoa + ":" + workspace; iOS uses the `default` workspace (spec D5).
+ // accountKey = eoa + ":" + workspace; iOS uses the `default` workspace (spec).
 		let eoa = s.eoa.lowercased()
 		// R_db comes from the wallet key already held in the keychain (existing path, no new bridge parameter).
 		// The private key is only used inside this call and zeroed afterwards.
@@ -1529,7 +1529,7 @@ public enum BeamioConetChatModule {
 		let pointer = normalizeAddress(BeamioNativeAccountPointer.get())
 		if let existing = currentSession() {
 			if BeamioNativeWallet.storageDerivedLocked(eoa: existing.eoa) { return false }
-			// CS-1 (protocol 2, addendum-4 S2): the session of another account is never resumed. The account pointer names the account to start,
+ // CS-1 (protocol 2, addendum-4): the session of another account is never resumed. The account pointer names the account to start,
 			// and the switch takes the same path as init's account change (the old listen and history stop, the new account is entered).
 			if !pointer.isEmpty, existing.eoa.lowercased() != pointer.lowercased() {
 				NSLog("[BeamioConetChat] account switch for a no-page start (%@)", reason)
@@ -1542,7 +1542,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The reuse of a session of this account (no account change). A session without a route takes the PGP record once the first-identity run
-	/// has made it (S6), and the listen is resumed only when it can listen: a route and a roster (S6).
+	/// has made it, and the listen is resumed only when it can listen: a route and a roster.
 	private static func resumeSession(_ existing: Session, reason: String) {
 		if existing.ownRouteArmoredPublicKey.isEmpty {
 			adoptFirstIdentityRecord(eoa: existing.eoa, isCurrent: { currentSession() === existing })
@@ -1572,7 +1572,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// D74续7: whether a non-attach init clears the retained voice calls. Only a previous account that differs from the account being initialised does
+	/// 续7: whether a non-attach init clears the retained voice calls. Only a previous account that differs from the account being initialised does
 	/// (Android `running != null && running.eoa != idEoa`, BeamioConetChatModule.kt:889). A same-account re-init keeps the retained calls.
 	static func initClearsCallStage(previousEoa: String?, nextEoa: String) -> Bool {
 		guard let previousEoa else { return false }
@@ -1606,9 +1606,9 @@ public enum BeamioConetChatModule {
 		endHistoryWaits(forReplaced: old)
 	}
 
-	/// A session started without a page, from the stored wallet of `account` (addendum-4 S1, S2, S4, S7). A missing PGP record does not end the
+	/// A session started without a page, from the stored wallet of `account` (addendum-4,,). A missing PGP record does not end the
 	/// start (protocol 3): the first-identity run makes or restores it, the history opens in parallel, and the listen starts once the session has its
-	/// route and a roster (S6). `old` is the session of another account that this start replaces.
+	/// route and a roster. `old` is the session of another account that this start replaces.
 	private static func startNoPageSession(reason: String, account rawAccount: String, replacing old: Session?) -> Bool {
 		let account = normalizeAddress(rawAccount)
 		// F-A (CS-1): the old account stops before any refusal below. A pointer that moved to an account without a usable wallet, or to a
@@ -1627,7 +1627,7 @@ public enum BeamioConetChatModule {
 		return openNoPageSession(reason: reason, account: account)
 	}
 
-	/// The session of a no-page start after its checks, shared by the stored start and the held-key start (D117c2): the signer, the PGP record, the identity,
+	/// The session of a no-page start after its checks, shared by the stored start and the held-key start: the signer, the PGP record, the identity,
 	/// the history and the listen. Nothing is written here.
 	private static func openNoPageSession(reason: String, account: String) -> Bool {
 		restoreAddressPGPChainIfNeeded()
@@ -1668,13 +1668,13 @@ public enum BeamioConetChatModule {
 	}
 
 	#if BEAMIO_TEST_HOOKS
-	/// Test seam (D117c2 I3): every call of the held-key start, with its account (lower case) and reason, before any check.
+	/// Test seam (I3): every call of the held-key start, with its account (lower case) and reason, before any check.
 	static var heldKeyStartRecorderForTests: ((String, String) -> Void)?
 	/// Test seam: in a test build the held-key start stops after its checks and builds no session (no network, no history store), so a sync test stays local.
 	static var heldKeyStartSkipsSessionForTests = true
 	#endif
 
-	/// The session start from a phrase that a sync has just opened in memory (SPEC-v2 section 2 step 7, D117c2). The key is the one the session holds
+	/// The session start from a phrase that a sync has just opened in memory (SPEC-v2 section 2 step 7). The key is the one the session holds
 	/// (`BeamioCipherUnlock`), so the stored records are not read: no key-record check, no pointer check, no refusal from the device state. A write that
 	/// failed does not stop it. This start writes nothing. The result does not change the sync answer.
 	static func startSessionFromHeldKey(reason: String, account rawAccount: String) -> Bool {
@@ -1703,7 +1703,7 @@ public enum BeamioConetChatModule {
 		return openNoPageSession(reason: reason, account: account)
 	}
 
-	/// After the first-identity run found or made the account's PGP record (S6): the session takes the record's public keys, route and mailbox,
+	/// After the first-identity run found or made the account's PGP record: the session takes the record's public keys, route and mailbox,
 	/// and its listen starts when it can. Only the session that the run belongs to (`isCurrent`) is changed.
 	static func adoptFirstIdentityRecord(eoa rawEoa: String, isCurrent: @escaping () -> Bool) {
 		let eoa = normalizeAddress(rawEoa)
@@ -1738,7 +1738,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The AddressPGP chain of the page's init is kept (public contract and chain only), so a no-page start after a cold launch can run the
-	/// first-identity schedule without a page (S4).
+	/// first-identity schedule without a page.
 	static let addressPgpChainKey = "beamio.chat.addressPgpChain.v1"
 
 	/// The format of a chain endpoint that may be kept (persist and restore, endpoint keep rule): https with a host, and no userinfo, query or fragment.
@@ -1761,7 +1761,7 @@ public enum BeamioConetChatModule {
 		if candidate.isUsable, chainId > 0 { AddressPGPChain.configuration = candidate }
 	}
 
-	/// The history store of a session (S7): built once; the page init and the no-page start share it. It does not wait for the PGP run.
+	/// The history store of a session: built once; the page init and the no-page start share it. It does not wait for the PGP run.
 	static func buildHistoryStore(session s: Session) {
 		let host = BeamioOpenPgpHost.shared
 		if s.localStore == nil, let root = BeamioConetChatLocalStore.defaultRootDirectory() {
@@ -2666,7 +2666,7 @@ public enum BeamioConetChatModule {
 		// A valid mnemonic whose key record is missing is an inconsistent store, not "no key": unreadable.
 		switch store.mnemonicAccountState(owner: eoa) {
 		case .absent:
-				// D117c3 (J396, cold-start unique-variable rule): an account whose key the session holds is not "no key". Only a qualifying key decides the
+ // (cold-start unique-variable rule): an account whose key the session holds is not "no key". Only a qualifying key decides the
 				// account, so the held key is read by the caller, which checks it against the account. Without a held key the answer stays absent.
 				guard BeamioCipherUnlock.isUnlocked(eoa: eoa) else { return (.absent, nil) }
 		case .unreadable: return (.unreadable, "mnemonic_unreadable")
@@ -2715,8 +2715,8 @@ public enum BeamioConetChatModule {
 		ack(reqId, ok: true, result: ["address": eoa])
 	}
 
-	/// C5 `deriveSubkeys` (spec, 25.3): the subkeys kId, kIdx, dek and kcv of the account, lowercase hex, workspace
-	/// `default` (D5). R_db, R_proto and P are never returned. The gate is judged before this (G2 only).
+	/// `deriveSubkeys` (spec, 25.3): the subkeys kId, kIdx, dek and kcv of the account, lowercase hex, workspace
+	/// `default`. R_db, R_proto and P are never returned. The gate is judged before this (G2 only).
 	private static func deriveSubkeys(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? -1
 		let account = BeamioConetChatSignBroker.currentSignerEoa().lowercased()
@@ -2968,7 +2968,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The family commands (§25.22.4 as the storage-derived lock lists them) and the key-setup names: each answers not_ready once under a storage-derived
-	/// lock. Each would otherwise answer no_key at G0 (25.52Y.83). Bridge names of C1–C5 and N0–N4 follow the existing family set.
+	/// lock. Each would otherwise answer no_key at G0 (25.52Y.83). Bridge names of –and N0–N4 follow the existing family set.
 	static let storageLockedNames: Set<String> = storageLockedFamilies.union([
 		"init", "walletCredential", "walletEoaAddress", "nativeAccountCreateOpen", "nativeRecoveryOpen", "pgpMigrate",
 		"chatRouteRegister", "pgpUpgradeRetry",
@@ -3116,7 +3116,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// `walletStatus` (W1, spec 表 D): the status only. With no native key it is `no_key`, and no account key is
-	/// returned, except the residue of 25.52Y.117 (`phraseResidueStatus`). With a key it is `unlocked` with the account key (eoa + ":default", D5), or
+	/// returned, except the residue of 25.52Y.117 (`phraseResidueStatus`). With a key it is `unlocked` with the account key (eoa + ":default"), or
 	/// `locked` without one (a passcode lock, 25.52Y.118).
 	private static func walletStatus(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? -1
@@ -3718,7 +3718,7 @@ public enum BeamioConetChatModule {
 		text.count == 42 && text.hasPrefix("0x") && text.dropFirst(2).allSatisfy { $0.isHexDigit }
 	}
 
-	/// `gossipSign {reqId, kind, message}` (spec, C2). `kind` defaults to `gossip`. The answer is the signature only;
+	/// `gossipSign {reqId, kind, message}` (spec). `kind` defaults to `gossip`. The answer is the signature only;
 	/// a refused string gets its vector code and no signature.
 	/// an optional top-level `sendId` must be a non-empty string.,: an envelope or group request of a new page
 	/// (init declared deferAck) carries `inboundGeneration`; missing, or of the wrong type, it is bad_request. An old page may omit it: its
@@ -3786,7 +3786,7 @@ public enum BeamioConetChatModule {
 		return pointer.isEmpty || pointer == eoa ? eoa : nil
 	}
 
-	// passcodeStatus and passcodeRun retired (Peter J246 / D74续6): the bridge answers unknown_command.
+	// passcodeStatus and passcodeRun retired (Peter / 续6): the bridge answers unknown_command.
 
 	/// The cleanup environment of the command. The product's own; a test replaces it with an in-memory one.
 	nonisolated(unsafe) static var accountCleanupEnvironment: () -> BeamioAccountCleanup.Environment = { BeamioAccountCleanupProduction.environment() }
@@ -4289,7 +4289,7 @@ public enum BeamioConetChatModule {
 		(1...128).contains(value.utf8.count) && value.utf8.allSatisfy { (0x21...0x7e).contains($0) }
 	}
 
-	// MARK: - History waits (table r2: J71 and J72)
+	// MARK: - History waits (table r2: and)
 
 	/// The four history commands that wait for their end event instead of answering not_ready (table r2 section 1). `historyListConversations` is not
 	/// among them: its gate answer is kept, pending the project ruling (r2 section 7 f).
@@ -4475,7 +4475,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// historyLoadOlder and historyOpenConversation: the page of the local store. The parameters were checked before the request was parked.
-	/// A cursor that does not decode is `bad_request` (r2 ruling J74 item 2); any other read failure is `history_read_failed`.
+	/// A cursor that does not decode is `bad_request` (r2 ruling item 2); any other read failure is `history_read_failed`.
 	private static func runHistoryPage(_ e: HistoryParkRegistry<Session>.Entry, body: [String: Any], local: BeamioConetChatLocalStore) {
 		guard let conv = (body["convKey"] as? String)?.lowercased(), !conv.isEmpty,
 		      let vp = parseViewport(body["viewport"]) else {
@@ -4695,7 +4695,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// D8 migration, M2 (11.2): at most 200 rows. Native code derives sendKey and stable_id, de-duplicates, encrypts.
+	/// migration, (11.2): at most 200 rows. Native code derives sendKey and stable_id, de-duplicates, encrypts.
 	private static func handleHistoryImportBatch(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? 0
 		guard let s = currentSession(), let local = s.localStore else {
@@ -4731,7 +4731,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// D8 migration, M3 (11.1): row count and digest for the comparison with the old side.
+	/// migration, (11.1): row count and digest for the comparison with the old side.
 	private static func handleHistoryVerifyImport(_ body: [String: Any]) {
 		let reqId = body["reqId"] as? Int ?? 0
 		guard let s = currentSession(), let local = s.localStore else {
@@ -4895,7 +4895,7 @@ public enum BeamioConetChatModule {
 	}
 
 	private static func startListen(session: Session) {
-		// S6 (addendum-4): a listen needs the own route (the PGP record's) and a roster.
+ // (addendum-4): a listen needs the own route (the PGP record's) and a roster.
 		// Without them it waits: the first-identity run, a roster refresh or a resume starts it. No status is sent for the wait.
 		guard !session.ownRouteArmoredPublicKey.isEmpty, !session.nodes.isEmpty else {
 			NSLog("[BeamioConetChat] listen waits for the own route or the roster")
@@ -5722,9 +5722,9 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// (review B1, D5, D6): a call-control signal (end, timeout) of a verified frame, once per (callId, sessionId).
+	/// (review B1,): a call-control signal (end, timeout) of a verified frame, once per (callId, sessionId).
 	/// Handed to the call layer when one is registered; otherwise kept as pending in the ledger. `then(recorded)`: false means the signal
-	/// could not be recorded, and the caller must then neither store, show nor ack the frame. The hand-over is a claim (D5), so two
+	/// could not be recorded, and the caller must then neither store, show nor ack the frame. The hand-over is a claim, so two
 	/// paths cannot both hand the same key over at once. Every step runs only while `gen` is current.
 	private static func deliverCallSignal(
 		plaintext: String, from: String, generation gen: Int, hit: BeamioConetChatCallSignal.Hit?, then: @escaping (Bool) -> Void
@@ -5825,7 +5825,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The mailbox ack for one stored frame (`gossip_delivery_ack`). Recorded as acked only on an HTTP 200 with ok:true, from an entry that
-	/// answered so; the entries are tried in turn until one does (review D4). An unconfirmed ack is sent again: after 30 s,
+	/// answered so; the entries are tried in turn until one does (review). An unconfirmed ack is sent again: after 30 s,
 	/// doubling, at most 600 s; at once on a listen handshake and on the return to the foreground, which does not move the interval sequence
 	///; no limit until confirmed. Every send is re-signed with the current time.
 	/// After an identity clear an ack of an earlier generation is not sent, not re-signed, and its answer changes
@@ -5854,7 +5854,7 @@ public enum BeamioConetChatModule {
 	) {
 		guard gen == BeamioInboxIO.generation else { return }
 		guard session.ownRouteArmoredPublicKey.contains("BEGIN PGP PUBLIC KEY") else {
-			// No route key: the ack cannot be sent now. It is unconfirmed, so it is retried (review D3).
+ // No route key: the ack cannot be sent now. It is unconfirmed, so it is retried (review).
 			if retryOnFailure { scheduleGossipRetry(session: session, armorHash: armorHash, advance: !immediate, generation: gen) }
 			return
 		}
@@ -6315,7 +6315,7 @@ public enum BeamioConetChatModule {
 				maxAttempts: 1,
 				timeout: 8
 			)
-			// An answer the caller does not accept (an empty 2xx, for a gossip ack) does not end the search: the next entry may answer (D4).
+ // An answer the caller does not accept (an empty 2xx, for a gossip ack) does not end the search: the next entry may answer.
 			if accept(result) { return result }
 		}
 		return nil
@@ -6378,7 +6378,7 @@ public enum BeamioConetChatModule {
 			AddressPGPChain.registryContract = registry
 		}
 		AddressPGPChain.configuration = candidate
-		// public contract and chain only (no key): a no-page start after a cold launch restores it (S4)
+ // public contract and chain only (no key): a no-page start after a cold launch restores it 
 		UserDefaults.standard.set(["contract": contract, "chainId": chainId, "rpc": rpc.absoluteString], forKey: addressPgpChainKey)
 		return true
 	}

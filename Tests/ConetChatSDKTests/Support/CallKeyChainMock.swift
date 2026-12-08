@@ -16,8 +16,8 @@ enum CallKeySynthetic {
 	}
 
 	/// A v4 key body: version, creation time, Ed25519 (EdDSA legacy) algorithm, the OID, and the public point as an MPI with the `0x40` prefix.
-	static func keyBody(creation: UInt32, material: UInt8) -> [UInt8] {
-		[4] + be32(creation) + [22, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(publicKey(material: material).rawRepresentation)
+	static func keyBody(creation: UInt32, material: UInt8, algorithm: UInt8 = 22) -> [UInt8] {
+		[4] + be32(creation) + [algorithm, 9, 0x2B, 0x06, 0x01, 0x04, 0x01, 0xDA, 0x47, 0x0F, 0x01, 0x01, 0x07, 0x40] + Array(publicKey(material: material).rawRepresentation)
 	}
 
 	static func packet(_ tag: UInt8, _ body: [UInt8]) -> [UInt8] {
@@ -67,7 +67,7 @@ enum CallKeySynthetic {
 	/// One primary and one encryption subkey, the usual shape. Returns the armor and the two v4 fingerprints.
 	static func singleSubkeyKey() -> (armor: String, primaryFp: String, subkeyFp: String) {
 		let primary = keyBody(creation: 1_700_000_000, material: 3)
-		let subkey = keyBody(creation: 1_700_000_000, material: 9)
+		let subkey = keyBody(creation: 1_700_000_000, material: 9, algorithm: 18)
 		var packets = packet(6, primary) + packet(13, Array("alice".utf8)) + packet(2, bindingSignature(flags: 0x03))
 		packets += packet(14, subkey) + packet(2, signedBinding(flags: 0x0C, primaryMaterial: 3, primary: primary, subkey: subkey))
 		let text = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n" + Data(packets).base64EncodedString() + "\n=AAAA\n-----END PGP PUBLIC KEY BLOCK-----\n"

@@ -3,9 +3,9 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// Shared offer-admission vectors from Android D78 (`offer-admission-shared.json`).
+/// Shared offer-admission vectors from Android (`offer-admission-shared.json`).
 /// Bytes must stay identical (sha256 `89ddd4cb…d28263`). Assert accept/reject, and when
-/// `failureCode` is present assert the same early code as Android (D79 / J228).
+/// `failureCode` is present assert the same early code as Android (/).
 final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 	static let expectedSHA256 =
 		"89ddd4cbacdd65d1f1a0cf4e752c0b8854062d48de653ddf9bf9445d22d28263"

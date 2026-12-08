@@ -21,7 +21,7 @@ enum BeamioVoiceMailboxGuard {
 	/// The media fields of section 122.3 and 157.3 (`payload` and `sid` count only beside a voice name).
 	static let mediaFields: Set<String> = ["frame", "frameId", "blob", "chunk", "chunkIndex", "chunkCount", "mediaKind", "dataUrl"]
 
-	/// Depth limits (D74c8, rule (b)). A chat line may nest up to `chatHardCap` layers; a router command keeps `commandMaxDepth`.
+	/// Depth limits (rule (b)). A chat line may nest up to `chatHardCap` layers; a router command keeps `commandMaxDepth`.
 	/// The whole plaintext is layer 0 (the same count as Android `BeamioVoiceInboundGuard.kt:9`). Depth alone never refuses below the limit; reaching it refuses the whole line.
 	private static let chatHardCap = 32
 	private static let commandMaxDepth = 8
@@ -38,7 +38,7 @@ enum BeamioVoiceMailboxGuard {
 		return refuses(value: text, allowChatTypes: true, depth: 0)
 	}
 
-	/// Removes leading byte order marks (U+FEFF) before the JSON parse (D102; Android D91c8).
+	/// Removes leading byte order marks (U+FEFF) before the JSON parse (Android).
 	static func stripLeadingBOM(_ text: String) -> String {
 		var out = text
 		while out.hasPrefix("\u{FEFF}") { out.removeFirst() }

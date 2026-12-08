@@ -231,7 +231,7 @@ extension BeamioConetChatLocalStore {
 		var body: String?
 		var media: BeamioChatMedia?
 		var pending: Bool
-		/// ts_prov for a new row (5.1, D16). 2 = unknown_inbound.
+ /// ts_prov for a new row (5.1). 2 = unknown_inbound.
 		var tsProv: Int = 2
 	}
 
@@ -262,13 +262,13 @@ extension BeamioConetChatLocalStore {
 			let conv = r.convKey
 			let connBlind = BeamioChatLocalCrypto.blind(idxKey: idxKey, conv)
 			let sid = r.stableId
-			// D16: a stored provenance for this row (a local write not yet ingested) is consumed here, once.
+ // a stored provenance for this row (a local write not yet ingested) is consumed here, once.
 			let stored = try takeTsProv(db: db, connBlind: connBlind, stableId: sid, dek: dek)
 			let key = BeamioChatLocalKey(sortTs: r.sortTs, stableId: sid)
 			let cidBlind = r.cid.map { BeamioChatLocalCrypto.blind(idxKey: idxKey, $0) }
 			var found = try loadExisting(db: db, connBlind: connBlind, stableId: sid, dek: dek)
 			if let old = found, !old.deleted, !r.deleted, old.tsProv == 1, r.tsProv == 0, old.sortTs != r.sortTs {
-				// D16 correction: the old row is superseded FIRST, so the unique (conv_blind, stable_id)
+ // correction: the old row is superseded FIRST, so the unique (conv_blind, stable_id)
 				// index is free for the new row. Only receive-time rows with a sendId are corrected (R-4).
 				let superseded = BeamioChatLocalCrypto.blind(idxKey: idxKey, "superseded|\(sid)|\(old.sortTs)")
 				try db.run("UPDATE msg SET state = 2, stable_id = ?, body_enc = NULL, meta_enc = NULL WHERE conv_blind = ? AND stable_id = ?",

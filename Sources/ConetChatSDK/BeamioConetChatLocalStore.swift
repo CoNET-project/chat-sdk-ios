@@ -63,14 +63,14 @@ public final class BeamioConetChatLocalStore {
 		queue.sync { db != nil }
 	}
 
-	/// Opens the account library (`accountKey` = eoa + ":" + workspace, D5). `master` is never written anywhere.
+	/// Opens the account library (`accountKey` = eoa + ":" + workspace). `master` is never written anywhere.
 	/// Throws `kcvMismatch` when the master changed and unsent local rows exist (7.3), and `schemaNewer`
 	/// when the file came from a newer library (T-14).
 	public func unlock(accountKey rawAccount: String, localRoot newRoot: Data) throws {
 		try queue.sync {
 			lockLocked()
 			let acct = rawAccount.lowercased()
-			// accountKey = eoa + ":" + workspace (D5). The DEK and K_idx come from the local root (22.2).
+ // accountKey = eoa + ":" + workspace. The DEK and K_idx come from the local root (22.2).
 			let parts = acct.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
 			let eoa = parts.first ?? acct
 			let workspace = parts.count > 1 ? parts[1] : "default"
@@ -113,7 +113,7 @@ public final class BeamioConetChatLocalStore {
 		}
 	}
 
-	/// Logout (D2, 6.5): the UI is told first, then the keys are cleared and the file is kept.
+	/// Logout (6.5): the UI is told first, then the keys are cleared and the file is kept.
 	public func lock() {
 		queue.sync {
 			guard db != nil else { return }

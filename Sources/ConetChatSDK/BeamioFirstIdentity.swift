@@ -4,7 +4,7 @@ import Foundation
 /// device (`legacy` ABSENT) and the chain has no registration (`chain` unregistered). Both are judged here, natively; the page's own signals do not
 /// count. Nothing is read from the page, nothing is written, and the answer is not kept: it is judged again at every use.
 ///
-/// A source proven to belong to this account that cannot be read gives UNREADABLE; an unowned pre-D5 item is retained outside this judgement.
+/// A source proven to belong to this account that cannot be read gives UNREADABLE; an unowned pre-item is retained outside this judgement.
 public enum BeamioFirstIdentity {
 	public enum Legacy: String, Equatable {
 		case absent = "ABSENT"
@@ -32,7 +32,7 @@ public enum BeamioFirstIdentity {
 		case .unreadable: unreadable = true
 		case .absent: break
 		}
-		// The plain pre-D5 item participates only if its stored recipientEoa confirms this account.
+ // The plain pre-item participates only if its stored recipientEoa confirms this account.
 		switch BeamioChatPgpKeychain.plainLegacyRecordState(eoa: eoa) {
 		case .present: return .present
 		case .unreadable: unreadable = true

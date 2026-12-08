@@ -1,6 +1,6 @@
 import Foundation
 
-/// C4 `pgpSign` purpose rules. `registered` is empty: every request is refused.
+/// `pgpSign` purpose rules. `registered` is empty: every request is refused.
 ///
 /// Order: the signature type is checked first, then the purpose. Neither check reads a key. The domain tag is
 /// added by native code only, and a caller can never supply it. A purpose is registered only by a

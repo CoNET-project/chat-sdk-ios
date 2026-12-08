@@ -50,8 +50,8 @@ final class NativeImportResultEventTestsIndependent: XCTestCase {
 		}
 	}
 
-	// J395 退役：testAnImportedKeyReportsItsDerivedAccountInLowerCase。以私钥导入成功为前提；只有私钥的账户不再导入。
-	// J395 退役：testAnExistingRecordReportsAlreadyExistsWithTheAccount。以私钥导入的已存在应答为前提，导入路径退役。
+	// 退役：testAnImportedKeyReportsItsDerivedAccountInLowerCase。以私钥导入成功为前提；只有私钥的账户不再导入。
+	// 退役：testAnExistingRecordReportsAlreadyExistsWithTheAccount。以私钥导入的已存在应答为前提，导入路径退役。
 
 	func testFailuresBeforeTheAccountIsKnownCarryNoEoa() {
 		let store = NativeKeyImportTestStore()

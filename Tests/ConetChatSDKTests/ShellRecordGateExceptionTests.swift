@@ -47,7 +47,7 @@ final class ShellRecordGateExceptionTests: XCTestCase {
 		let data = try Data(contentsOf: URL(fileURLWithPath: path))
 		// The pin is the file's content: pgp-migration-vectors.v1.json, 0e1814c9 (r2.5.12; the superseded adc87ed2 (r2.5.11) and 06f434ca are refused).
 		XCTAssertEqual(SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(),
-		               "f71d2902b15bd2e259d616d33f4f35350322de325621bfb7d8c7850273dd94d1", "pgp-migration-vectors v1 is the pinned file")
+		               "0e1814c96db11c9c2824f9f2f6cce4f919aaf0438aa6afe69c7ac84752c1c439", "pgp-migration-vectors v1 is the pinned file")
 		return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
 	}
 

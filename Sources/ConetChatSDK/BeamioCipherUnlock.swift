@@ -16,7 +16,7 @@ enum BeamioCipherUnlock {
 		defer { lock.unlock() }
 		if var old = keys[eoa] { BeamioNativeWallet.wipe(&old) }
 		keys[eoa] = key
-		// J72/J74: an unlock event for the LOCKED history waits
+ // /an unlock event for the LOCKED history waits
 		BeamioConetChatModule.drainHistoryWaits()
 	}
 

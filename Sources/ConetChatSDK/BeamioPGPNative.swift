@@ -53,7 +53,7 @@ public enum BeamioPGPNative {
 		#endif
 	}
 
-	/// C3 core: decrypt an ASCII-armored message with an ASCII-armored private key (gopenpgp v3.5.2, X-19 v3). A text
+	/// core: decrypt an ASCII-armored message with an ASCII-armored private key (gopenpgp v3.5.2, X-19 v3). A text
 	/// literal comes back with CRLF turned into LF; a binary literal must be valid UTF-8. The key is passed as a
 	/// string and not kept here.
 	static func decryptArmoredText(privateArmor: String, armoredMessage: String) -> DecryptOutcome {

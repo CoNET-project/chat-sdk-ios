@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// Passcode vault, D74续6: only T-71 (backoff table) remains. The vault's write and unlock paths (enable, change, disable,
+/// Passcode vault, 续6: only T-71 (backoff table) remains. The vault's write and unlock paths (enable, change, disable,
 /// unlock, the KDF and the state machine) are retired from the product, and their cases were removed with them (listed in the receipt).
 /// Vectors from PASSCODE_VECTORS (ui/passcode-vectors.v1.json). Synthetic key and synthetic passcodes only.
 final class BeamioPasscodeVaultTests: XCTestCase {
@@ -75,7 +75,7 @@ final class BeamioPasscodeVaultTests: XCTestCase {
 	// MARK: - T-71 backoff
 
 	func testT71BackoffMatchesTheVectorSchedule() throws {
-		try XCTSkipIf(true, "pending project ruling 排除 E-01 passcode-vectors.v1 has no backoff.schedule (retired 2026-11-20; cooldown is in backoff.cases)")
+		try XCTSkipIf(true, "the passcode vector file has no backoff schedule; the cooldown is covered by the backoff cases")
 		let v = try vectors()
 		let schedule = try XCTUnwrap((v["backoff"] as? [String: Any])?["schedule"] as? [[String: Any]])
 		for row in schedule {

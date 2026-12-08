@@ -7,7 +7,7 @@ import Foundation
 /// - Only the commands below exist. Each one checks that the stored key derives the requested account
 ///. Outputs are signatures, the protocol master (in memory only),
 /// or the local root in process. Nothing returns a private key.
-/// - PGP: C4 refuses every purpose (REGISTERED_PURPOSES is empty). C3 and the signing step wait for the
+/// - PGP: refuses every purpose (REGISTERED_PURPOSES is empty). and the signing step wait for the
 /// native OpenPGP library (BeamioPGPNative).
 public enum BeamioNativeWallet {
 	public enum Failure: Error, Equatable {
@@ -22,7 +22,7 @@ public enum BeamioNativeWallet {
 		/// The key record exists and cannot be read. Not "no key".
 		case storageUnreadable
 
-		/// The fixed refusal code of the C4 function: a passcode lock is `pgp_locked`; an unreadable key record is `not_ready`.
+ /// The fixed refusal code of the function: a passcode lock is `pgp_locked`; an unreadable key record is `not_ready`.
 		/// nil for the other failures, which carry no code of their own.
 		public var refusalCode: String? {
 			if case .locked = self { return "pgp_locked" }
@@ -58,7 +58,7 @@ public enum BeamioNativeWallet {
 		BeamioNativeMnemonicInventory.read(store: keyStore).holdsRecord
 	}
 
-	// MARK: - C2 EIP-191 (gossip, envelope, selfAuth, chatRouteRegister, group, voice texts)
+	// MARK: - EIP-191 (gossip, envelope, selfAuth, chatRouteRegister, group, voice texts)
 
 	public static func signEip191(eoa: String, message: String) -> Result<String, Failure> {
 		withPrivateKey(eoa: eoa) { BeamioNativeEthSigner.signEip191(privateKey: $0, message: message) }
@@ -83,7 +83,7 @@ public enum BeamioNativeWallet {
 		return withPrivateKey(eoa: eoa) { BeamioNativeEthSigner.signDigest(privateKey: $0, digest: digest) }
 	}
 
-	// MARK: - C1 protocol master (native memory only; the caller zeroes it on lock or logout)
+	// MARK: - protocol master (native memory only; the caller zeroes it on lock or logout)
 
 	/// `master = keccak256(utf8(EIP-191 signature of "beamio.chat.history.v1|chainId|eoa"))`.
 	/// `eoa` is used exactly as the caller spells it, because the domain string must match the other devices.
@@ -98,7 +98,7 @@ public enum BeamioNativeWallet {
 		return Keccak256.hash(Data(domainSignature.utf8))
 	}
 
-	// MARK: - C5 local root, in process only (the local library derives its subkeys from it)
+	// MARK: - local root, in process only (the local library derives its subkeys from it)
 
 	public static func localRoot(eoa: String) -> Data? {
 		guard answersValues(eoa: eoa) else { return nil }
@@ -107,7 +107,7 @@ public enum BeamioNativeWallet {
 
 	// MARK: - PGP (pending: native OpenPGP library not approved)
 
-	/// C4: refused for every purpose while REGISTERED_PURPOSES is empty. The signature type and the purpose
+	/// refused for every purpose while REGISTERED_PURPOSES is empty. The signature type and the purpose
 	/// are checked first, and no key is read. The caller never supplies the domain tag.
 	public static func pgpSign(eoa: String, purposeId: String, sigType: UInt8, data: Data) -> Result<Data, Failure> {
 		_ = data
@@ -120,7 +120,7 @@ public enum BeamioNativeWallet {
 		return .failure(.pending(BeamioPGPNative.pendingCode))
 	}
 
-	/// C3: only an OpenPGP message is accepted, never arbitrary text (refused before anything else). It works while the account is locked (the offer of
+	/// only an OpenPGP message is accepted, never arbitrary text (refused before anything else). It works while the account is locked (the offer of
 	/// a ringing call is opened; the PGP key is not under the wallet passcode). X-19 is approved for message decrypt, call-offer identity included (project owner, 2026-11-20). Failure classes:
 	/// shape -> `rejected(pgp_message_shape)`; X-19 not linked -> `pending` (the caller never falls back to the WebView);
 	/// PGP record present but unreadable -> `storageUnreadable` (not_ready, never "missing"); no record or another account -> `rejected(no_pgp_key)`;
@@ -148,7 +148,7 @@ public enum BeamioNativeWallet {
 		}
 	}
 
-	/// The OpenPGP ASCII armour of a message: the only input C3 accepts.
+	/// The OpenPGP ASCII armour of a message: the only input accepts.
 	static func isOpenPGPMessage(_ data: Data) -> Bool {
 		guard let text = String(data: data, encoding: .utf8) else { return false }
 		let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -220,7 +220,7 @@ public enum BeamioNativeWallet {
 	static func verifyKeyAccountWithReason(eoa rawEoa: String) -> (verdict: KeyAccountVerdict, reason: String) {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty else { return (.unknown, "empty_account") }
-		// D117c2 (SPEC-v2 section 2 step 7): a key the session holds for this account (the sync has just opened it in memory) is checked against the account and
+ // (SPEC-v2 section 2 step 7): a key the session holds for this account (the sync has just opened it in memory) is checked against the account and
 		// answers for it; the device pointer and the stored records are not read here. A failed check falls through to the stored judgement.
 		if BeamioCipherUnlock.isUnlocked(eoa: eoa), case .success = withAccountKeyUnchecked(eoa: eoa, { _ in true }) {
 			return (.matched, "held_key")

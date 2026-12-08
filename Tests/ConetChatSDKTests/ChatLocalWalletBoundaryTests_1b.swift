@@ -125,7 +125,7 @@ final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 		library.lock()
 		XCTAssertFalse(library.isUnlocked, "logout locks the library")
 		XCTAssertEqual(library.openConversation(convKey: "0x2222222222222222222222222222222222222222", viewport: viewport).source, .locked)
-		XCTAssertTrue(BeamioChatWalletKeychain.hasKey(eoa: eoa, store: store), "the device wallet key stays (D2: lock, not erase)")
+		XCTAssertTrue(BeamioChatWalletKeychain.hasKey(eoa: eoa, store: store), "the device wallet key stays (lock, not erase)")
 		let again = try XCTUnwrap(BeamioChatWalletBoundary.localRoot(eoa: eoa, store: store))
 		try library.unlock(accountKey: eoa + ":default", localRoot: again)
 		XCTAssertTrue(library.isUnlocked, "unlock after logout works with the same key")
@@ -367,7 +367,7 @@ final class ChatLocalWalletBoundaryTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioPGPNative.pendingCode, "pgp_native_pending")
 	}
 
-	// MARK: - D10 sendKey from R_db (spec 4.1, rule 2)
+	// MARK: - sendKey from R_db (spec 4.1, rule 2)
 
 	func testEmptySendKeyIsDerivedFromLocalRootNotFromTheProtocolMaster() throws {
 		let store = MemoryWalletKeyStore()

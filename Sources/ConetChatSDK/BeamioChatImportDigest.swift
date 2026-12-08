@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// M3 import digest (spec M3 (a)–(d)). Pure functions, so the store and the shared vectors
+/// import digest (spec (a)–(d)). Pure functions, so the store and the shared vectors
 /// (interface/protocol/import-digest-vectors.v1.json) use the same code.
 ///
 /// - row: HMAC-SHA256(K_idx, sendKey ‖ 0x1f ‖ decimal(sort_ts) ‖ 0x1f ‖ dir ‖ 0x1f ‖ body bytes), raw 32 bytes.

@@ -3,7 +3,7 @@ import Foundation
 import Security
 
 /// The walletCredential blob. The blob is the mnemonic sealed with AES-256-GCM under a
-/// per-account key K. K is random, created once per account, and stored like the wallet keystore stores its items (D21):
+/// per-account key K. K is random, created once per account, and stored like the wallet keystore stores its items:
 /// - with a Secure Enclave key, K is wrapped by `SecureEnclaveWrap` (ECIES) and only the ciphertext is stored (mode "se");
 /// - without one, K is stored in the Keychain item itself (mode "keychain").
 /// The Keychain item is `AfterFirstUnlockThisDeviceOnly`, not synchronised, not exportable.

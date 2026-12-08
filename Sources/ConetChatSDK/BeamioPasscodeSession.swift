@@ -3,7 +3,7 @@ import Foundation
 
 /// App state for the passcode. Unknown storage state must never be treated as NO_PASSCODE.
 ///
-/// D74续6 c2: production leaves `vault` nil. A nil vault is NO_PASSCODE (or UNLOCKED while an in-memory bundle is held).
+/// 续6 c2: production leaves `vault` nil. A nil vault is NO_PASSCODE (or UNLOCKED while an in-memory bundle is held).
 /// `appState` does not open a leftover Keychain passcode record, and that record does not lock. An injected vault still
 /// reports protectionState (tests of the old lock). The unlocked bundle (the EOA key) is held here, in memory only.
 public enum BeamioPasscodeAppState: String, Equatable {
@@ -24,7 +24,7 @@ public final class BeamioPasscodeSession {
 	/// A monotonic count per account: an unlock does not move it; a lock, a logout and an account switch do, inside the same critical section that wipes
 	/// the keys. A signature that was prepared under generation g0 is made only while the count is still g0 (checked by the caller before signing).
 	private var generations: [String: Int] = [:]
-	/// J74: accounts whose passcode state is being superseded by a plaintext mnemonic sync. Guarded by `lock`.
+	/// accounts whose passcode state is being superseded by a plaintext mnemonic sync. Guarded by `lock`.
 	private var supersedingAccounts: Set<String> = []
 
 	/// The vault that tells whether a passcode is set. Production leaves this nil: `appState` does not read the Keychain passcode layer.
@@ -53,7 +53,7 @@ public final class BeamioPasscodeSession {
 		return bundles[eoa] == nil ? .locked : .unlocked
 	}
 
-	/// D74续6 c2: marks the account so a plaintext `pwaWalletSync` is not held by an injected lock. The mark does not read,
+	/// 续6 c2: marks the account so a plaintext `pwaWalletSync` is not held by an injected lock. The mark does not read,
 	/// copy, or delete a Keychain passcode record. Always succeeds. Pair with `endSupersede`.
 	@discardableResult
 	func beginSupersede(eoa rawEoa: String) -> Bool {
@@ -82,7 +82,7 @@ public final class BeamioPasscodeSession {
 
 	/// True when a passcode is set and the account is not unlocked. Wallet and chat commands are refused then (T-77).
 	public func isLocked(eoa rawEoa: String) -> Bool {
-		// J74: a plaintext mnemonic sync that supersedes the old passcode state is not held back by that state (see beginSupersede).
+ // a plaintext mnemonic sync that supersedes the old passcode state is not held back by that state (see beginSupersede).
 		lock.lock()
 		let superseding = supersedingAccounts.contains(rawEoa.lowercased())
 		lock.unlock()
@@ -106,7 +106,7 @@ public final class BeamioPasscodeSession {
 			BeamioNativeWallet.wipe(&mnemonicKeys[eoa, default: []])
 			mnemonicKeys[eoa] = mnemonicKey.map { Self.ownedCopy($0) }
 		}
-		// J72/J74: an unlock event for the LOCKED history waits
+ // /an unlock event for the LOCKED history waits
 		BeamioConetChatModule.drainHistoryWaits()
 	}
 
@@ -123,7 +123,7 @@ public final class BeamioPasscodeSession {
 	// MARK: - Incoming calls (addenda 13, 14): the call the shell fulfilled, per account and generation. The shell calls these natively; they are not bridge commands.
 
 	private var incomingCalls: [String: (eoa: String, gen: Int)] = [:]
-	/// Accounts whose UI is locked (the native session is not). Set by `uiLock()`, cleared by a passcode unlock of that account.
+	/// Accounts whose UI is locked (the native session is not). Set by `uiLock`, cleared by a passcode unlock of that account.
 	private var uiLocked: Set<String> = []
 	/// Calls whose UI lock was opened by a `passcodeUnlock` that carried the call (supplement 2.3 B iii).
 	private var callUiUnlocked: Set<String> = []
@@ -200,7 +200,7 @@ public final class BeamioPasscodeSession {
 	/// Why the sessions end (and, for `uiLock`, why they do not). Since the project owner's rule "the native unlock lasts until the next cold start"
 	/// `uiLock` is the UI locking itself. It changes nothing in the native session (no wipe, no generation) and only
 	/// records that the UI is locked, for the answer authorization. `lock` stays as the native session end (a process end, and the tests that build a
-	/// locked wallet); the shell calls `uiLock()` for the UI lock, never `lockAll()`.
+	/// locked wallet); the shell calls `uiLock` for the UI lock, never `lockAll`.
 	///
 	/// Threat note: the unlocked key bundle, the mnemonic key and the keys derived from it (local library, history master) now stay in process memory
 	/// until the process ends (or a logout, account switch, passcode change or disable), not until the UI locks. This is the owner's decision; the
@@ -305,7 +305,7 @@ public final class BeamioPasscodeSession {
 /// The wallet key store (BeamioChatWalletKeyStoring) over the passcode vault.
 ///
 /// - A device record (no passcode): the key is wrapped by H only. Reads unwrap it.
-/// - D74c9: the old passcode layer is never read, and the published `walletKey` item is not a key source. The key comes from a mnemonic set
+/// - the old passcode layer is never read, and the published `walletKey` item is not a key source. The key comes from a mnemonic set
 /// (the phrase) or from a v3 envelope held unlocked by the session. Nothing is written, moved or deleted.
 /// - Writes never downgrade: while a passcode is set, a write is refused.
 /// - Migration phases (X-21) stay in the legacy store.
@@ -330,9 +330,9 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		self.session = session
 	}
 
-	/// The state of the key of this account (D74c9). A key source is a mnemonic set (its phrase) or a v3 envelope (method Y). The published
+	/// The state of the key of this account. A key source is a mnemonic set (its phrase) or a v3 envelope (method Y). The published
 	/// `walletKey` item is not a key source: an owner with only that item is absent. The old passcode layer is never read.
-	/// D117c2 (SPEC-v2 section 2 step 7): an account whose key the session holds (the phrase a sync has just opened in memory) is present, whatever the stored
+	/// (SPEC-v2 section 2 step 7): an account whose key the session holds (the phrase a sync has just opened in memory) is present, whatever the stored
 	/// records say. The stored state is read only when nothing is held. Nothing is written.
 	public func keyRecordState(eoa rawEoa: String) -> BeamioChatWalletKeyRecordState {
 		let state = storedKeyRecordState(eoa: rawEoa)
@@ -350,7 +350,7 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 			case .cipher(let held, _) where held == eoa:
 				return BeamioCipherUnlock.isUnlocked(eoa: eoa) ? .present : .unreadable
 			case .readError:
-				// D74c10: the pointer cannot be read, so the envelope it may name is unknown. A read failure is unreadable, never absent (fail closed).
+ // the pointer cannot be read, so the envelope it may name is unknown. A read failure is unreadable, never absent (fail closed).
 				return .unreadable
 			default:
 				// no pointer, or a damaged or unopenable envelope (verifyFailed, unknown): absent; the stored bytes are kept, nothing is deleted
@@ -421,13 +421,13 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 	}
 
 
-	/// The key of this account (D74c9). The mnemonic set first, then the v3 envelope held unlocked by the session (method Y). The published `walletKey`
+	/// The key of this account. The mnemonic set first, then the v3 envelope held unlocked by the session (method Y). The published `walletKey`
 	/// item is never read here, and the old passcode layer is never read. Nothing is written.
 	public func read(eoa rawEoa: String) -> Data? {
 		let eoa = rawEoa.lowercased()
 		guard let raw = rawLegacyStore else { return nil }
 		if let derived = BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) { return derived }
-		// D117c2 (SPEC-v2 section 2 step 7): the key the session holds is the last source, whatever the pointer names.
+ // (SPEC-v2 section 2 step 7): the key the session holds is the last source, whatever the pointer names.
 		return BeamioCipherUnlock.key(eoa: eoa)
 	}
 
@@ -641,7 +641,7 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 	}
 
 
-	/// The name of an item in the legacy layer (G1, Q2). A key is never named in the old passcode layer.
+	/// The name of an item in the legacy layer (G1). A key is never named in the old passcode layer.
 	public func accountName(_ kind: BeamioChatWalletItemKind, eoa rawEoa: String) -> String {
 		let eoa = rawEoa.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 		guard !eoa.isEmpty else { return "" }
@@ -684,7 +684,7 @@ extension BeamioPasscodeWalletStore: BeamioChatRawItemStoring {
 			guard !bytes.isEmpty, let owner = Self.currentRecordOwner(bytes), !session.isLocked(eoa: owner), let rawLegacyStore else { return false }
 			return rawLegacyStore.rawWrite(account: account, bytes: bytes)
 		}
-		// G1 (Q2): a write to a name of the retired passcode layer is refused. It is not redirected to another layer.
+ // G1: a write to a name of the retired passcode layer is refused. It is not redirected to another layer.
 		if account.hasPrefix(Self.retiredPasscodeRawPrefix) { return false }
 		guard !bytes.isEmpty,
 		      let owner = Self.owner(inRawAccount: account),

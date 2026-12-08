@@ -5,7 +5,7 @@ import Security
 /// Permanent storage for the user PGP record and the device SI roster.
 ///
 /// The PGP record (private armor, public armor, key ID, route public key, entry domains, EOA) is kept per account
-/// (spec D5): `accountKey = eoa.lowercased + ":" + workspace`, workspace `default`. Reads, saves and deletes name one
+/// (spec): `accountKey = eoa.lowercased + ":" + workspace`, workspace `default`. Reads, saves and deletes name one
 /// account, so a second account never overwrites the first, and deleting one account leaves the others in place.
 /// The SI roster (`siNodes`, `mailboxIp`) is chain data shared by the device and stays under fixed item names.
 /// Host apps should refresh SI node IPs from chain (`getAllNodes`) and call `storeChainRoster`. Web roster payloads must
@@ -39,7 +39,7 @@ public enum BeamioChatPgpKeychain {
 	/// The three key fields. They are held in the K item; before it, they were scoped items (read only, removed after a verified K write).
 	private static let keyFields = [fieldPrivate, fieldPublic, fieldKeyId]
 
-	/// The workspace of the device's chat (spec D5). The only workspace in this build.
+	/// The workspace of the device's chat (spec). The only workspace in this build.
 	public static let defaultWorkspace = "default"
 
 	public struct SiNode: Equatable {
@@ -76,7 +76,7 @@ public enum BeamioChatPgpKeychain {
 		}
 	}
 
-	/// spec D5 `accountKey`: the lower-case EOA and the workspace, joined by ":". Empty when the EOA is empty.
+	/// spec `accountKey`: the lower-case EOA and the workspace, joined by ":". Empty when the EOA is empty.
 	public static func accountKey(eoa: String, workspace: String = defaultWorkspace) -> String {
 		let owner = normalized(eoa)
 		guard !owner.isEmpty else { return "" }
@@ -138,7 +138,7 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	/// The record of one account, read only (`LegacyRecord.read`): nothing is adopted and nothing is written. A record in
-	/// the pre-D5 layout is read only when its EOA is `eoa`. The EOA is returned as stored, so a caller can refuse a record that
+	/// the pre-layout is read only when its EOA is `eoa`. The EOA is returned as stored, so a caller can refuse a record that
 	/// names another account. nil when the account has no PGP private key on this device.
 	public static func readOnlyRecord(eoa rawEoa: String) -> Secrets? {
 		let eoa = normalized(rawEoa)
@@ -911,7 +911,7 @@ public enum BeamioChatPgpKeychain {
 		return privateArmor.contains("BEGIN PGP PRIVATE KEY") ? .present : .unreadable
 	}
 
-	/// The unscoped, pre-D5 item is relevant only when its stored owner names this EOA. An absent or unreadable owner
+	/// The unscoped, pre-item is relevant only when its stored owner names this EOA. An absent or unreadable owner
 	/// cannot assign its private key to any account; leave that item in place and do not read its private material here.
 	static func plainLegacyRecordState(eoa rawEoa: String) -> RecordState {
 		let eoa = normalized(rawEoa)

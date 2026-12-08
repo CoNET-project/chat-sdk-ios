@@ -5,25 +5,22 @@ import Foundation
 /// This is the same key only when the choice is unambiguous, so the answer is given in that case alone: exactly one subkey, one binding signature
 /// (0x18) whose hashed key flags include an encryption flag (0x04 or 0x08), no subkey revocation (0x28), not expired at `now`, a v4 key packet.
 /// Every other shape is `notUsable` (deny_mismatch): several subkeys, no subkey, sign-only or missing flags, revoked, expired, version 6, malformed
-/// packets. The binding signature must verify under the primary key (`BeamioPGPBinding`, Ed25519, CryptoKit); one that does not verify is `notUsable`
-/// too. A primary key or signature algorithm this device does not verify is `unsupported` (unconfirmed).
+/// packets. The primary key is Ed25519 (algorithm 22) and the subkey is ECDH (algorithm 18), the shapes the SDK generates; the binding signature must verify
+/// under the primary key (`BeamioPGPBinding`, CryptoKit). One that does not verify is `notUsable` too. A primary key or signature algorithm this device does not verify is invalid (deny_mismatch): the check has two outcomes only, valid and invalid.
 extension BeamioPGPFingerprint {
-	/// The outcome of the encryption subkey choice: the one usable subkey, a key that is not usable (deny_mismatch), or a key or signature this device
-	/// cannot verify (unconfirmed).
+	/// The outcome of the encryption subkey choice: the one usable subkey, or a key that is not usable (deny_mismatch). A binding that does not verify,
+	/// and an algorithm this device does not verify, are both not usable.
 	enum EncryptionSubkeyResult: Equatable {
 		case fingerprint(String)
 		case notUsable
-		case unsupported
 	}
 
-	/// The encryption subkey choice with its outcome: the one usable subkey whose binding signature verifies, a key that is not usable, or a key
-	/// or signature this device cannot verify.
+	/// The encryption subkey choice with its outcome: the one usable subkey whose binding signature verifies, or a key that is not usable.
 	static func encryptionSubkeyResult(armor: String, now: Date = Date()) -> EncryptionSubkeyResult {
 		guard let selected = selectedSubkey(armor: armor, now: now) else { return .notUsable }
 		switch BeamioPGPBinding.check(primary: selected.primary, subkey: selected.subkey, signature: selected.binding) {
-		case .valid: return subkeyAlgorithmIsExperimental(selected.subkey) ? .unsupported : .fingerprint(selected.fingerprint)
+		case .valid: return subkeyAlgorithmIsExperimental(selected.subkey) ? .notUsable : .fingerprint(selected.fingerprint)
 		case .invalid: return .notUsable
-		case .unsupported: return .unsupported
 		}
 	}
 
@@ -38,7 +35,8 @@ extension BeamioPGPFingerprint {
 	private static func selectedSubkey(armor: String, now: Date) -> (primary: [UInt8], subkey: [UInt8], binding: [UInt8], fingerprint: String)? {
 		guard let layout = subkeyLayout(armor: armor) else { return nil }
 		let subkeys = layout.subkeys
-		guard subkeys.count == 1, let subkey = subkeys.first, subkey.body.first == 4, subkey.body.count >= 5, subkey.body.count <= 0xFFFF
+		guard subkeys.count == 1, let subkey = subkeys.first, subkey.body.first == 4, subkey.body.count >= 6, subkey.body.count <= 0xFFFF,
+		      subkey.body[5] == subkeyEcdhAlgorithm
 		else { return nil }
 		var binding: [UInt8]?
 		for signature in subkey.signatures {
@@ -85,7 +83,10 @@ extension BeamioPGPFingerprint {
 		return (primary.body, subkeys)
 	}
 
-	/// The public-key algorithm IDs 100 to 110 are the experimental range: a subkey with one of them is not verified by this device (unconfirmed).
+	/// The only subkey algorithm the SDK generates: ECDH (18). Any other subkey algorithm is not usable.
+	private static let subkeyEcdhAlgorithm: UInt8 = 18
+
+	/// The public-key algorithm IDs 100 to 110 are the experimental range: a subkey with one of them is not verified by this device, so it is not usable (deny).
 	private static func subkeyAlgorithmIsExperimental(_ body: [UInt8]) -> Bool {
 		body.count > 5 && (100 ... 110).contains(body[5])
 	}
@@ -109,20 +110,19 @@ extension BeamioPGPFingerprint {
 	enum PinnedBindingResult: Equatable {
 		case verified
 		case notUsable
-		case unsupported
 	}
 
 	/// The check of a key whose primary fingerprint is pinned (§2.5 step 1). The pinned primary does not name the subkey in use, so every subkey is read:
 	/// each carries exactly one binding signature (0x18), its only other signature may be a revocation (0x28), and every binding verifies under the primary
 	/// key. A malformed structure or a binding that does not verify, on any subkey, is `notUsable`. Expiry and revocation count only for an encryption subkey:
 	/// the key passes while at least one encryption subkey is unexpired, unrevoked and bound, and is `notUsable` when there is none. A binding this device
-	/// cannot verify is `unsupported`, unless another binding does not verify.
+	/// cannot verify is not usable (deny), the same as one that does not verify.
 	static func pinnedBindingResult(armor: String, now: Date = Date()) -> PinnedBindingResult {
 		guard let layout = subkeyLayout(armor: armor), !layout.subkeys.isEmpty else { return .notUsable }
 		var usable = 0
-		var unsupported = false
 		for subkey in layout.subkeys {
-			guard subkey.body.first == 4, subkey.body.count >= 5, subkey.body.count <= 0xFFFF else { return .notUsable }
+			guard subkey.body.first == 4, subkey.body.count >= 6, subkey.body.count <= 0xFFFF, subkey.body[5] == subkeyEcdhAlgorithm
+			else { return .notUsable }
 			var binding: [UInt8]?
 			var revoked = false
 			for signature in subkey.signatures {
@@ -143,16 +143,14 @@ extension BeamioPGPFingerprint {
 			switch BeamioPGPBinding.check(primary: layout.primary, subkey: subkey.body, signature: signature) {
 			case .valid: break
 			case .invalid: return .notUsable
-			case .unsupported: unsupported = true
 			}
-			// An experimental algorithm is not verified here: unconfirmed, never a pass.
-			if subkeyAlgorithmIsExperimental(subkey.body) { unsupported = true }
+			// An experimental algorithm is not verified here: not usable, never a pass.
+			if subkeyAlgorithmIsExperimental(subkey.body) { return .notUsable }
 			// Expiry and revocation decide only for an encryption subkey, the one its binding flags for encryption.
 			guard let flags = subkeySubpacket(hashed, type: 27), flags.count >= 1, flags[0] & 0x0C != 0 else { continue }
 			if revoked || subkeyExpired(body: subkey.body, hashed: hashed, now: now) { continue }
 			usable += 1
 		}
-		if unsupported { return .unsupported }
 		return usable > 0 ? .verified : .notUsable
 	}
 

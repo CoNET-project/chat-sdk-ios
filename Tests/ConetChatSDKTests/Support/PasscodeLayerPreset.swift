@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// Test-only raw access to an item of the retired passcode layer (service, account = lower-case EOA, the query shape the layer used).
-/// The product never writes this layer any more (D74c8 G1). Tests preset old items through here and clean them up. Synthetic data only.
+/// The product never writes this layer any more (G1). Tests preset old items through here and clean them up. Synthetic data only.
 enum PasscodeLayerPreset {
 	@discardableResult
 	static func write(service: String, account: String, bytes: Data) -> OSStatus {

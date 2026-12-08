@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// D117, SPEC-v2 section 1.2, 1.3, section 2 steps 3 and 5, and the section 4 iOS items I2, I4 and I5. Synthetic phrase, passcode and salt only.
+///SPEC-v2 section 1.2, 1.3, section 2 steps 3 and 5, and the section 4 iOS items I2, I4 and I5. Synthetic phrase, passcode and salt only.
 /// The V4 AAD is written out here as a literal, so the test checks the format on its own and does not read it from the code under test.
 final class PwaCipherV4SyncTests: XCTestCase {
 	private var store = MemoryNativeKeyStore()

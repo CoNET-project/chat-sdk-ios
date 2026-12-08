@@ -10,7 +10,7 @@ enum BeamioMnemonicCipherV3 {
 	static let kdfLabel = "argon2id/m=32768/t=3/p=1/dkLen=32"
 	static let algorithm = "AES-256-GCM"
 	static let aadPrefix = "beamio-mnemonic-cipher-v3|argon2id-aes256gcm|"
-	/// V4 (SPEC-v2 section 1.3, D117): no `eoa` field and no address in the AAD; the account is the one the decrypted phrase derives. V3 stays readable.
+	/// V4 (SPEC-v2 section 1.3): no `eoa` field and no address in the AAD; the account is the one the decrypted phrase derives. V3 stays readable.
 	static let versionV4 = 4
 	static let aadV4 = "beamio-mnemonic-cipher-v4|argon2id-aes256gcm"
 	private static let fields: Set<String> = ["v", "mode", "eoa", "kdf", "salt", "iv", "alg", "ct"]
@@ -43,7 +43,7 @@ enum BeamioMnemonicCipherV3 {
 		return Envelope(version: version, eoa: eoaRaw.lowercased(), salt: salt, iv: iv, ct: ct, canonical: canonical)
 	}
 
-	/// V4 (D117): the same KDF and cipher, the field set without `eoa`. The checks run before any decryption, as for V3.
+	/// V4: the same KDF and cipher, the field set without `eoa`. The checks run before any decryption, as for V3.
 	private static func parseV4(_ object: [String: Any]) -> Envelope? {
 		guard Set(object.keys) == fieldsV4, object["mode"] as? String == "passcode",
 		      object["alg"] as? String == algorithm, object["kdf"] as? String == kdfLabel,
@@ -72,12 +72,12 @@ enum BeamioMnemonicCipherV3 {
 		return open(envelope, passcode: passcode, privateKey: &privateKey, account: &account)
 	}
 
-	/// The AAD of an envelope: V3 names its account, V4 names none (D117).
+	/// The AAD of an envelope: V3 names its account, V4 names none.
 	static func aad(_ envelope: Envelope) -> String {
 		envelope.version == versionV4 ? aadV4 : aadPrefix + (envelope.eoa ?? "")
 	}
 
-	/// D117: the same judgement; on `ok` the private key and the account of the phrase (both in memory; the caller wipes the key).
+	/// the same judgement; on `ok` the private key and the account of the phrase (both in memory; the caller wipes the key).
 	static func open(_ envelope: Envelope, passcode: [UInt8], privateKey: inout [UInt8]?, account: inout String?) -> Opened {
 		privateKey = nil
 		account = nil
@@ -88,7 +88,7 @@ enum BeamioMnemonicCipherV3 {
 		      var plain = try? AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data(aad(envelope).utf8))
 		else { return .unlockFailed }
 		defer { BeamioNativeWallet.wipe(&plain) }
-		// D117 (SPEC-v2 section 1.3, step 3): the phrase must be a valid mnemonic; the account is the one it derives. No address is compared:
+ // (SPEC-v2 section 1.3, step 3): the phrase must be a valid mnemonic; the account is the one it derives. No address is compared:
 		// the V3 `eoa` only names the AAD, and the record is named by the derived account.
 		guard let phrase = String(data: plain, encoding: .utf8), var derived = BeamioPwaWalletSync.derivedAccount(phrase: phrase) else { return .verifyFailed }
 		defer { BeamioNativeWallet.wipe(&derived.key) }

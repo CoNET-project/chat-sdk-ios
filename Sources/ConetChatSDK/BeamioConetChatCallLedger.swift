@@ -4,7 +4,7 @@ import Foundation
 ///
 /// A signal waits as `pending` while no call layer is registered, and is handed over when one registers, or on a later copy or replay. A
 /// key handed over is `delivered` and is never handed over again. Handing over is a claim: `claim` takes the right to hand a key over, and
-/// is refused while the key is delivered or another path holds the claim (D5). The claim is in memory only; after a restart a key that was
+/// is refused while the key is delivered or another path holds the claim. The claim is in memory only; after a restart a key that was
 /// being handed over is simply pending again (at least once, and the call layer keeps one signal per key).
 ///
 /// An unreadable ledger answers `none` and cannot be marked: the caller must then not treat the frame as recorded. The ledger is kept
@@ -101,7 +101,7 @@ enum BeamioConetChatCallLedger {
 	}
 
 	/// Takes the right to hand this signal over now. True only when the key is not delivered and no other path holds it. Check and claim are
-	/// one step under the lock (D5). The caller gives the claim back with `release`, or completes it with `markPending` or `markDelivered`.
+	/// one step under the lock. The caller gives the claim back with `release`, or completes it with `markPending` or `markDelivered`.
 	static func claim(_ p: Pending) -> Bool {
 		claimOutcome(p) == .claimed
 	}
@@ -138,7 +138,7 @@ enum BeamioConetChatCallLedger {
 			if stateOf(rows[i]) == .delivered { return true }
 			rows.remove(at: i)
 		}
-		// FIFO by delivery time: the key goes to the end, then the oldest delivered keys above the cap go (D8).
+ // FIFO by delivery time: the key goes to the end, then the oldest delivered keys above the cap go.
 		rows.append(done)
 		evictDelivered(&rows)
 		return save(rows)

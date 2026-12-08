@@ -61,7 +61,7 @@ public final class BeamioOpenPgpHost: NSObject, WKScriptMessageHandler, WKNaviga
 		#if canImport(UIKit)
 		// Back from the background: the page may have died or stalled while the
 		// app was suspended. Check it now, not on the first call's timeout
-		// (RC3c R12: the first dial after resume waited 8–10 s).
+ // (RC3c the first dial after resume waited 8–10 s).
 		NotificationCenter.default.addObserver(
 			forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
 		) { [weak self] _ in

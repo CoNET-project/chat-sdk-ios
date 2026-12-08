@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// D117c2, SPEC-v2 section 2 steps 5 and 6, section 4 I1. The conditions that refused an envelope write before (the old code) now overwrite: the answer is
+///SPEC-v2 section 2 steps 5 and 6, section 4 I1. The conditions that refused an envelope write before (the old code) now overwrite: the answer is
 /// `updated`. One exception is kept on purpose: a pointer that cannot be confirmed answers `storage_write` and is not rolled back (the record stays).
 /// Synthetic phrase and passcode only.
 final class PwaCipherWriteRefusalTests: XCTestCase {
@@ -67,7 +67,7 @@ final class PwaCipherWriteRefusalTests: XCTestCase {
 		return nil
 	}
 
-	/// I1 (1): a snapshot that is not known does not refuse the envelope (no pre-refusal, the cipher path of D117).
+	/// I1 (1): a snapshot that is not known does not refuse the envelope (no pre-refusal, the cipher path of).
 	func testASnapshotThatIsUnknownDoesNotRefuseTheCipherWrite() throws {
 		let envelope = try v4(phrase, passcode: passcode)
 		assertUpdated(answer(envelope, snapshotKnown: false))

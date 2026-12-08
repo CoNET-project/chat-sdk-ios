@@ -3,7 +3,7 @@ import XCTest
 @testable import ConetChatSDK
 
 final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
-	static let expectedSHA256 = "08d6285683c692638729bc042e9b7af3e13c15625d543e7b338831d3e850b3ac"  // registration (; walletCommands 25, noKeyTotal 54)
+	static let expectedSHA256 = "7491137e9532fe199aa9f9ff9d57fce09c33f55e2dab7e094c07045220cb08e5"  // registration (; walletCommands 25, noKeyTotal 54)
 	private let accountWithoutKey = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let secret = String(repeating: "11", count: 32)
 
@@ -37,7 +37,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	override func setUp() {
 		super.setUp()
-		// D74c13: a session start in the no-key states starts the first-identity schedule of the account; reset it before and after the class,
+ // a session start in the no-key states starts the first-identity schedule of the account; reset it before and after the class,
 		// so no running entry reaches a later class of the same process (PGPRestoreChainTestsIndependent saw busy from it).
 		BeamioFirstIdentityScheduler.resetForTests()
 		AdmittedCreationDevice.install()
@@ -181,7 +181,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 
 	// MARK: - T-155: the 48 no-key names
 
-	/// D74续6 retired rows (see the comment in the loop): NK-PC1 to NK-PC4 answer unknown_command on iOS.
+	/// 续6 retired rows (see the comment in the loop): NK-PC1 to NK-PC4 answer unknown_command on iOS.
 	static let retiredPasscodeRunRows: Set<String> = ["NK-PC1", "NK-PC2", "NK-PC3", "NK-PC4"]
 
 	/// Every name of the no-key list (54 rows) is answered with the code of its own vector row, in every state: `no_key` for the names of the command
@@ -194,7 +194,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 			for (index, row) in names.enumerated() {
 				let id = row["id"] as? String ?? "?"
 				let reqId = 1000 + index
-				// D74续6: the four `passcodeRun` rows (NK-PC1 to NK-PC4) are retired with the passcode layer (Peter J240/J246; 口令协议 §1). The shared
+ // 续6: the four `passcodeRun` rows (NK-PC1 to NK-PC4) are retired with the passcode layer (Peter /; 口令协议 §1). The shared
 				// vector still says no_key, and its bytes stay unchanged here. On iOS these names answer unknown_command, once, before the gate.
 				let expected = Self.retiredPasscodeRunRows.contains(id) ? "unknown_command" : (row["expectCode"] as? String ?? "")
 				XCTAssertTrue(expected == "no_key" || expected == "unknown_command", "\(id): the vector code is a bridge code")
@@ -359,7 +359,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(store.keys.isEmpty)
 	}
 
-	/// The names answered without `no_key` in the no-key state, at runtime (D74c13 item 2): nine names, `accountCreateRegister` included.
+	/// The names answered without `no_key` in the no-key state, at runtime (item 2): nine names, `accountCreateRegister` included.
 	/// Not read from the vector: its allowedUnderNoKey is the older list (with passcodeStatus, without accountCreateRegister). Each name is exempt
 	/// from the gate at runtime (BeamioConetChatModule.swift:290–300 gateExemptCommands, :314 statusCommands, BeamioPwaWalletSync.swift:21 commands).
 	static let allowedUnderNoKeyRuntime: Set<String> = [
@@ -406,7 +406,7 @@ final class NoKeyRejectVectorTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(store.keys.isEmpty, "no record is created")
 	}
 
-	// MARK: - the known differences from Android pub9 (D74c13 item 2): exactly six names
+	// MARK: - the known differences from Android pub9 (item 2): exactly six names
 
 	/// The no-key differences from Android pub9 (6b1d7af, spec/no-key-reject-vectors.v1.pub9.json, sha256 304c0e57…) are exactly these six:
 	/// NK-N1, NK-N2, NK-N3, NK-N3b, NK-N4 (wallet names) and NK-K16 (historyListConversations). pub9 expects unknown_command for them; iOS answers no_key.

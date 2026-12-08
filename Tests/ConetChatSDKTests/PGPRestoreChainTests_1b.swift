@@ -440,7 +440,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 
 	/// C-03: a read that fails is `undetermined` with the retry, never a no-record answer.
 	func testGroupCRowC03ReadFailureIsUndetermined() throws {
-		throw XCTSkip("E-16 C-03: product answer differs from the pinned pgp-bridge vector (ack.result missing:failureClass); cause not established, pending project ruling")
+		throw XCTSkip("product answer differs from the pinned pgp-bridge vector; the cause is not yet established")
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_P1_OK")

@@ -4,7 +4,7 @@ import XCTest
 final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 	/// In-memory store with the four items of an account. `failWrite` and `failDelete` inject the faults of (e).
 	final class MemStore: BeamioChatMnemonicKeyStoring {
-		/// D34: every access to the items counts (the vault-access spy of the walletCredential negative controls). Before: a stored `var items`.
+ /// every access to the items counts (the vault-access spy of the walletCredential negative controls). Before: a stored `var items`.
 		var accesses = 0
 		private var storage: [String: Data] = [:]
 		var items: [String: Data] {
@@ -92,8 +92,8 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 		BeamioNativeKeyImport.resetStartupForTests()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
 		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: false)
-		// D34 (2026-12-06): walletCredential runs through the window route, which every build declares (wallet.credential.v1). The route
-		// answers synchronously, so the ack it emits is the ack the test reads. Before: the helper wrapped walletCredentialOutcome() by hand.
+ // (2026-12-06): walletCredential runs through the window route, which every build declares (wallet.credential.v1). The route
+		// answers synchronously, so the ack it emits is the ack the test reads. Before: the helper wrapped walletCredentialOutcome by hand.
 		var acks: [[String: Any]] = []
 		BeamioWindowWallet.walletCredential(["type": "walletCredential", "reqId": reqId], trust: .trusted) { acks.append($0) }
 		return acks.first { $0["type"] as? String == "ack" && $0["reqId"] as? Int == reqId } ?? [:]
@@ -354,7 +354,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 	}
 
 	/// W-L5 ((a)): walletCredential for an `eoa_key` account (a key and no mnemonic record) answers `unavailable`. It returns
-	/// no private key and no `{eoa}`. D34: read through the window route `BeamioWindowWallet.walletCredential` (wallet.credential.v1 is declared).
+	/// no private key and no `{eoa}`. read through the window route `BeamioWindowWallet.walletCredential` (wallet.credential.v1 is declared).
 	func testWL5_WalletCredentialForAnEoaKeyAccountAnswersUnavailable() {
 		let store = MemStore()
 		let legacy = account(phraseB)
@@ -368,7 +368,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 	}
 
 	/// W-L6: walletCredential for an account with a committed mnemonic returns the mnemonic (credentialKind "mnemonic"), and no private key.
-	/// D34: read through the window route `BeamioWindowWallet.walletCredential` (wallet.credential.v1 is declared).
+	/// read through the window route `BeamioWindowWallet.walletCredential` (wallet.credential.v1 is declared).
 	func testWL6_WalletCredentialForAMnemonicAccountReturnsTheMnemonic() {
 		let store = MemStore()
 		let (eoa, key) = account(phraseA)
@@ -416,8 +416,8 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 		BeamioWindowWallet.walletEoaAddress(reqId: nil, trust: .trusted) { bad = $0 }
 		XCTAssertEqual(bad["error"] as? String, "bad_request")
 
-		// D34: every build declares wallet.credential.v1. Before (batch 3c): XCTAssertFalse(walletCredentialDeclared(), "no build declares the capability yet").
-		XCTAssertTrue(BeamioWindowWallet.walletCredentialDeclared(), "D34: every build declares the capability")
+ // every build declares wallet.credential.v1. Before (batch 3c): XCTAssertFalse(walletCredentialDeclared, "no build declares the capability yet").
+		XCTAssertTrue(BeamioWindowWallet.walletCredentialDeclared(), "every build declares the capability")
 		// The negative control: with the declaration withdrawn (declared: false), walletCredential answers not_trusted before the account is read.
 		var credential: [String: Any] = [:]
 		BeamioWindowWallet.walletCredential(["type": "walletCredential", "reqId": 7003], trust: .trusted, declared: false) { credential = $0 }

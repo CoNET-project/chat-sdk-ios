@@ -10,7 +10,7 @@ final class GossipRetryTests: XCTestCase {
 }
 
 extension GossipRetryTests {
-	/// D1,: an immediate retry that fails does not move the interval sequence: the next wait stays where the sequence has it.
+	///: an immediate retry that fails does not move the interval sequence: the next wait stays where the sequence has it.
 	func testAnImmediateRetryDoesNotMoveTheSequence() {
 		var book = BeamioGossipRetryBook()
 		let h = "0x" + String(repeating: "7", count: 64)

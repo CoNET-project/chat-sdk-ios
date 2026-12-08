@@ -5,9 +5,9 @@ import Foundation
 /// No key material, no signature, no event, no state change. They become real when the interface owner freezes the
 /// vectors and registries (matrix GAP-06, GAP-07, GAP-10, GAP-11, GAP-16, GAP-15, GAP-13, GAP-14).
 enum BeamioNotFrozenCommands {
-	/// C1 `historySign` (spec: the protocol root is never returned by the native SDK, so there is no bridge answer;
-	/// the derivation is internal, see BeamioNativeWallet.historyMaster), and the N1 to N4 signing commands (; registry drafts, not frozen).
-	/// W5 `signMessage` is not a bridge name, so it is not listed. C5 `deriveSubkeys` and W7 `ephemeralSign` are built
+	/// `historySign` (spec: the protocol root is never returned by the native SDK, so there is no bridge answer;
+	/// the derivation is internal, see BeamioNativeWallet.historyMaster), and the N1 to N4 signing commands (registry drafts, not frozen).
+	/// W5 `signMessage` is not a bridge name, so it is not listed. `deriveSubkeys` and W7 `ephemeralSign` are built
 	/// and are not listed here.
 	static let names: Set<String> = [
 		"historySign",

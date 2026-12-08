@@ -50,7 +50,7 @@ enum BeamioPGPRestoreCommands {
 		           internalFailure: failureClass)
 	}
 
-	/// A failed evaluation that keeps its fine name inside the SDK. The bridge gets no failureClass (J70, Q1): the page reads an
+	/// A failed evaluation that keeps its fine name inside the SDK. The bridge gets no failureClass: the page reads an
 	/// absent failureClass on a failed state as the generic failure row (nativePgpRestore.ts:96, 100, 103 read every value outside the
 	/// closed enum, and a missing one, as unavailable).
 	static func failedInternal(_ internalFailure: String, code: String) -> Evaluation {
@@ -161,7 +161,7 @@ enum BeamioPGPRestoreCommands {
 		guard BeamioChatPgpKeychain.recordState(eoa: eoa) != .unreadable else {
 			return ("not_ready", "undetermined")
 		}
-		// M1: a plain legacy record of this account is copied to its own account first (a copy only, nothing is deleted), so the comparison
+ // a plain legacy record of this account is copied to its own account first (a copy only, nothing is deleted), so the comparison
 		// below sees it, with its route and entries.
 		_ = BeamioChatPgpKeychain.load(eoa: eoa)
 		switch BeamioChatPgpKeychain.recordState(eoa: eoa) {

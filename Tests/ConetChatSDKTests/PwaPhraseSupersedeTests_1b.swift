@@ -70,7 +70,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: tag, count: 16), blob: Data(repeating: tag &+ 1, count: 48)))
 	}
 
-	/// D74续6 c2: beginSupersede does not copy the passcode record. The original bytes stay.
+	/// 续6 c2: beginSupersede does not copy the passcode record. The original bytes stay.
 	func testRetainedCopyEqualsTheOriginalBytes() throws {
 		let original = try passcodeBytes(0x63)
 		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
@@ -81,7 +81,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(records.readRecord(eoa: eoa), original)
 	}
 
-	/// D74续6 c2: repeated supersede marks still write no copy.
+	/// 续6 c2: repeated supersede marks still write no copy.
 	func testIdenticalBytesReuseTheExistingCopy() throws {
 		let original = try passcodeBytes(0x64)
 		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
@@ -93,7 +93,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(records.readRecord(eoa: eoa), original)
 	}
 
-	/// D74续6 c2: a copy-refusing adapter is not consulted. The sync succeeds and the old bytes stay.
+	/// 续6 c2: a copy-refusing adapter is not consulted. The sync succeeds and the old bytes stay.
 	func testFailedCopyWriteKeepsTheOldRecordAndRefusesTheSync() throws {
 		let original = try passcodeBytes(0x65)
 		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
@@ -108,7 +108,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(retainedCopies(), [])
 	}
 
-	/// D74续6 c2: a committed sync leaves the old passcode record in place and writes no retained copy.
+	/// 续6 c2: a committed sync leaves the old passcode record in place and writes no retained copy.
 	func testRetainedCopySurvivesACommittedSync() throws {
 		let original = try passcodeBytes(0x66)
 		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")

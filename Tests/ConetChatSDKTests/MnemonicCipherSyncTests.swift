@@ -125,7 +125,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertFalse(storedText.contains("fog spot notable"), "the plaintext is not stored")
 	}
 
-	/// J387 C: an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD bound to another account) is refused as unlock_failed and writes nothing.
+	/// C: an envelope the passcode does not open (a wrong passcode, a tampered ciphertext, an AAD bound to another account) is refused as unlock_failed and writes nothing.
 	/// A shape problem is bad_request, judged before any decryption, and writes nothing.
 	func testAnEnvelopeThePasscodeDoesNotOpenIsRefusedAndAShapeFailureWritesNothing() throws {
 		let before = store.rawAccounts
@@ -147,7 +147,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 	/// r1 (decision 2): the same bytes are idempotent; another envelope of the same address is saved beside the older one and made current.
 	/// pending ruling: a second valid v4 envelope of the same account is missing from the fixture (only MCF3-01 opens with the passcode); the upstream vector must supply it (see the note above).
 	func testTheSameBytesAreIdempotentAndOtherBytesWithoutAPasscodeAreSaved() throws {
-		throw XCTSkip("pending ruling: a second valid v4 envelope of the same account is missing from the fixture; the upstream vector must supply it (see the note above)")
+		throw XCTSkip("awaits a second valid v4 envelope for the same account in the fixture; the upstream vector must supply it")
 		// the original assertions are kept for the ruling:
 		// let e = try envelope("MCF3-01")
 		// _ = sync(["cipher": e, "passcode": passcode])
@@ -155,9 +155,9 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		// _ = sync(["cipher": e, "passcode": passcode])
 		// XCTAssertEqual(store.rawAccounts, first, "the same bytes change nothing")
 		// var other = e
-		// other["iv"] = Data(repeating: 9, count: 12).base64EncodedString()
+		// other["iv"] = Data(repeating: 9, count: 12).base64EncodedString
 		// XCTAssertTrue(isWritten(sync(["cipher": other, "passcode": passcode])))
-		// XCTAssertEqual(canonical(try XCTUnwrap(preread())["cipher"]), canonical(other), "the new envelope is current")
+		// XCTAssertEqual(canonical(try XCTUnwrap(preread)["cipher"]), canonical(other), "the new envelope is current")
 		// XCTAssertEqual(store.rawAccounts.keys.filter { $0.contains(".c.") }.count, 2, "the older version is kept beside it")
 	}
 
@@ -218,7 +218,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertEqual(read["error"] as? String, "untrusted_source", "the preread is refused the same way")
 	}
 
-	/// the credential fields: a field of another key is not refused; a phrase together with a cipher is a bad request (J429); a passcode of another type is absent
+	/// the credential fields: a field of another key is not refused; a phrase together with a cipher is a bad request; a passcode of another type is absent
 	func testCredentialFieldsAndShapes() throws {
 		let e = try envelope("MCF3-01")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode, "privateKeyArmor": "x"])), "a field of another key is not refused")
@@ -243,7 +243,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		}
 	}
 
-	/// the first sync after a passcode is set carries the passcode and is saved; a later sync of the same envelope without it is refused, and nothing is written (J387 C; J389)
+	/// the first sync after a passcode is set carries the passcode and is saved; a later sync of the same envelope without it is refused, and nothing is written (C;)
 	func testTheFirstSyncAfterASetCarriesThePasscodeAndALaterOneWithoutItIsRefused() throws {
 		let e = try envelope("MCF3-01")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode])), "the conversion is complete when the shell opened the envelope")
@@ -275,7 +275,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 	/// pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (see the note above), so the
 	/// upstream PWA must regenerate the vector (see the note above). The fixture file is not edited here.
 	func testMCF305AnEoaThatDiffersFromTheOpenedAccountIsPendingRuling() throws {
-		throw XCTSkip("pending upstream vector regeneration: the shared vector expects verify_failed for MCF3-05, but the envelope eoa is not compared (see the note above); upstream must regenerate the vector (see the note above)")
+		throw XCTSkip("awaits upstream regeneration of the shared vector: verify_failed for MCF3-05 is expected but the envelope eoa is not compared")
 		// the original assertions are kept for the ruling:
 		// let mismatch = sync(["cipher": try envelope("MCF3-05"), "passcode": passcode])
 		// XCTAssertEqual(errorCode(mismatch), "verify_failed", "the fixture's address-mismatch case")

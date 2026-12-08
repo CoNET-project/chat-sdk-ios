@@ -2,7 +2,7 @@ import XCTest
 @testable import ConetChatSDK
 
 /// In-memory doubles for the passcode record and hardware layers (test target only). Moved from the retired
-/// ShellPasscodeCoreTests with the same behaviour (D74续6). Synthetic data only; no Keychain.
+/// ShellPasscodeCoreTests with the same behaviour (续6). Synthetic data only; no Keychain.
 final class PasscodeMemRecords: BeamioPasscodeRecordStoring {
 	var values: [String: Data] = [:]
 	var failWrites = false

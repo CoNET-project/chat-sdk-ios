@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D16: ts_prov covers the local write path only. Inbound index records carry
+/// ts_prov covers the local write path only. Inbound index records carry
 /// no ts_prov (`unknown_inbound`) and are never corrections. The correction is T-60; the empty-sendId case is R-4.
 final class ChatLocalTsProvTests: XCTestCase {
 	private let account = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"

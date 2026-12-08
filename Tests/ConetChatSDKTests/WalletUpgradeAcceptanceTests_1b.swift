@@ -85,7 +85,7 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 
 	// MARK: - Group: native import
 
-	// J395 退役：testImportSuccessUnlocksTheWalletAndNoImportIsAskedAfterwards。以只给私钥后的导入成功为前提；只有私钥的账户不再导入。
+	// 退役：testImportSuccessUnlocksTheWalletAndNoImportIsAskedAfterwards。以只给私钥后的导入成功为前提；只有私钥的账户不再导入。
 
 	func testMalformedTextIsRefusedWithItsMessageAndStaysLocked() {
 		let outcome = BeamioNativeKeyImport.importPrivateKey(text: "not-a-key", expectedEoa: eoa, store: store)
@@ -104,8 +104,8 @@ final class WalletUpgradeAcceptanceTestsIndependent: XCTestCase {
 		XCTAssertFalse(canSign())
 	}
 
-	// J395 退役：testAnExistingKeyIsNeverOverwrittenByAnImport。以私钥导入的已存在应答为前提；不覆盖的不变式由
+	// 退役：testAnExistingKeyIsNeverOverwrittenByAnImport。以私钥导入的已存在应答为前提；不覆盖的不变式由
 	// BeamioNativeKeyImportTests_1b 的守卫用例覆盖（含已有记录的情形）。
-	// J395 退役：testAWriteFailureIsShownAsASaveErrorAndStaysLocked。以私钥导入的写入步骤为前提。
-	// J395 退役：testAFailedReadBackIsShownAsASaveErrorAndTheWriteIsDeleted。以私钥导入的写入与读回步骤为前提。
+	// 退役：testAWriteFailureIsShownAsASaveErrorAndStaysLocked。以私钥导入的写入步骤为前提。
+	// 退役：testAFailedReadBackIsShownAsASaveErrorAndTheWriteIsDeleted。以私钥导入的写入与读回步骤为前提。
 }

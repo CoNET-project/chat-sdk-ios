@@ -1,6 +1,6 @@
 import Foundation
 
-/// J71 and J72 (iOS): the history requests that wait for their end event. Pure: no module state and no clock, so the tests drive every end event
+/// and (iOS): the history requests that wait for their end event. Pure: no module state and no clock, so the tests drive every end event
 /// directly. Nothing here sets a time limit. A request is answered once (the first answer wins) and leaves the registry when it ends.
 /// Mirrors the Android `HistoryParkRegistry` (HistoryWarm.kt) in table r2.
 final class HistoryParkRegistry<Owner: AnyObject> {

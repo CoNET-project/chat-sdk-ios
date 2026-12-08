@@ -36,7 +36,7 @@ final class NativeSigningAfterImportTestsIndependent: XCTestCase {
 		super.tearDown()
 	}
 
-	// J395 退役：testTheImportedKeyIsReadBackAndSignsNatively。以只给私钥后的导入成功为前提；只有私钥的账户不再导入，
+	// 退役：testTheImportedKeyIsReadBackAndSignsNatively。以只给私钥后的导入成功为前提；只有私钥的账户不再导入，
 	// 因而不再以导入为签名前置。
 
 	func testAnAccountWithoutAStoredKeyCannotSign() {
