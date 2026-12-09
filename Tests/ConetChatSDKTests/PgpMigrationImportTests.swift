@@ -10,7 +10,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 
 	private let eoa = PgpMigrationTestSupport.eoa
 	private let account = PgpMigrationTestSupport.account
-	/// The PGP records (L, K and the scoped items) run on the in-memory injection store (dD4). The migration copy, its marker and the last code
+	/// The PGP records (L, K and the scoped items) run on the in-memory injection store. The migration copy, its marker and the last code
 	/// are written by `BeamioPgpMigrationImport.KeychainStore` straight to the Security store, so the tests read them from the Security fake.
 	private var defaultPgpStore: BeamioChatPgpKeyStoring!
 	private var pgp: MemoryBeamioChatPgpKeyStore!

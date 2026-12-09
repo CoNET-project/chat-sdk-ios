@@ -3,7 +3,7 @@ import XCTest
 
 /// Per-account PGP records: one record per `accountKey` (EOA and workspace). Two accounts on one
 /// device never overwrite each other, a read returns only the named account, and a delete removes only that account.
-/// Synthetic values only (marker strings, not key material). Runs on the injected in-memory store (`MemoryBeamioChatPgpKeyStore`, dD4).
+/// Synthetic values only (marker strings, not key material). Runs on the injected in-memory store (`MemoryBeamioChatPgpKeyStore`).
 /// The simulator test host has no Keychain entitlement (errSecMissingEntitlement, -34018), so the real Keychain round trip is left to the app-host
 /// integration build. The migration copy that one test needs is seeded in the Security fake, where the migration detection reads it.
 final class PGPAccountSeparationTests: SecurityFakeTestCase {
@@ -15,7 +15,7 @@ final class PGPAccountSeparationTests: SecurityFakeTestCase {
 	private let publicB = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-bob\n-----END PGP PUBLIC KEY BLOCK-----"
 	private let routeA = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-route-alice\n-----END PGP PUBLIC KEY BLOCK-----"
 
-	/// The PGP records run on the injected in-memory store (dD4); the default Security store is restored after each test.
+	/// The PGP records run on the injected in-memory store; the default Security store is restored after each test.
 	private var defaultPgpStore: BeamioChatPgpKeyStoring!
 	private var pgp: MemoryBeamioChatPgpKeyStore!
 
@@ -316,7 +316,7 @@ final class PGPAccountSeparationTests: SecurityFakeTestCase {
 
 	/// (spec): a pending migration (its copy N has no marker M, or N and M differ) refuses the write (not_ready). Nothing is
 	/// written, and the copy is not overwritten. The detection reads the migration copy from the Security store, so the test seeds a copy N
-	/// there with no marker M (dD4: the seed replaces the removed migration-pending hook).
+	/// there with no marker M (the seed replaces the removed migration-pending hook).
 	func testWriteLocalRefusesWhileTheMigrationIsPendingAndLeavesTheCopy() {
 		let copy = BeamioPgpMigrationImport.StagedRecord(
 			eoa: alice.lowercased(), privateArmor: Array(privateB.utf8), publicArmor: publicB, keyId: "keyB",

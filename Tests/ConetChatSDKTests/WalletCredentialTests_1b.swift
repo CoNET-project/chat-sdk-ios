@@ -204,8 +204,8 @@ final class WalletCredentialTestsIndependent: SecurityFakeTestCase {
 			wait(for: [drained], timeout: 2)
 			return (events.compactMap { $0["error"] as? String }.first, store.accesses - before)
 		}
-		_ = chat("noSuchCommandForD34", 9522)
-		let unknown = chat("noSuchCommandForD34", 9521)
+		_ = chat("noSuchCommandProbe", 9522)
+		let unknown = chat("noSuchCommandProbe", 9521)
 		let wallet = chat("walletCredential", 9520)
 		XCTAssertEqual(unknown.error, "unknown_command")
 		XCTAssertEqual(wallet.error, "unknown_command", "walletCredential is not on the chat command table")

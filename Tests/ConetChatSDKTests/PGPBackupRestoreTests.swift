@@ -49,7 +49,7 @@ final class PGPBackupRestoreTests: XCTestCase {
 	}
 
 	/// D-2: the vector note requires strict rejection on every platform. The backup with inserted line breaks is an invalid format.
-	func testDivergenceD2RejectsInsertedWhitespace() throws {
+	func testDivergenceRejectsInsertedWhitespace() throws {
 		let root = try vectors()
 		let divergences = try XCTUnwrap(root["divergences"] as? [[String: Any]])
 		let d2 = try XCTUnwrap(divergences.first { $0["id"] as? String == "D-2" })

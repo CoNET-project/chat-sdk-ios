@@ -6,7 +6,7 @@ import Security
 /// compiled into the product. It answers the four Keychain calls for the query shapes the PGP keychain uses: one item by service and account
 /// (kSecReturnData, kSecMatchLimitOne), every item of a service with its attributes (kSecMatchLimitAll), add, update and delete. Nothing reaches Security.
 ///
-/// Test-only fault knobs and a flat view (dD4; the four ported test files use them in place of the removed test hooks):
+/// Test-only fault knobs and a flat view (the four ported test files use them in place of the removed test hooks):
 /// - `unreadableAccounts`: a single read of these account names fails with errSecInteractionNotAllowed, as an unreadable item does.
 /// - `writeBudget` and `writeBudgetExemptFields`: nil is unlimited. N lets N successful writes of non-exempt items through; after that each
 ///   such add, update or delete fails with errSecIO. An exempt field is the part of an account name after its last "|".

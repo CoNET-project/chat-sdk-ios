@@ -25,7 +25,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		return (url, data, json)
 	}
 
-	func testSharedVectorBytesMatchAndroidD78() throws {
+	func testSharedVectorBytesMatchAndroid() throws {
 		let (_, data, _) = try sharedRoot()
 		XCTAssertEqual(data.count, 23_410)
 		let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
