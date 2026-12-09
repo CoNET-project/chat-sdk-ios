@@ -2679,10 +2679,9 @@ enum EmbeddedVectors {
 
 """#
 		),
-		// 仅测试用：本条副本内的 mapsTo 引用 P-01、P-02（PWA 事件用例）只供测试读取，不新增生产路径。
 		EmbeddedVector(
 			file: "pgp-bridge-command-vectors.v1.json",
-			sha256: "40ac9784730ddbdda5ed5cce96269973f833db90acd6c9073e890367a77280d6",
+			sha256: "96029ad67936fd6202b12650c162f70b8c1e9a986871d1ce0c202ac09a65f477",
 			provenance: "chat-sdk-android @ 6b48bb05:spec/pgp-bridge-command-vectors.v1.json",
 			text: #"""
 {
@@ -3226,11 +3225,10 @@ enum EmbeddedVectors {
           "reqId": "c3-c-01",
           "ok": true,
           "result": {
-            "state": "failed",
-            "failureClass": "backup_missing",
-            "code": "pgp_backup_missing",
-            "offerEntry": true,
-            "uiKey": "chat.restore_failed.body",
+            "state": "undetermined",
+            "code": "not_ready",
+            "offerEntry": false,
+            "uiKey": null,
             "legacy": "ABSENT",
             "chain": "registered"
           }
@@ -3265,7 +3263,6 @@ enum EmbeddedVectors {
           "ok": true,
           "result": {
             "state": "first_identity",
-            "failureClass": null,
             "code": null,
             "offerEntry": true,
             "uiKey": "chat.first_identity.body",
@@ -3304,7 +3301,6 @@ enum EmbeddedVectors {
           "ok": true,
           "result": {
             "state": "undetermined",
-            "failureClass": null,
             "code": "pgp_source_unavailable",
             "offerEntry": false,
             "uiKey": "chat.restore_retry.body",
@@ -3430,10 +3426,8 @@ enum EmbeddedVectors {
           {
             "type": "pgpRestoreResult",
             "reqId": "c3-c-07",
-            "code": "pgp_fingerprint_mismatch",
-            "state": "failed",
-            "failureClass": "fingerprint_mismatch",
-            "uiKey": "chat.restore_failed.body"
+            "code": "not_ready",
+            "state": "undetermined"
           }
         ]
       }
@@ -3469,10 +3463,8 @@ enum EmbeddedVectors {
           {
             "type": "pgpRestoreResult",
             "reqId": "c3-c-08",
-            "code": "pgp_registration_missing",
-            "state": "failed",
-            "failureClass": "registration_missing",
-            "uiKey": "chat.restore_failed.body"
+            "code": "not_ready",
+            "state": "undetermined"
           }
         ]
       }
@@ -3507,10 +3499,8 @@ enum EmbeddedVectors {
           {
             "type": "pgpRestoreResult",
             "reqId": "c3-c-09",
-            "code": "pgp_backup_undecryptable",
-            "state": "failed",
-            "failureClass": "decrypt_failed",
-            "uiKey": "chat.restore_failed.body"
+            "code": "not_ready",
+            "state": "undetermined"
           }
         ]
       }

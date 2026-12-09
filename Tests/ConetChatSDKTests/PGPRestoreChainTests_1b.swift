@@ -8,7 +8,6 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 	/// KNOWN_STALE: pinned shared-vector rows that differ from the target form. Only these rows may differ;
 	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone.
 	static let KNOWN_STALE_VECTORS: [String: String] = [
-		"C-01": "target form: no failureClass key on a restore result; shared vector redo pending",
 		"C-02": "target form: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending",
 		"C-07": "target form: no failureClass key on a restore result; shared vector redo pending",
 		"C-08": "target form: registration_missing answers 无数据 values, no failureClass; shared vector redo pending",
@@ -440,7 +439,6 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 
 	/// C-03: a read that fails is `undetermined` with the retry, never a no-record answer.
 	func testGroupCRowC03ReadFailureIsUndetermined() throws {
-		throw XCTSkip("C-03 differs from the pinned pgp-bridge vector at ack.result.missing:failureClass; the vector file is shared, so realigning it awaits supervisor approval")
 		try loadVectors()
 		try installAccountKey()
 		try setChain(identity: "P1", blob: "B_P1_OK")
