@@ -10,13 +10,13 @@ import Foundation
 public enum BeamioPwaWalletSyncEngine {
 	/// The request's `eoa` is optional and is not read: the account is the one the phrase derives. A caller that passes an `eoa` is not refused,
 	/// and the value is ignored. Nil leaves the key out of the request.
-	public static func pwaWalletSync(reqId: Int, seq: Int, eoa: String? = nil, phrase: String) -> [String: Any] {
-		answer(plaintextBody(reqId: reqId, seq: seq, eoa: eoa, phrase: phrase))
+	public static func pwaWalletSync(reqId: Int, eoa: String? = nil, phrase: String) -> [String: Any] {
+		answer(plaintextBody(reqId: reqId, eoa: eoa, phrase: phrase))
 	}
 
 	/// The plaintext request body. The `eoa` key is set only when a value is given; nil leaves the key out. Internal, for the body tests.
-	static func plaintextBody(reqId: Int, seq: Int, eoa: String?, phrase: String) -> [String: Any] {
-		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": reqId, "seq": NSNumber(value: seq), "phrase": phrase, "trustedOrigin": true]
+	static func plaintextBody(reqId: Int, eoa: String?, phrase: String) -> [String: Any] {
+		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": reqId, "phrase": phrase, "trustedOrigin": true]
 		if let eoa { body["eoa"] = eoa }
 		return body
 	}
@@ -24,13 +24,13 @@ public enum BeamioPwaWalletSyncEngine {
 	/// The passcode form of the sync (method Y): the account's v3 envelope and the six-digit passcode the page has just verified (nil: refused as bad_request, and nothing
 	/// is written). The envelope is verified with the passcode in memory only and stays the native record; a correct passcode readies the
 	/// session. Nothing here keeps or logs the passcode. The request's `eoa` is optional and is not read: the record is named by the envelope's account.
-	public static func pwaWalletSync(reqId: Int, seq: Int, eoa: String? = nil, cipher: [String: Any], passcode: String?) -> [String: Any] {
-		answer(cipherBody(reqId: reqId, seq: seq, eoa: eoa, cipher: cipher, passcode: passcode))
+	public static func pwaWalletSync(reqId: Int, eoa: String? = nil, cipher: [String: Any], passcode: String?) -> [String: Any] {
+		answer(cipherBody(reqId: reqId, eoa: eoa, cipher: cipher, passcode: passcode))
 	}
 
 	/// The passcode request body. The `eoa` key is set only when a value is given; `passcode` only when given. Internal, for the body tests.
-	static func cipherBody(reqId: Int, seq: Int, eoa: String?, cipher: [String: Any], passcode: String?) -> [String: Any] {
-		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": reqId, "seq": NSNumber(value: seq), "cipher": cipher, "trustedOrigin": true]
+	static func cipherBody(reqId: Int, eoa: String?, cipher: [String: Any], passcode: String?) -> [String: Any] {
+		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": reqId, "cipher": cipher, "trustedOrigin": true]
 		if let eoa { body["eoa"] = eoa }
 		if let passcode { body["passcode"] = passcode }
 		return body

@@ -1260,12 +1260,12 @@ final class PwaPhraseOverwriteTests: XCTestCase {
 	// IOS-SHELL-BRIDGE-01: the public engine entry returns one bare ack; the shell wraps it, the SDK never does.
 	func testTheEngineEntryReturnsABareAck() {
 		seed(phraseA)
-		let answer = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 11, seq: 1000, eoa: account(phraseB).eoa, phrase: phraseB)
+		let answer = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 11, eoa: account(phraseB).eoa, phrase: phraseB)
 		XCTAssertEqual(answer["type"] as? String, "ack")
 		XCTAssertEqual(answer["reqId"] as? Int, 11)
 		XCTAssertNil(answer["chatModuleEvent"], "no wrapper")
 		XCTAssertEqual(syncResult(answer), "updated")
-		let again = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 12, seq: 1001, eoa: account(phraseB).eoa, phrase: phraseB)
+		let again = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 12, eoa: account(phraseB).eoa, phrase: phraseB)
 		XCTAssertEqual(syncResult(again), "idempotent", "the same account with the same phrase answers idempotent")
 		let preread = BeamioPwaWalletSyncEngine.nativeMnemonicPreread(reqId: 13, seq: 1002)
 		XCTAssertEqual(preread["type"] as? String, "ack")

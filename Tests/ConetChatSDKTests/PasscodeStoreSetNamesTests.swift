@@ -65,18 +65,18 @@ final class PasscodeStoreSetNamesTests: XCTestCase {
 	/// New: the first phrase of the device, and the key it signs with.
 	func testPwaWalletSyncWritesThroughTheProductStoreAndTheAccountSigns() {
 		let a = ValidTestAccounts.accountA
-		let first = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_001, seq: 1, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)
+		let first = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_001, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)
 		XCTAssertEqual(syncState(first), "updated", "the set is written and read back through the product store")
 		XCTAssertEqual(store.read(eoa: a.eoa), a.key, "the key is derived from the set")
-		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_002, seq: 2, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)), "idempotent")
+		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_002, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)), "idempotent")
 		assertSignsAs(a, "new")
 	}
 
 	/// Overwrite upgrade: a different phrase moves `mnemonic.current` to the new set, and the new account signs.
 	func testAnOverwriteUpgradeThroughTheProductStoreMovesTheAccount() {
 		let a = ValidTestAccounts.accountA, b = ValidTestAccounts.accountB
-		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_011, seq: 1, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)), "updated")
-		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_012, seq: 2, eoa: b.eoa, phrase: ValidTestAccounts.phraseB)), "updated", "the second account is written")
+		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_011, eoa: a.eoa, phrase: ValidTestAccounts.phraseA)), "updated")
+		XCTAssertEqual(syncState(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 910_012, eoa: b.eoa, phrase: ValidTestAccounts.phraseB)), "updated", "the second account is written")
 		XCTAssertEqual(store.read(eoa: b.eoa), b.key)
 		XCTAssertEqual(store.read(eoa: a.eoa), a.key, "the old set stays: nothing is deleted")
 		assertSignsAs(b, "overwrite")

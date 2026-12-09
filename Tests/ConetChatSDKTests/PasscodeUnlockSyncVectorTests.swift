@@ -560,16 +560,16 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	/// The public entry of the passcode form (the shell's seam): the same answers as the internal path, with the passcode optional.
 	func testThePublicEngineEntryCarriesTheCipherAndThePasscode() {
 		let env = envelope()
-		let mirror = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, seq: 1, eoa: syn.eoa, cipher: env, passcode: nil)
+		let mirror = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, eoa: syn.eoa, cipher: env, passcode: nil)
 		XCTAssertEqual(mirror["error"] as? String, "bad_request", "without a passcode the mirror is refused")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 		let before = storeHash()
-		let wrong = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 2, seq: 2, eoa: syn.eoa, cipher: env, passcode: "000000")
+		let wrong = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 2, eoa: syn.eoa, cipher: env, passcode: "000000")
 		XCTAssertEqual(result(wrong)["stored"] as? Bool, true, "decision 2: the wrong passcode is saved")
-		let right = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, seq: 3, eoa: syn.eoa, cipher: env, passcode: syn.passcode)
+		let right = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, eoa: syn.eoa, cipher: env, passcode: syn.passcode)
 		assertOkUnlocked(right, "public entry")
 		XCTAssertEqual(storeHash(), before, "nothing written by the wrong or the right passcode on the same envelope")
-		XCTAssertEqual(result(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 4, seq: 4, eoa: ValidTestAccounts.accountB.eoa, cipher: env, passcode: syn.passcode))["code"] as? String, "ok",
+		XCTAssertEqual(result(BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 4, eoa: ValidTestAccounts.accountB.eoa, cipher: env, passcode: syn.passcode))["code"] as? String, "ok",
 		               "an eoa that is not the envelope's is not judged (r2, decision 9)")
 	}
 

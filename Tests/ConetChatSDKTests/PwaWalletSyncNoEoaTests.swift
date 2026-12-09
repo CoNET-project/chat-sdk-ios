@@ -136,26 +136,30 @@ final class PwaWalletSyncNoEoaTests: XCTestCase {
 
 	/// The plaintext request body has no `eoa` key when no value is given (the engine builds it; the public entry sends it as is).
 	func testTheEngineBodyHasNoEoaKeyWhenNoEoaIsGiven() {
-		let plain = BeamioPwaWalletSyncEngine.plaintextBody(reqId: 1, seq: 1, eoa: nil, phrase: phrase)
+		let plain = BeamioPwaWalletSyncEngine.plaintextBody(reqId: 1, eoa: nil, phrase: phrase)
 		XCTAssertFalse(plain.keys.contains("eoa"), "plaintext keys: \(plain.keys.sorted())")
-		let cipher = BeamioPwaWalletSyncEngine.cipherBody(reqId: 1, seq: 1, eoa: nil, cipher: ["v": 4], passcode: passcode)
+		let cipher = BeamioPwaWalletSyncEngine.cipherBody(reqId: 1, eoa: nil, cipher: ["v": 4], passcode: passcode)
 		XCTAssertFalse(cipher.keys.contains("eoa"), "cipher keys: \(cipher.keys.sorted())")
 	}
 
 	/// A given `eoa` is carried in the request body, empty included; the engine does not judge it.
 	func testTheEngineBodyCarriesAGivenEoa() {
-		XCTAssertEqual(BeamioPwaWalletSyncEngine.plaintextBody(reqId: 1, seq: 1, eoa: otherEoa, phrase: phrase)["eoa"] as? String, otherEoa)
-		XCTAssertEqual(BeamioPwaWalletSyncEngine.cipherBody(reqId: 1, seq: 1, eoa: "", cipher: ["v": 4], passcode: passcode)["eoa"] as? String, "")
+		let plain = BeamioPwaWalletSyncEngine.plaintextBody(reqId: 1, eoa: otherEoa, phrase: phrase)
+			XCTAssertEqual(plain["eoa"] as? String, otherEoa)
+			XCTAssertNil(plain["seq"], "the plaintext body carries no seq key")
+		let cipher = BeamioPwaWalletSyncEngine.cipherBody(reqId: 1, eoa: "", cipher: ["v": 4], passcode: passcode)
+			XCTAssertEqual(cipher["eoa"] as? String, "")
+			XCTAssertNil(cipher["seq"], "the cipher body carries no seq key")
 	}
 
 	/// The public plaintext entry: a given `eoa` is not read. The answer and the records are the same as without it.
 	func testThePublicPlaintextEntryIgnoresAGivenEoa() throws {
 		let eoa = try derivedEoa()
-		let withEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, seq: 1, eoa: otherEoa, phrase: phrase)
+		let withEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, eoa: otherEoa, phrase: phrase)
 		XCTAssertEqual(withEoa["ok"] as? Bool, true, "\(withEoa)")
 		let keysWithEoa = Set(store.rawAccounts.keys)
 		freshDevice()
-		let withoutEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, seq: 1, phrase: phrase)
+		let withoutEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, phrase: phrase)
 		XCTAssertEqual(canonical(withoutEoa), canonical(withEoa), "the same answer with and without the field")
 		XCTAssertEqual(Set(store.rawAccounts.keys), keysWithEoa, "the same records under the same account")
 		XCTAssertEqual(preread()?["eoa"] as? String, eoa)
@@ -164,11 +168,11 @@ final class PwaWalletSyncNoEoaTests: XCTestCase {
 	/// The public cipher entry: an empty `eoa` is not read; the answer and the records are the same as without it.
 	func testThePublicCipherEntryWithAnEmptyEoaAnswersAsWithoutOne() throws {
 		let envelope = try v4(phrase, passcode: passcode)
-		let withEmpty = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, seq: 3, eoa: "", cipher: envelope, passcode: passcode)
+		let withEmpty = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, eoa: "", cipher: envelope, passcode: passcode)
 		XCTAssertEqual(withEmpty["ok"] as? Bool, true, "\(withEmpty)")
 		let keysWithEmpty = Set(store.rawAccounts.keys)
 		freshDevice()
-		let withoutEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, seq: 3, cipher: envelope, passcode: passcode)
+		let withoutEoa = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 3, cipher: envelope, passcode: passcode)
 		XCTAssertEqual(canonical(withoutEoa), canonical(withEmpty), "the same answer with and without the field")
 		XCTAssertEqual(Set(store.rawAccounts.keys), keysWithEmpty, "the same records under the same account")
 	}
