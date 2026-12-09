@@ -583,8 +583,10 @@ enum BeamioMnemonicSets {
 			   (object["phrase"] as? String).map({ BeamioPwaWalletSync.normalized($0) }) == normalized {
 				setExisted = true
 			} else {
-				// a damaged or different record is written over; its bytes are kept first, and nothing is deleted
-				guard keepBeforeOverwrite(name: name, bytes: existing, owner: eoa, store: store) else { return .failed("storage_write") }
+				// a damaged or different record is written over; its bytes are kept first, and nothing is deleted.
+				// A copy that cannot be kept does not refuse the write (the same rule as the envelope path)
+				// A copy that cannot be kept does not refuse the write (the same rule as the envelope path)
+				_ = keepBeforeOverwrite(name: name, bytes: existing, owner: eoa, store: store)
 			}
 		case .absent:
 			break

@@ -205,6 +205,24 @@ final class MnemonicKeptCopyOwnerTests: SecurityFakeTestCase {
 		XCTAssertTrue(keptNames(of: eoa).isEmpty, "no copy is written for the locked owner")
 	}
 
+	/// A damaged set whose copy name already holds other bytes cannot be kept; the save still writes the set (the envelope rule).
+	func testADamagedSetIsWrittenWhenItsCopyNameHoldsOtherBytes() throws {
+		let (phrase, eoa) = try account(seed: 0x3A)
+		XCTAssertEqual(syncPlainAnswer(phrase)["ok"] as? Bool, true)
+		let name = BeamioMnemonicSets.setName(eoa)
+		let damaged = Data("damaged set with a kept copy of other bytes".utf8)
+		XCTAssertTrue(legacy.rawWrite(account: name, bytes: damaged))
+		XCTAssertTrue(BeamioMnemonicSets.keepBeforeOverwrite(name: name, bytes: damaged, owner: eoa, store: store))
+		let copy = try XCTUnwrap(keptNames(of: eoa).first)
+		XCTAssertTrue(legacy.rawWrite(account: copy, bytes: Data("other bytes under the copy name".utf8)))
+		XCTAssertFalse(BeamioMnemonicSets.keepBeforeOverwrite(name: name, bytes: damaged, owner: eoa, store: store))
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: phrase, store: store, utc: "2026-12-06T16:00:00Z"), .updated,
+		               "a copy that cannot be kept does not refuse the write")
+		XCTAssertNotEqual(legacy.rawRead(account: name), .present(damaged), "the write replaces the damaged set")
+		XCTAssertEqual(BeamioMnemonicSets.save(phrase: phrase, store: store, utc: "2026-12-06T16:00:00Z"), .idempotent,
+		               "the second save writes nothing")
+	}
+
 	func testACopyNamedForALockedAccountCannotBeBorrowedByAnotherAccount() throws {
 		let (_, locked) = try account(seed: 0x37)
 		let (_, other) = try account(seed: 0x38)
