@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// The mnemonic set store as files (SPEC-v5 section 8.1). Synthetic phrases and envelopes only. No reader uses this store yet.
+/// The mnemonic set store as files. Synthetic phrases and envelopes only. No reader uses this store yet.
 final class MnemonicFileStoreTests_1b: XCTestCase {
 	private let eoaA = "0xd49251e1e9f4d4d5bac808861fa4ce23053c986f"
 	private let phraseA = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"

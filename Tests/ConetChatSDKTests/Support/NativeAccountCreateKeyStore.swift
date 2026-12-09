@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-// Batch 4 part 2 (verbatim from NativeAccountCreateKeyStore, top-level).
+// Copied verbatim from NativeAccountCreateKeyStore (top level).
 final class NativeAccountCreateKeyStore: BeamioChatMnemonicKeyStoring {
 	var mnemonic = TestMnemonicItems()
 	func itemState(_ kind: BeamioChatWalletItemKind, eoa: String) -> BeamioChatItemState {

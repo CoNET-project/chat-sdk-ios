@@ -4,7 +4,7 @@ import Security
 
 /// The Keychain calls of the PGP keychain, as a storage protocol (internal). The product store `BeamioChatPgpSecItemStore` forwards
 /// each call to Security unchanged. A test target injects an in-memory store through `BeamioChatPgpKeychain.keyStore` with `@testable`.
-/// There is no `#if` and no QA flag: the default is the real Keychain. Same pattern as `BeamioChatWalletKeyStoring`.
+/// There is no compile-time condition: the default is the real Keychain. Same pattern as `BeamioChatWalletKeyStoring`.
 protocol BeamioChatPgpKeyStoring {
 	func add(_ attributes: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus
 	func copyMatching(_ query: CFDictionary, _ result: UnsafeMutablePointer<CFTypeRef?>?) -> OSStatus

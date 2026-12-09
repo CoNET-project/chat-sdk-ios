@@ -94,7 +94,7 @@ final class InFlightLockTests: XCTestCase {
 		}
 	}
 
-	/// J75: a `pgpRestore` that passed its gate sends `accepted` once, before the read. A lock that comes while the read is held
+	/// A `pgpRestore` that passed its gate sends `accepted` once, before the read. A lock that comes while the read is held
 	/// then gives one `pgpRestoreResult` with `cancelled`. It carries no data and writes nothing locally.
 	func testAPGPRestoreLockedInFlightIsCancelledByTheLock() {
 		let restore = arrangeUnlocked()
@@ -126,7 +126,7 @@ final class InFlightLockTests: XCTestCase {
 		XCTAssertEqual(events.first?["ok"] as? Bool, true)
 		XCTAssertEqual((events.first?["result"] as? [String: Any])?["accepted"] as? Bool, true)
 		XCTAssertEqual(events.last?["type"] as? String, "pgpRestoreResult")
-		// J75 (spec C-28): a lock in flight cancels the restore. One result with code `cancelled` only: no state, no uiKey, no data.
+		// Spec C-28: a lock in flight cancels the restore. One result with code `cancelled` only: no state, no uiKey, no data.
 		XCTAssertEqual(events.last?["type"] as? String, "pgpRestoreResult")
 		XCTAssertEqual(events.last?["code"] as? String, "cancelled")
 		XCTAssertEqual(Set((events.last ?? [:]).keys), ["type", "reqId", "code"])

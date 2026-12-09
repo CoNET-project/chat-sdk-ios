@@ -645,7 +645,7 @@ final class RestoreRouteReadinessTests: XCTestCase {
 	}
 
 	/// A prepared key kept without a run (route-only ruling, r4) is not a conflict with a run: P-G gives no basis for `busy` here, so the restore is
-	/// `not_ready` as without a pending key. This pins the second `busy` trigger that d051f73 removed (PM-DECISION-ios-route-source-20261204, section 4).
+	/// `not_ready` as without a pending key. This pins the second `busy` trigger that d051f73 removed.
 	/// The pending key is kept untouched.
 	func testAPendingKeyWithoutARunIsNotReadyNotBusy() {
 		let pending = BeamioChatPgpKeychain.PendingIdentity(privateArmor: FirstIdentityWorld.privateA, publicArmor: FirstIdentityWorld.publicA,

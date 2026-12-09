@@ -13,10 +13,10 @@ final class ExistingAccountNoRegisteredEventTests: XCTestCase {
 		BeamioConetChatModule.firstIdentityStatusForTests = []
 		// the account is ready in this test (G2): the gate is open, the run is the real one
 		BeamioFirstIdentityScheduler.gate = { _ in true }
-		// a live session of the account (J72): kick captures its owner only with one (captureFirstIdentityOwner)
+		// a live session of the account: kick captures its owner only with one (captureFirstIdentityOwner)
 		NativeAccountPointerIsolation.begin()
 		BeamioConetChatSignBroker.setSignerEoa(FirstIdentityWorld.eoa)
-		// the account must have a mnemonic record (recordAccount, hasRecord reads the item only): a placeholder item in a memory store (J72)
+		// the account must have a mnemonic record (recordAccount, hasRecord reads the item only): a placeholder item in a memory store
 		savedKeyStoreForFixture = BeamioNativeWallet.keyStore
 		let fixtureStore = MemoryNativeKeyStore()
 		XCTAssertTrue(fixtureStore.writeItem(.mnemonic, eoa: FirstIdentityWorld.eoa, value: Data("synthetic-placeholder".utf8)))

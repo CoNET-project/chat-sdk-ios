@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-///SPEC-v2 section 2 steps 5 and 6, section 4 I1. The conditions that refused an envelope write before (the old code) now overwrite: the answer is
+/// The conditions that refused an envelope write before (the old code) now overwrite: the answer is
 /// `updated`. One exception is kept on purpose: a pointer that cannot be confirmed answers `storage_write` and is not rolled back (the record stays).
 /// Synthetic phrase and passcode only.
 final class PwaCipherWriteRefusalTests: XCTestCase {

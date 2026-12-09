@@ -1,7 +1,7 @@
 import Foundation
 
-/// The mnemonic set store as files (SPEC-v5 section 8.1), aligned with the Android `mnemonic_sets_v1` store. I2-1 hardens it (one process-wide write lock, unique
-/// temp names, fsync before a move, a marker that cannot be released fails the write); no reader uses it yet. The readers switch in I2-2.
+/// The mnemonic set store as files, aligned with the Android `mnemonic_sets_v1` store. It is hardened (one process-wide write lock, unique
+/// temp names, fsync before a move, a marker that cannot be released fails the write); no reader uses it yet. The readers switch in a later step.
 ///
 /// Files, in one directory under Application Support:
 /// - `set.<eoa>.plain.<n>.v1`: the normalized phrase as text (PLAIN).
@@ -289,7 +289,7 @@ struct BeamioMnemonicFileStore {
 	}
 }
 
-/// The seam by which a keychain store names its mnemonic-set directory (I2-1). It is not a bridge command and not an environment switch: the production path
+/// The seam by which a keychain store names its mnemonic-set directory. It is not a bridge command and not an environment switch: the production path
 /// uses it too. nil means the directory cannot be opened; a reader then answers unreadable and never falls back to the keychain.
 protocol BeamioMnemonicFileProviding {
 	var mnemonicFiles: BeamioMnemonicFileStore? { get }

@@ -1,7 +1,7 @@
 import Foundation
 @testable import ConetChatSDK
 
-/// Batch 4 part 2, test target only. The PGP keychain's test memory (BeamioChatPgpKeychain.memory) is not in Sources. These helpers reach the
+/// Test target only. The PGP keychain's test memory (BeamioChatPgpKeychain.memory) is not in Sources. These helpers reach the
 /// same records through the Security fake, where the product keeps them: the generic-password service of the PGP keychain, account -> value.
 /// Used only by tests that run under SecurityFakeTestCase.
 enum PgpKeychainFake {

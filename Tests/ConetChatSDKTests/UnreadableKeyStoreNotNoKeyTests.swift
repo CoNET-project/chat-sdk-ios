@@ -91,7 +91,7 @@ private final class BeamioNativeWalletTestsEmptyStore: BeamioChatWalletKeyStorin
 
 /// The batch vector v2 (v189 section 209): BR2-01 and BR2-02 (unreadable, no pointer: not_ready with the three fields), BR2-03 (SS-32: no_key), BR2-04 (VR-17).
 /// Each case is read from the file; its state is set up; the ack the SDK sends is compared with the case's `expect`. BR2-05 and BR2-06 are pending Android qa.8.
-final class BatchRulingsV2VectorTests: XCTestCase {
+final class RulingsV2VectorTests: XCTestCase {
 	private final class Unlistable: BeamioChatWalletKeyStoring {
 		func write(eoa: String, key: Data) -> Bool { false }
 		func read(eoa: String) -> Data? { nil }
@@ -140,7 +140,7 @@ final class BatchRulingsV2VectorTests: XCTestCase {
 		return ack
 	}
 
-	func testTheV2CasesOfTheBatchRulings() throws {
+	func testTheV2CasesOfTheRulings() throws {
 		let data = try BundledVectorFile.data(resource: "batch-rulings-unreadable-nokey-ss32-vr17.v2")
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])

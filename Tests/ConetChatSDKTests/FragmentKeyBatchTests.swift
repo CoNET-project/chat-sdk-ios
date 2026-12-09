@@ -76,8 +76,8 @@ final class FragmentKeyBatchTests: XCTestCase {
 		)
 	}
 
-	/// D-04 and D-05: the production derivation gives the vector keys.
-	func testD04AndD05MatchTheProductionDerivation() throws {
+	/// The production derivation gives the vector keys.
+	func testMatchTheProductionDerivation() throws {
 		let c = try chain()
 		let d04 = try expectOf(c.cases, "D-04")
 		XCTAssertEqual(d04["prevCid"] as? String, c.genesisCid, "fragment 0 is keyed on the genesis CID (25.43.5)")
@@ -89,7 +89,7 @@ final class FragmentKeyBatchTests: XCTestCase {
 	}
 
 	/// D-11 (T-373): 64 pairs derive, in input order, each to its vector key.
-	func testD11BatchOf64DerivesInInputOrder() throws {
+	func testBatchOf64DerivesInInputOrder() throws {
 		let c = try chain()
 		let expect = try expectOf(c.cases, "D-11")
 		let batch = try pairs(expect)
@@ -103,7 +103,7 @@ final class FragmentKeyBatchTests: XCTestCase {
 	}
 
 	/// D-12 (T-374): 65 pairs are refused as a whole with `batch_too_large`. Nothing is truncated or derived.
-	func testD12BatchOf65IsRefusedAsAWhole() throws {
+	func testBatchOf65IsRefusedAsAWhole() throws {
 		let c = try chain()
 		let expect = try expectOf(c.cases, "D-12")
 		XCTAssertEqual(expect["maxBatch"] as? Int, BeamioFragmentKeys.maxBatch)
@@ -117,7 +117,7 @@ final class FragmentKeyBatchTests: XCTestCase {
 	}
 
 	/// D-13 (T-375): no pairs is `bad_batch`, and no key is derived.
-	func testD13EmptyBatchIsBadBatch() throws {
+	func testEmptyBatchIsBadBatch() throws {
 		let c = try chain()
 		let expect = try expectOf(c.cases, "D-13")
 		XCTAssertEqual(expect["batchSize"] as? Int, 0)

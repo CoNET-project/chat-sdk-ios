@@ -90,7 +90,7 @@ final class MnemonicCipherSyncTests: XCTestCase {
 
 	private var storedText: String { String(describing: store.rawAccounts.values.map { String(decoding: $0, as: UTF8.self) }) }
 
-	/// J387 C and J389, with 冷启动唯一变量 (Peter 2026-12-06): the passcode state is synced with its passcode. Without a passcode the envelope is refused as bad_request, and nothing is written.
+	/// The passcode state is synced with its passcode. Without a passcode the envelope is refused as bad_request, and nothing is written.
 	func testWithoutAPasscodeTheEnvelopeIsRefusedAndNothingIsWritten() throws {
 		let before = store.rawAccounts
 		let answer = sync(["cipher": try envelope("MCF3-01")])
@@ -224,8 +224,8 @@ final class MnemonicCipherSyncTests: XCTestCase {
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode, "privateKeyArmor": "x"])), "a field of another key is not refused")
 		XCTAssertTrue(isWritten(sync(["cipher": e, "passcode": passcode, "mnemonicPhrase": "x"])), "a field of another key is not refused")
 		let before = store.rawAccounts
-		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": passcode, "phrase": phraseA])), "bad_request", "J429: a phrase beside a cipher is refused")
-		XCTAssertEqual(store.rawAccounts, before, "J429: nothing is written")
+		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": passcode, "phrase": phraseA])), "bad_request", "a phrase beside a cipher is refused")
+		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
 		XCTAssertEqual(errorCode(sync(["cipher": e, "passcode": 482913])), "bad_request", "a passcode of another type is absent, so the envelope is refused as bad_request")
 		XCTAssertEqual(store.rawAccounts, before, "nothing is written")
 		XCTAssertEqual(errorCode(sync(["cipher": "not an object"])), "bad_request", "the shape is still judged")

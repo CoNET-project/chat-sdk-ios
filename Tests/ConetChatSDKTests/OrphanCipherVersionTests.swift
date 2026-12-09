@@ -43,7 +43,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 	private lazy var theEnvelope: [String: Any] = BeamioMnemonicCipherV3.sealForTests(phrase: syn.phrase, passcode: Array(syn.passcode.utf8), eoa: syn.eoa)!
 	private func envelope() -> [String: Any] { theEnvelope }
 
-	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped).
+	/// The setup of a stored envelope it is written with its passcode, then the account is locked again (the held key is dropped).
 	@discardableResult
 	private func storeLocked(_ body: [String: Any], passcode: String? = nil) -> [String: Any] {
 		var full = body
@@ -173,7 +173,7 @@ final class OrphanCipherVersionTests: XCTestCase {
 		XCTAssertEqual(code, .alreadyExists, "OV-04")
 	}
 
-	/// 冷启动唯一变量 (Peter 2026-12-06): another envelope of the same account without a passcode is refused as bad_request, beside the orphan; nothing is written.
+	/// Another envelope of the same account without a passcode is refused as bad_request, beside the orphan; nothing is written.
 	func testADifferentEnvelopeWithoutAPasscodeIsRefused() {
 		makeOrphan()
 		var other = envelope()

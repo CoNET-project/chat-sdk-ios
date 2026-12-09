@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J1: a storage-derived lock during a run ends the run and drops the account's signer. Test build only: the run
+/// A storage-derived lock during a run ends the run and drops the account's signer. Test build only: the run
 /// is marked without the native gate, so the stop path is exercised. The loop's own check (`storageDerivedLocked`) is covered by
 /// WalletLayerGateTests; the loop itself cannot run while the gate is closed (see the receipt).
 final class ListenStorageLockTests: XCTestCase {

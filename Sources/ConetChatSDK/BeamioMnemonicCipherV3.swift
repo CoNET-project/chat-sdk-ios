@@ -10,7 +10,7 @@ enum BeamioMnemonicCipherV3 {
 	static let kdfLabel = "argon2id/m=32768/t=3/p=1/dkLen=32"
 	static let algorithm = "AES-256-GCM"
 	static let aadPrefix = "beamio-mnemonic-cipher-v3|argon2id-aes256gcm|"
-	/// V4 (SPEC-v2 section 1.3): no `eoa` field and no address in the AAD; the account is the one the decrypted phrase derives. V3 stays readable.
+	/// V4: no `eoa` field and no address in the AAD; the account is the one the decrypted phrase derives. V3 stays readable.
 	static let versionV4 = 4
 	static let aadV4 = "beamio-mnemonic-cipher-v4|argon2id-aes256gcm"
 	private static let fields: Set<String> = ["v", "mode", "eoa", "kdf", "salt", "iv", "alg", "ct"]
@@ -88,7 +88,7 @@ enum BeamioMnemonicCipherV3 {
 		      var plain = try? AES.GCM.open(box, using: SymmetricKey(data: key), authenticating: Data(aad(envelope).utf8))
 		else { return .unlockFailed }
 		defer { BeamioNativeWallet.wipe(&plain) }
- // (SPEC-v2 section 1.3, step 3): the phrase must be a valid mnemonic; the account is the one it derives. No address is compared:
+ // The phrase must be a valid mnemonic; the account is the one it derives. No address is compared:
 		// the V3 `eoa` only names the AAD, and the record is named by the derived account.
 		guard let phrase = String(data: plain, encoding: .utf8), var derived = BeamioPwaWalletSync.derivedAccount(phrase: phrase) else { return .verifyFailed }
 		defer { BeamioNativeWallet.wipe(&derived.key) }

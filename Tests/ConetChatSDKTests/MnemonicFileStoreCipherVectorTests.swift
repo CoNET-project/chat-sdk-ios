@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// I2-1 gate (store rule 2): the ciphertext the file store writes is `BeamioMnemonicCipherV3.Envelope.canonical` byte for byte. Checked on the shared mnemonic
+/// Store gate (store rule 2): the ciphertext the file store writes is `BeamioMnemonicCipherV3.Envelope.canonical` byte for byte. Checked on the shared mnemonic
 /// cipher vector `mnemonic-cipher-format.v4.json`, which is read and not edited. Test only; no product code is added for the test.
 final class MnemonicFileStoreCipherVectorTests: XCTestCase {
 	private func vectorEnvelopes() throws -> [(id: String, object: [String: Any])] {

@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6: `wallet.passcode.v1` is absent from hello. The constant remains so absence can be asserted.
+/// `wallet.passcode.v1` is absent from hello. The constant remains so absence can be asserted.
 final class ShellPasscodeCapabilityTests: XCTestCase {
 	func testHelloOmitsTheRetiredPasscodeCapability() {
 		XCTAssertEqual(BeamioConetChatProtocol.passcodeCapability, "wallet.passcode.v1")

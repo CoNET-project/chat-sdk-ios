@@ -2,7 +2,7 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// D74续6 c2: a plaintext mnemonic sync is accepted while an old passcode record is still present. The record bytes stay.
+/// A plaintext mnemonic sync is accepted while an old passcode record is still present. The record bytes stay.
 /// Synthetic accounts and task-unique Keychain namespaces only.
 final class PwaPhraseSupersedeTests: XCTestCase {
 	private var savedStore: BeamioChatWalletKeyStoring!

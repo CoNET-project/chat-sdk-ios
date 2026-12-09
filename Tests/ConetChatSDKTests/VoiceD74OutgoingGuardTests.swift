@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// 续7 (PM 2026-12-06, after the review; cross finding). Outgoing voice guard parity with Android `VoiceV4OutgoingGuard`,
+/// Outgoing voice guard parity with Android `VoiceV4OutgoingGuard`,
 /// the four voice-bubble wire shapes, control and accept admission with a checksum outer address, and the init clear policy.
 /// Synthetic addresses, and the shared offer/accept wire vector only.
 final class VoiceD74OutgoingGuardTests: XCTestCase {

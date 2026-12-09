@@ -76,7 +76,7 @@ typealias SecKeyCreateRandomKeyFunction = @convention(c) (CFDictionary, UnsafeMu
 
 /// The replacement functions. Each one is a C-convention closure without captures, as the rebinding requires.
 enum SecurityFakeFunctions {
-	/// Batch 3c: the enumeration query (kSecMatchLimitAll) of one generic-password service, as the product lists its items. Rows carry the
+	/// The enumeration query (kSecMatchLimitAll) of one generic-password service, as the product lists its items. Rows carry the
 	/// account (kSecReturnAttributes) or the bytes (kSecReturnData). An empty listing is errSecItemNotFound, as in the Keychain.
 	/// Fidelity (batch 3c, see stage2/fidelity-notes-3c.txt): only kSecMatchLimitAll enumeration of a service (optional kSecAttrAccount filter);
 	/// kSecUseAuthenticationUI and sync attributes are ignored. Every SecurityFakeTestCase case sees this listing.
@@ -242,12 +242,12 @@ extension SecurityFakeStore {
 }
 
 extension SecurityFakeStore {
-	/// Batch 4 part 2 (tests only): writes one generic-password item of the fake store (the product's `service|account` key).
+	/// Tests only: writes one generic-password item of the fake store (the product's `service|account` key).
 	static func putGeneric(service: String, account: String, value: Data) {
 		withItems { items in items["\(service)|\(account)"] = value }
 	}
 
-	/// Batch 4 part 2 (tests only): removes one generic-password item of the fake store.
+	/// Tests only: removes one generic-password item of the fake store.
 	static func removeGeneric(service: String, account: String) {
 		withItems { items in items["\(service)|\(account)"] = nil }
 	}

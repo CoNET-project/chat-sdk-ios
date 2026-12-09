@@ -76,7 +76,7 @@ final class PwaWalletSyncTests: XCTestCase {
 		XCTAssertEqual(error(emptySignal), "untrusted_source")
 	}
 
-	// PM ruling (c9;, unconditional storage, and the cold-start unique-variable rule): the phrase path does not judge the snapshot. With the snapshot unknown,
+	// The phrase path does not judge the snapshot. With the snapshot unknown,
 	// the phrase is accepted and stored. The empty-signal path keeps its 第 49(1) 项 internal_state answer (an inventory item; not changed or tested here).
 	func testAPhraseWithAnUnknownSnapshotIsAcceptedAndStored() throws {
 		let answer = sync(seq: 7, snapshotKnown: false)

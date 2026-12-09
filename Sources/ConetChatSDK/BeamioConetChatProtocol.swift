@@ -36,7 +36,7 @@ public enum BeamioConetChatProtocol {
 		// 25.52Y.93 第 2 条, 25.52Y.121 第 1 条: the native key pair is declared together, kpresent first, in every build (Release included).
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
- // wallet.passcode.v1 retired (Peter / 续6): passcode set/unlock/change/disable/status run in PWA only;
+ // wallet.passcode.v1 retired: passcode set/unlock/change/disable/status run in PWA only;
 		// SDK accepts pwaWalletSync (phrase or v3 cipher+passcode). Six bridge commands answer unknown_command.
 		// Native delivery receipts: declared only because setRoutes validation and answers, the eoa check,
 		// the whitelist, the (from, sendId) and armorHash dedupe, the two in-flight places, the 128 / 10-minute queue, the locks and the clear

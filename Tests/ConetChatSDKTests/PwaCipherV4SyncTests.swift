@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-///SPEC-v2 section 1.2, 1.3, section 2 steps 3 and 5, and the section 4 iOS items I2, I4 and I5. Synthetic phrase, passcode and salt only.
+///Synthetic phrase, passcode and salt only.
 /// The V4 AAD is written out here as a literal, so the test checks the format on its own and does not read it from the code under test.
 final class PwaCipherV4SyncTests: XCTestCase {
 	private var store = MemoryNativeKeyStore()
@@ -101,7 +101,7 @@ final class PwaCipherV4SyncTests: XCTestCase {
 		XCTAssertFalse(store.rawAccounts.keys.contains { $0.hasPrefix(BeamioMnemonicSets.setName(otherEoa)) })
 	}
 
-	/// I5, with 冷启动唯一变量 (Peter 2026-12-06): without a passcode the cipher is refused as bad_request, and no record changes.
+	/// Without a passcode the cipher is refused as bad_request, and no record changes.
 	func testWithoutAPasscodeTheCipherIsBadRequestAndWritesNothing() throws {
 		let before = store.rawAccounts
 		let answer = sync(["cipher": try v4(phrase, passcode: passcode)])

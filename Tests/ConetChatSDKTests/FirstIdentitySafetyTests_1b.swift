@@ -97,7 +97,7 @@ final class FirstIdentitySafetyTestsIndependent: SecurityFakeTestCase {
 	}
 
 	func testLegacyPendingMigratesToOneVerifiedItemBeforeOldFieldsAreRemoved() {
-		// Batch 3b: the legacy three-item layout is written as raw Security items (the memory seam is gone); read-back goes through the fake.
+		// The legacy three-item layout is written as raw Security items (the memory seam is gone); read-back goes through the fake.
 		XCTAssertTrue(FirstIdentityWorld.addKeychainItem(account: FirstIdentityWorld.keychainAccount("pendingPgpPrivateArmor"), value: FirstIdentityWorld.privateA))
 		XCTAssertTrue(FirstIdentityWorld.addKeychainItem(account: FirstIdentityWorld.keychainAccount("pendingPgpPublicArmor"), value: FirstIdentityWorld.publicA))
 		XCTAssertTrue(FirstIdentityWorld.addKeychainItem(account: FirstIdentityWorld.keychainAccount("pendingPgpMetaJson"), value: "{\"idempotencyKey\":\"legacy\",\"seen\":\"s\",\"mode\":\"first\"}"))

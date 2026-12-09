@@ -158,7 +158,7 @@ final class NoKeyRejectVectorTests: XCTestCase {
 	// MARK: - The gate does not refuse a native-key account
 
 	/// The gate is for accounts with no record only. With a key for the account, `walletStatus` answers its state and the
-	/// account key (eoa + ":default", D5). `passcodeStatus` is a retired bridge name.
+	/// account key (eoa + ":default"). `passcodeStatus` is a retired bridge name.
 	func testWithANativeKeyTheExemptStatusQueriesAnswer() {
 		store.keys[accountWithKey] = Data(repeating: 0x11, count: 32)
 		BeamioConetChatSignBroker.setSignerEoa(accountWithKey)

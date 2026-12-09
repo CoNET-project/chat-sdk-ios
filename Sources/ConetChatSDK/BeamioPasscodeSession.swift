@@ -3,7 +3,7 @@ import Foundation
 
 /// App state for the passcode. Unknown storage state must never be treated as NO_PASSCODE.
 ///
-/// 续6 c2: production leaves `vault` nil. A nil vault is NO_PASSCODE (or UNLOCKED while an in-memory bundle is held).
+/// Production leaves `vault` nil. A nil vault is NO_PASSCODE (or UNLOCKED while an in-memory bundle is held).
 /// `appState` does not open a leftover Keychain passcode record, and that record does not lock. An injected vault still
 /// reports protectionState (tests of the old lock). The unlocked bundle (the EOA key) is held here, in memory only.
 public enum BeamioPasscodeAppState: String, Equatable {
@@ -53,7 +53,7 @@ public final class BeamioPasscodeSession {
 		return bundles[eoa] == nil ? .locked : .unlocked
 	}
 
-	/// 续6 c2: marks the account so a plaintext `pwaWalletSync` is not held by an injected lock. The mark does not read,
+	/// Marks the account so a plaintext `pwaWalletSync` is not held by an injected lock. The mark does not read,
 	/// copy, or delete a Keychain passcode record. Always succeeds. Pair with `endSupersede`.
 	@discardableResult
 	func beginSupersede(eoa rawEoa: String) -> Bool {
@@ -332,7 +332,7 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 
 	/// The state of the key of this account. A key source is a mnemonic set (its phrase) or a v3 envelope (method Y). The published
 	/// `walletKey` item is not a key source: an owner with only that item is absent. The old passcode layer is never read.
-	/// (SPEC-v2 section 2 step 7): an account whose key the session holds (the phrase a sync has just opened in memory) is present, whatever the stored
+	/// An account whose key the session holds (the phrase a sync has just opened in memory) is present, whatever the stored
 	/// records say. The stored state is read only when nothing is held. Nothing is written.
 	public func keyRecordState(eoa rawEoa: String) -> BeamioChatWalletKeyRecordState {
 		let state = storedKeyRecordState(eoa: rawEoa)
@@ -427,7 +427,7 @@ public final class BeamioPasscodeWalletStore: BeamioChatWalletKeyStoring {
 		let eoa = rawEoa.lowercased()
 		guard let raw = rawLegacyStore else { return nil }
 		if let derived = BeamioMnemonicSets.derivedKey(store: raw, eoa: eoa) { return derived }
- // (SPEC-v2 section 2 step 7): the key the session holds is the last source, whatever the pointer names.
+ // The key the session holds is the last source, whatever the pointer names.
 		return BeamioCipherUnlock.key(eoa: eoa)
 	}
 

@@ -2,7 +2,7 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// J74 F2, F10: the retained copy on the real Keychain path (the test memory is switched off for the test only). Synthetic bytes and a
+/// F2, F10: the retained copy on the real Keychain path (the test memory is switched off for the test only). Synthetic bytes and a
 /// task-unique service; every item the test writes is deleted again.
 final class RetainedCopyKeychainTests: XCTestCase {
 	private var savedMemory: [String: Data]?

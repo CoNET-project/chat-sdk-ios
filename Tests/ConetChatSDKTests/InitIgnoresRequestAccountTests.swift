@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J587 (冷启动唯一变量第 9 条): `init` does not read or compare the request's account, and with no accepted `pwaWalletSync` it answers
+/// `init` does not read or compare the request's account, and with no accepted `pwaWalletSync` it answers
 /// `not_ready`. Kept in its own file because InitRecordStateGateTests.swift is on the target's exclude list. Synthetic data only.
 final class InitIgnoresRequestAccountTests: XCTestCase {
 	/// The test store: the record is present when a key is held, and the state follows from it (the default of).
@@ -83,7 +83,7 @@ final class InitIgnoresRequestAccountTests: XCTestCase {
 		answersFor(reqId).filter { $0["type"] as? String == "ready" }.count
 	}
 
-	/// J587: an `init` payload that names another account, an upper-case account, an identity with no account, or public fields at the top
+	/// An `init` payload that names another account, an upper-case account, an identity with no account, or public fields at the top
 	/// is not refused and not read. At G2 it is answered for the run's account: `ready` for the session's own account, the session unchanged.
 	/// Without a run account the pure judgement answers `not_ready` and does not read the store.
 	func testInitIgnoresRequestAccountFields() {
@@ -118,7 +118,7 @@ final class InitIgnoresRequestAccountTests: XCTestCase {
 		XCTAssertEqual(outcome["error"] as? String, "not_ready", "the pure judgement has no run account: not_ready, not missing_identity")
 	}
 
-	/// J587 (Peter 2026-12-07, 第 9 条 (1)(2) and the wire rule): with no accepted `pwaWalletSync` in this run, `init` answers `not_ready`,
+	/// With no accepted `pwaWalletSync` in this run, `init` answers `not_ready`,
 	/// whatever the record holds. Nothing is written and no session starts.
 	func testInitWithoutWalletSyncIsNotReady() {
 		let store = Store()
@@ -132,7 +132,7 @@ final class InitIgnoresRequestAccountTests: XCTestCase {
 		XCTAssertNil(BeamioConetChatModule.currentSessionForTests())
 	}
 
-	/// add1 (D283, supervisor J727): `init` does not adopt the request's PGP public key or route into the session. A new session takes its
+	/// `init` does not adopt the request's PGP public key or route into the session. A new session takes its
 	/// public key and route from the SDK's own record only. The request values are synthetic sentinels, and the record here holds none.
 	func testInitDoesNotAdoptTheRequestPublicKeysOrRoute() {
 		let pgpSentinel = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nTEST-REQUEST-PGP-SYNTHETIC\n-----END PGP PUBLIC KEY BLOCK-----"

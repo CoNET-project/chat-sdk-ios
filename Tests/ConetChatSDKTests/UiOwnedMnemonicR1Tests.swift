@@ -108,7 +108,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 1: plaintext after a v3 record is saved and made current; the envelope stays
 
-	func testD1PlaintextAfterAnEnvelopeIsSavedAsCurrentAndTheEnvelopeStays() throws {
+	func testPlaintextAfterAnEnvelopeIsSavedAsCurrentAndTheEnvelopeStays() throws {
 		let env = try envelopeA()
 		XCTAssertEqual(result(sync(["cipher": env, "passcode": passcode]))["decrypted"] as? Bool, true)
 		let answer = sync(["phrase": phraseA, "eoa": eoaA])
@@ -120,7 +120,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 2: the passcode is not checked; an envelope is saved and made current either way
 
-	func testD2AWrongPasscodeEnvelopeIsSavedAndMadeCurrentWithoutAnUnlock() throws {
+	func testWrongPasscodeEnvelopeIsSavedAndMadeCurrentWithoutAnUnlock() throws {
 		let env = try envelopeA()
 		let answer = sync(["cipher": env, "passcode": wrongPasscode])
 		XCTAssertEqual(errorOf(answer), nil, "not unlock_failed (decision 2): \(answer)")
@@ -130,8 +130,8 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		assertCurrentIsEnvelope(env, "the envelope is current")
 	}
 
-	/// 冷启动唯一变量 (Peter 2026-12-06): an envelope without a passcode is refused as bad_request, whatever its bytes, and nothing is written.
-	func testD2CipherWithoutPasscodeOtherBytesIsRefusedAndNothingIsWritten() throws {
+	/// An envelope without a passcode is refused as bad_request, whatever its bytes, and nothing is written.
+	func testCipherWithoutPasscodeOtherBytesIsRefusedAndNothingIsWritten() throws {
 		let other = try otherEnvelopeA()
 		let answer = sync(["cipher": other])
 		XCTAssertEqual(errorOf(answer), "bad_request", "other bytes without a passcode are refused: \(answer)")
@@ -140,7 +140,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 3: the sequence is information only, never a refusal
 
-	func testD3AnOlderSeqIsAcceptedForEveryForm() throws {
+	func testAnOlderSeqIsAcceptedForEveryForm() throws {
 		_ = sync(["phrase": phraseA, "eoa": eoaA], seq: 900)
 		let older = sync(["phrase": phraseB, "eoa": eoaB], seq: 10)
 		XCTAssertEqual(errorOf(older), nil, "plaintext with an older seq is accepted (decision 3): \(older)")
@@ -153,7 +153,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 4: a current record that cannot be read, and a half-written storage, are written over
 
-	func testD4AnUnreadableCurrentPointerStillSavesAndBecomesCurrent() {
+	func testAnUnreadableCurrentPointerStillSavesAndBecomesCurrent() {
 		// the store cannot read the current pointer (a read fault, not merely bytes that are not a pointer); the save writes a new readable pointer over it
 		store.failRawReadAccounts.insert(BeamioMnemonicSets.currentName)
 		store.healingReadFaults.insert(BeamioMnemonicSets.currentName)
@@ -162,7 +162,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		assertCurrentIsPlain(phraseA, "the plaintext is current")
 	}
 
-	func testD4AGarbageCurrentPointerStillSavesAndBecomesCurrent() {
+	func testGarbageCurrentPointerStillSavesAndBecomesCurrent() {
 		// the pointer reads, but its bytes are not a pointer (a half-written record)
 		store.rawAccounts[BeamioMnemonicSets.currentName] = Data("not a pointer".utf8)
 		let answer = sync(["phrase": phraseA, "eoa": eoaA])
@@ -170,13 +170,13 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		assertCurrentIsPlain(phraseA, "the plaintext is current")
 	}
 
-	func testD4AStorageHalfWrittenStillSavesForAPlaintext() {
+	func testStorageHalfWrittenStillSavesForAPlaintext() {
 		let answer = sync(["phrase": phraseA, "eoa": eoaA], storageLocked: true)
 		XCTAssertEqual(errorOf(answer), nil, "a half-written storage does not refuse the write (decision 4): \(answer)")
 		assertCurrentIsPlain(phraseA, "the plaintext is current")
 	}
 
-	func testD4AStorageHalfWrittenStillSavesForAnEnvelope() throws {
+	func testStorageHalfWrittenStillSavesForAnEnvelope() throws {
 		let env = try envelopeA()
 		let answer = sync(["cipher": env, "passcode": passcode], storageLocked: true)
 		XCTAssertEqual(errorOf(answer), nil, "a half-written storage does not refuse an envelope (decision 4): \(answer)")
@@ -200,7 +200,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 6: the passcode is never stored
 
-	func testD6ThePasscodeIsNotStoredInAnyItem() throws {
+	func testThePasscodeIsNotStoredInAnyItem() throws {
 		_ = sync(["cipher": try envelopeA(), "passcode": passcode])
 		_ = sync(["phrase": phraseA, "eoa": eoaA])
 		for (name, bytes) in store.rawAccounts {
@@ -211,7 +211,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 7: saving does not delete the old copies
 
-	func testD7ThePlaintextSetIsNotDeletedWhenTheEnvelopeIsSaved() throws {
+	func testThePlaintextSetIsNotDeletedWhenTheEnvelopeIsSaved() throws {
 		_ = sync(["phrase": phraseA, "eoa": eoaA])
 		let plainSet = store.rawAccounts[BeamioMnemonicSets.setName(eoaA)]
 		XCTAssertNotNil(plainSet)
@@ -220,7 +220,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		XCTAssertEqual(store.rawAccounts[BeamioMnemonicSets.setName(eoaA)], plainSet, "the old plaintext set is kept (decision 7)")
 	}
 
-	func testD7TheLegacyCopiesAreNotDeletedAfterTheUnlock() throws {
+	func testTheLegacyCopiesAreNotDeletedAfterTheUnlock() throws {
 		// the older device copy lives in the wallet items: write it through the store, as the product does
 		let legacy = Data("legacy copy".utf8)
 		XCTAssertTrue(store.rawWrite(account: "mnemonic:" + eoaA, bytes: legacy))
@@ -231,7 +231,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		XCTAssertEqual(now, legacy, "the older device copy is kept (decision 7)")
 	}
 
-	func testD7ReselectingMarksTheRetirementRecordInsteadOfDeletingIt() throws {
+	func testReselectingMarksTheRetirementRecordInsteadOfDeletingIt() throws {
 		// a cleanup record of the account exists (written by an earlier product that paused nothing); the plaintext save that names the set again marks it
 		let record = Data("pending-record".utf8)
 		XCTAssertTrue(store.rawWrite(account: BeamioMnemonicSets.retireName(eoaA), bytes: record))
@@ -244,7 +244,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 
 	// MARK: decision 8: with a passcode the preread returns the envelope only
 
-	func testD8WithAPasscodeTheCurrentRecordIsTheEnvelopeOnly() throws {
+	func testWithAPasscodeTheCurrentRecordIsTheEnvelopeOnly() throws {
 		let env = try envelopeA()
 		_ = sync(["cipher": env, "passcode": passcode])
 		let now = currentRecord()
@@ -281,7 +281,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 				}
 				let answer = sync(fields, seq: seq, storageLocked: storageLocked)
 				if form == .cipherWithoutPasscode {
-					// 冷启动唯一变量 (Peter 2026-12-06): without a passcode the envelope is refused as bad_request in every state, and nothing changes.
+					// Without a passcode the envelope is refused as bad_request in every state, and nothing changes.
 					XCTAssertEqual(errorOf(answer), "bad_request", "\(label): refused: \(answer)")
 					continue
 				}
@@ -311,7 +311,7 @@ final class UiOwnedMnemonicR1Tests: XCTestCase {
 		XCTAssertEqual(warmed, [eoaA], "a plaintext: warm up")
 		// r2 (decision 10): the warm-up runs after every successful sync, whether or not the SDK holds the key
 		_ = sync(["cipher": env])
-		XCTAssertEqual(warmed, [eoaA], "a refused envelope without a passcode (冷启动唯一变量, Peter 2026-12-06): no warm-up")
+		XCTAssertEqual(warmed, [eoaA], "a refused envelope without a passcode: no warm-up")
 		_ = sync(["cipher": env, "passcode": wrongPasscode])
 		XCTAssertEqual(warmed.count, 3, "a wrong passcode is saved: warm up")
 		_ = sync(["cipher": env, "passcode": passcode])

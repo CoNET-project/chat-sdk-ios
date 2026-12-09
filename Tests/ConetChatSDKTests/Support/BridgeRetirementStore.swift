@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-// Batch 4 part 2 (verbatim from BridgeRetirementStore, top-level).
+// Copied verbatim from BridgeRetirementStore (top level).
 final class BridgeRetirementStore: BeamioChatWalletKeyStoring {
 	var keys: [String: Data] = [:]
 	var phases: [String: BeamioChatMigrationPhase] = [:]

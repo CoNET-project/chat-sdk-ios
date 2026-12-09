@@ -67,7 +67,7 @@ final class HistoryParkModuleTestsIndependent: SecurityFakeTestCase {
 	/// Driving test (project ruling e): a backup that cannot be decrypted is answered without failureClass (the internal name stays in the SDK).
 	func testAnUndecryptableBackupSendsNoFailureClass() {
 		let result = BeamioPGPRestoreCommands.evaluationResult(BeamioPGPRestoreCommands.failedInternal("authentication_failed", code: "pgp_backup_undecryptable"))
-		// add1 / J751: every failed restore answers the 无数据 values, with no failureClass key.
+		// Every failed restore answers the 无数据 values, with no failureClass key.
 		XCTAssertEqual(result["state"] as? String, "undetermined")
 		XCTAssertEqual(result["code"] as? String, "not_ready")
 		XCTAssertNil(result["failureClass"], "a non-decryptable backup has no failureClass on the bridge")

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-// Batch 4 part 2 (verbatim from ChatLocalMemoryWalletKeyStore, top-level).
+// Copied verbatim from ChatLocalMemoryWalletKeyStore (top level).
 final class ChatLocalMemoryWalletKeyStore: BeamioChatWalletKeyStoring {
 	func enumerateKeyOwners() -> [String]? { Array(keys.keys) }
 	var keys: [String: Data] = [:]

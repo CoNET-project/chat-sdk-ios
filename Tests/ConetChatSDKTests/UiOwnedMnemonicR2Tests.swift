@@ -100,68 +100,68 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: decision 9: input checks are cancelled (the source check stays)
 
-	func testD9ABadChecksumPhraseIsSavedAndMadeCurrent() {
+	func testBadChecksumPhraseIsSavedAndMadeCurrent() {
 		let answer = sync(["phrase": badChecksum])
 		XCTAssertNil(errorOf(answer), "a phrase of a wrong checksum is saved (decision 9): \(answer)")
 		assertCurrentIsPlain(badChecksum, "the phrase is current")
 	}
 
-	func testD9BWordsOutsideTheListAreSavedAndMadeCurrent() {
+	func testWordsOutsideTheListAreSavedAndMadeCurrent() {
 		let answer = sync(["phrase": notWords])
 		XCTAssertNil(errorOf(answer), "words outside the list are saved (decision 9): \(answer)")
 		assertCurrentIsPlain(notWords, "the phrase is current")
 	}
 
-	func testD9CAnEmptyPhraseIsStillRefused() {
+	func testAnEmptyPhraseIsStillRefused() {
 		// Kept as a question (Q): no word, so no account can be named. A guard, not a change.
 		XCTAssertEqual(errorOf(sync(["phrase": "   "])), "bad_request")
 	}
 
-	func testD9DAnEoaClaimThatDiffersFromThePhraseIsIgnored() {
+	func testAnEoaClaimThatDiffersFromThePhraseIsIgnored() {
 		let answer = sync(["phrase": phraseA, "eoa": eoaB])
 		XCTAssertNil(errorOf(answer), "the claim is not judged (decision 9): \(answer)")
 		XCTAssertEqual(result(answer)["eoa"] as? String, eoaA, "the record is named by the phrase's account")
 	}
 
-	func testD9EAnEnvelopeNamingAnotherAccountIsSavedForItsOwnAccount() throws {
+	func testAnEnvelopeNamingAnotherAccountIsSavedForItsOwnAccount() throws {
 		let answer = sync(["cipher": try envelopeA(), "eoa": eoaB, "passcode": passcode])
 		XCTAssertNil(errorOf(answer), "the claim is not judged (decision 9): \(answer)")
 		XCTAssertEqual(result(answer)["code"] as? String, "ok", "\(answer)")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), eoaA, "the pointer names the envelope's account")
 	}
 
-	func testD9FAPhraseAndACipherTogetherSaveTheCipherOnly() throws {
+	func testAPhraseAndACipherTogetherSaveTheCipherOnly() throws {
 		let env = try envelopeA()
 		let answer = sync(["phrase": phraseA, "cipher": env, "passcode": passcode])
 		XCTAssertNil(errorOf(answer), "both fields are not refused (decision 9): \(answer)")
 		assertCurrentIsEnvelope(env, "the envelope is current; the phrase is not stored as the current record")
 	}
 
-	func testD9GAPasscodeThatIsNotAStringIsTreatedAsAbsent() throws {
+	func testAPasscodeThatIsNotAStringIsTreatedAsAbsent() throws {
 		let answer = sync(["cipher": try envelopeA(), "passcode": NSNumber(value: 482913)])
-		XCTAssertEqual(errorOf(answer), "bad_request", "a passcode of another type is absent, so the envelope is refused as bad_request (冷启动唯一变量, Peter 2026-12-06): \(answer)")
+		XCTAssertEqual(errorOf(answer), "bad_request", "a passcode of another type is absent, so the envelope is refused as bad_request:\(answer)")
 		XCTAssertNil(answer["result"], "it is treated as absent: nothing is opened")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: eoaA))
 	}
 
-	func testD9HAnUnknownCredentialFieldIsNotRefused() {
+	func testAnUnknownCredentialFieldIsNotRefused() {
 		let answer = sync(["phrase": phraseA, "privateKeyArmor": "not judged"])
 		XCTAssertNil(errorOf(answer), "a field of another key is not refused (decision 9): \(answer)")
 	}
 
-	func testD9IAMissingOrMalformedSeqIsNotRefused() {
+	func testAMissingOrMalformedSeqIsNotRefused() {
 		XCTAssertNil(errorOf(sync(["phrase": phraseA], omitSeq: true)), "a missing seq is not refused (decision 3, 9)")
 		XCTAssertNil(errorOf(sync(["phrase": phraseA, "seq": "7"], omitSeq: true)), "a malformed seq is not refused (decision 3, 9)")
 	}
 
-	func testD9JThePrereadIsNotRefusedForAMalformedSeqOrACredentialField() {
+	func testThePrereadIsNotRefusedForAMalformedSeqOrACredentialField() {
 		let malformed: [String: Any] = ["type": "nativeMnemonicPreread", "reqId": 3, "trustedOrigin": true, "seq": "x"]
 		XCTAssertNil(errorOf(BeamioPwaWalletSync.answer(malformed, snapshotKnown: true, storageLocked: false)), "a malformed seq is not refused")
 		let withField: [String: Any] = ["type": "nativeMnemonicPreread", "reqId": 4, "trustedOrigin": true, "seq": NSNumber(value: 1), "privateKeyArmor": "x"]
 		XCTAssertNil(errorOf(BeamioPwaWalletSync.answer(withField, snapshotKnown: true, storageLocked: false)), "a field of another key is not refused")
 	}
 
-	func testD9KAnEnvelopeOfANonMnemonicPhraseOpensWithItsPasscode() throws {
+	func testAnEnvelopeOfANonMnemonicPhraseOpensWithItsPasscode() throws {
 		let env = try XCTUnwrap(BeamioMnemonicCipherV3.sealForTests(phrase: badChecksum, passcode: Array(passcode.utf8), eoa: eoaBad))
 		let answer = sync(["cipher": env, "passcode": passcode])
 		XCTAssertEqual(result(answer)["code"] as? String, "ok", "the envelope is saved (decision 9): \(answer)")
@@ -171,14 +171,14 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: the readers of the records the write path saves read them back
 
-	func testBAPrereadReturnsAPlaintextOfABadChecksumPhrase() {
+	func testPrereadReturnsAPlaintextOfABadChecksumPhrase() {
 		XCTAssertNil(errorOf(sync(["phrase": badChecksum])))
 		XCTAssertEqual(currentRecord()["mnemonic"] as? String, badChecksum, "the reader accepts what the writer saved")
 	}
 
 	// MARK: decision 10: the warm-up runs after every successful sync
 
-	func testD10WarmUpRunsAfterEverySavedFormAndNotOnlyWhenTheKeyIsHeld() throws {
+	func testWarmUpRunsAfterEverySavedFormAndNotOnlyWhenTheKeyIsHeld() throws {
 		let env = try envelopeA()
 		let cases: [(String, [String: Any])] = [
 			("plain", ["phrase": phraseA]),
@@ -191,7 +191,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 			XCTAssertNil(errorOf(answer), "\(label): saved: \(answer)")
 			XCTAssertEqual(warmed, [eoaA], "\(label): the warm-up runs after the successful sync")
 		}
-		// 冷启动唯一变量 (Peter 2026-12-06): a cipher without a passcode is refused as bad_request, and no warm-up runs.
+		// A cipher without a passcode is refused as bad_request, and no warm-up runs.
 		resetStore()
 		XCTAssertEqual(errorOf(sync(["cipher": env])), "bad_request", "cipher without passcode: refused")
 		XCTAssertEqual(warmed, [], "cipher without passcode: no warm-up")
@@ -199,7 +199,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: decision 11: identical bytes are not saved again
 
-	func testD11AnIdenticalEnvelopeIsNotWrittenAgain() throws {
+	func testAnIdenticalEnvelopeIsNotWrittenAgain() throws {
 		let env = try envelopeA()
 		XCTAssertNil(errorOf(sync(["cipher": env, "passcode": passcode])))
 		let item = try XCTUnwrap(BeamioMnemonicCipherV3.parse(env))
@@ -207,7 +207,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 		XCTAssertNil(errorOf(sync(["cipher": env, "passcode": passcode])), "the same bytes are not written again, so the failing write is not reached")
 	}
 
-	func testD11AnIdenticalPlainPhraseIsNotWrittenAgain() {
+	func testAnIdenticalPlainPhraseIsNotWrittenAgain() {
 		XCTAssertNil(errorOf(sync(["phrase": phraseA])))
 		store.failWriteAccounts.insert(BeamioMnemonicSets.setName(eoaA))
 		XCTAssertNil(errorOf(sync(["phrase": phraseA])), "the same phrase is not written again")
@@ -215,7 +215,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: Q-A: a same-name set that is damaged or unreadable is overwritten (decision 4)
 
-	func testQADamagedSameNameSetIsOverwrittenAndItsBytesAreKept() {
+	func testDamagedSameNameSetIsOverwrittenAndItsBytesAreKept() {
 		store.rawAccounts[BeamioMnemonicSets.setName(eoaA)] = Data("damaged".utf8)
 		let answer = sync(["phrase": phraseA])
 		XCTAssertNil(errorOf(answer), "a damaged set of the same name is overwritten (Q-A, decision 4): \(answer)")
@@ -225,7 +225,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 		XCTAssertEqual(kept.values.first, Data("damaged".utf8), "the damaged bytes are kept beside the new set, never deleted")
 	}
 
-	func testQAUnreadableSameNameSetIsOverwritten() {
+	func testUnreadableSameNameSetIsOverwritten() {
 		let name = BeamioMnemonicSets.setName(eoaA)
 		store.failRawReadAccounts.insert(name)
 		store.healingReadFaults.insert(name)
@@ -236,14 +236,14 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: Q-SL: a storage lock does not refuse (decision 4)
 
-	func testSLAnEmptySignalUnderAStorageLockIsAccepted() {
+	func testAnEmptySignalUnderAStorageLockIsAccepted() {
 		let body: [String: Any] = ["type": "pwaEmptySignal", "reqId": 5, "trustedOrigin": true, "seq": NSNumber(value: 1), "pwaState": "valid"]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: true)
 		XCTAssertNil(errorOf(answer), "a storage lock does not refuse the signal (Q-SL): \(answer)")
 		XCTAssertEqual(result(answer)["code"] as? String, "ok")
 	}
 
-	func testSLBThePrereadUnderAStorageLockReadsTheCurrentRecord() {
+	func testThePrereadUnderAStorageLockReadsTheCurrentRecord() {
 		XCTAssertNil(errorOf(sync(["phrase": phraseA])))
 		// r3 (decision 16): the storage lock is not a branch of the preread; the answer is the current record. (r2 kept unknown; E9 is changed in r3.)
 		let now = currentRecord(storageLocked: true)
@@ -253,7 +253,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: Q-E: an older empty signal is not refused (decision 3)
 
-	func testE1AnOlderEmptySignalAfterALaterOneIsAccepted() {
+	func testAnOlderEmptySignalAfterALaterOneIsAccepted() {
 		BeamioPwaWalletSync.recordAccepted(5)
 		let body: [String: Any] = ["type": "pwaEmptySignal", "reqId": 6, "trustedOrigin": true, "seq": NSNumber(value: 4), "pwaState": "valid"]
 		let answer = BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
@@ -262,7 +262,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: LC-03 is bound to its vector (decision 3)
 
-	func testLC03OlderSeqIsWrittenAndAnsweredOkAsTheVectorSays() throws {
+	func testOlderSeqIsWrittenAndAnsweredOkAsTheVectorSays() throws {
 		let data = try BundledVectorFile.data(resource: "account-select-vectors.v2")
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let lc03 = try XCTUnwrap((root["cases"] as? [[String: Any]])?.first { $0["id"] as? String == "LC-03" })
@@ -280,7 +280,7 @@ final class UiOwnedMnemonicR2Tests: XCTestCase {
 
 	// MARK: the seq anchor only moves up: an older signal cannot become the latest for the discard guard
 
-	func testE2AnOlderSignalDoesNotLowerTheAcceptedAnchor() {
+	func testAnOlderSignalDoesNotLowerTheAcceptedAnchor() {
 		XCTAssertNil(errorOf(sync(["phrase": phraseA], seq: 10)))
 		let body: [String: Any] = ["type": "pwaEmptySignal", "reqId": 7, "trustedOrigin": true, "seq": NSNumber(value: 5), "pwaState": "explicit_empty"]
 		XCTAssertEqual(result(BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false))["code"] as? String, "ok")

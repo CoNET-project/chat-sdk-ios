@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// 续6 / Peter retired shell passcode commands, including `passcodeRun`, answer `unknown_command`.
+/// Retired shell passcode commands, including `passcodeRun`, answer `unknown_command`.
 final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 	static let retiredNames = [
 		"passcodeProvision", "passcodeUnlock", "passcodeChange", "passcodeDisable", "nativeRepairProvide", "passcodeStatus",

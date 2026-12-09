@@ -78,7 +78,7 @@ final class AccountSwitchCallKeysTests: XCTestCase {
 		XCTAssertEqual(pinnedFingerprint(account), pinnedFp, "switching back reads the original pinned key")
 	}
 
-	/// J688 (Peter J587「只隔离、不删」): a switch keeps the in-process verdicts of every account. The cache key carries the local EOA, so the
+	/// A switch keeps the in-process verdicts of every account. The cache key carries the local EOA, so the
 	/// verdict of the account switched away stays kept, and it is still there after switching back.
 	func testAccountSwitchKeepsVerdicts() {
 		XCTAssertTrue(BeamioInboxOwner.write(account))

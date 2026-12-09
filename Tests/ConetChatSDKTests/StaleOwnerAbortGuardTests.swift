@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J751 / I1 (supervisor J781 ④): the stale-owner abort of the first-identity run is held by a compiled test. It does not depend on the excluded
+/// The stale-owner abort of the first-identity run is held by a compiled test. It does not depend on the excluded
 /// NewAccountRegistrationTests. The owner changes after the signature and before the POST: nothing is posted, nothing is activated, and the key made
 /// for the run is kept as the pending key, not replaced. The hooks replace the chain, the API, the signature and the OpenPGP identity. Synthetic data only.
 /// The SDK's Keychain paths run against the Security fake (SecurityFakeTestCase), as the other chain-record tests do.

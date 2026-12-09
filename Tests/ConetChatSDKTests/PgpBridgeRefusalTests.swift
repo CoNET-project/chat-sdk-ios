@@ -7,7 +7,7 @@ final class PgpBridgeRefusalTests: XCTestCase {
 	private let fakePrivate = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nsynthetic-test-only\n-----END PGP PRIVATE KEY BLOCK-----"
 	private let fakePublic = "-----BEGIN PGP PUBLIC KEY BLOCK-----\nsynthetic-test-only\n-----END PGP PUBLIC KEY BLOCK-----"
 	private let fakeHex64 = String(repeating: "1", count: 64)
-	/// Synthetic account for the record these tests store (per-account keying, spec D5).
+	/// Synthetic account for the record these tests store (per-account keying).
 	private let account = "0x1111111111111111111111111111111111111111"
 
 	override func setUp() {

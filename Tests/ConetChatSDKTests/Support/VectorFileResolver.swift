@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import XCTest
 
-/// Batch 4: the file an env-gated vector test reads. The environment path wins when it is set (the harness may point at another copy).
+/// The file an env-gated vector test reads. The environment path wins when it is set (the harness may point at another copy).
 /// Otherwise the vector comes from the test bundle (a registered copy, digest-checked against `BundledVectorFile.registered`) or from
 /// `EmbeddedVectors` (a byte copy, digest-checked here and written to a per-run temporary folder). A name with no source here returns nil,
 /// and the caller skips with the reason. No vector is skipped for a missing environment variable while a source is present.

@@ -4,7 +4,7 @@ import XCTest
 @testable import ConetChatSDK
 
 /// The shared call-key vectors v3: all 57 cases of `firstContactChainTrust.v3.json`, copied unchanged from beamio-UI commit
-/// `679144457c` (branch `release/pwa-0.53.83-cand2-20261208`; provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
+/// `679144457c` (provenance and sha256 in `Resources/call-key-v3/SOURCE.md`). Nothing here edits a vector.
 ///
 /// Each case: the chain read is the mock node (the read the case names, or a failure), the stored pin is the case's `storedVerifiedFingerprint`. The
 /// verdict, the two fingerprints, `sendDecision`, `firstPin` and `replacesPin` must equal the vector. The judgement's mock always reads the whitelisted

@@ -23,7 +23,7 @@ final class AccountSelectV2HarnessTests: XCTestCase {
 	/// Deviations that are not implemented on purpose, pending a project decision. Each names the expectation it misses.
 	/// Cases whose expectation replaced: they are judged by the new vector, not by this file (SS-32: BR2-03 of
 	/// batch-rulings-unreadable-nokey-ss32-vr17.v2, asserted in UnreadableKeyStoreNotNoKeyTests)..
-	static let supersededByBatchVector: Set<String> = ["SS-32"]
+	static let supersededByLaterVector: Set<String> = ["SS-32"]
 
 	static let knownDeviations: [String: String] = [
 		"CL-03": "同一地址的无效助记词条目仍在：按第 12(c) 项不得覆盖，本实现答 not_ready；向量答 ok 且 overwritten false，需裁定条目槽位设计",
@@ -271,7 +271,7 @@ final class AccountSelectV2HarnessTests: XCTestCase {
 		return judge(expect, checked: ["state": state == str(expect["state"])])
 	}
 
-	/// The recovery phrase accepted or refused by the word count and the checksum (第 39(2) 項, PM-01 to PM-07).
+	/// The recovery phrase accepted or refused by the word count and the checksum (第 39(2) 項).
 	private func pmAcceptCase(_ input: [String: Any], _ expect: [String: Any]) -> Outcome {
 		let phrase = str(input["phrase"]) ?? ""
 		let words = phrase.split(separator: " ").count
@@ -575,7 +575,7 @@ final class AccountSelectV2HarnessTests: XCTestCase {
 		}
 
 		// Every fail must be a known deviation, and every known deviation must fail: nothing else passes silently.
-		let judgedHere = fails.filter { !Self.supersededByBatchVector.contains($0) }
+		let judgedHere = fails.filter { !Self.supersededByLaterVector.contains($0) }
 		let unexpected = judgedHere.filter { Self.knownDeviations[$0] == nil }
 		XCTAssertEqual(unexpected, [], "fails that are not known deviations")
 		XCTAssertEqual(Set(judgedHere), Set(Self.knownDeviations.keys), "the known deviations are exactly the fails")

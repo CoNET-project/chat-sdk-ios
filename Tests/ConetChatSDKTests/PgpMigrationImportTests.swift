@@ -492,7 +492,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 	func testTheReadOnlyRecordAdoptsNothingAndWritesNothing() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let a = PgpMigrationTestSupport.key("A")
-		// A record in the pre-D5 layout (plain item names), naming this account.
+		// A record in the earlier layout (plain item names), naming this account.
 		pgp.values["userPgpPrivateArmor"] = a.privateArmor
 		pgp.values["userPgpPublicArmor"] = a.publicArmor
 		pgp.values["userPgpKeyId"] = a.keyId
@@ -587,7 +587,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 		XCTAssertEqual(wallet.removals, 1)
 	}
 
-	/// D9 (UG-12, r3qy/interface): a W-class copy needs a recovery source even without M or N. A W-only account with no source is refused and
+	/// (UG-12, r3qy/interface): a W-class copy needs a recovery source even without M or N. A W-only account with no source is refused and
 	/// keeps its W fields; with a source (P readable) the W fields are removed and the answer is ok. The earlier r3rb expectation is withdrawn.
 	func testUnregisterWithOnlyWalletFieldsNeedsARecoverySource() throws {
 		try PgpMigrationTestSupport.requireX19()
@@ -601,7 +601,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 		XCTAssertEqual(sourced.removals, 1)
 	}
 
-	/// D9: a W-class copy that cannot be removed refuses the unregister, and nothing else is touched.
+	/// A W-class copy that cannot be removed refuses the unregister, and nothing else is touched.
 	func testAFailedWalletRemovalRefusesTheUnregister() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = storedCopy(withRecord: true)

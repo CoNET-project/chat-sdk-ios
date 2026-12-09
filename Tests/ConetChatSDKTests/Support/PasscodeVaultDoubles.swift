@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Batch 4 (part 2), test target only. In-memory passcode vault doubles for tests that need a vault in place of the standard
+/// Test target only. In-memory passcode vault doubles for tests that need a vault in place of the standard
 /// Keychain-backed vault, which the test host cannot use (-34018). Synthetic data only. The hardware layer is the identity:
 /// it is a test substitute, not a security control. Used through the public `BeamioPasscodeSession.shared.vault` property.
 final class SupportPasscodeRecords: BeamioPasscodeRecordStoring {

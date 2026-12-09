@@ -65,7 +65,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 
 	private func result(_ answer: [String: Any]) -> [String: Any] { answer["result"] as? [String: Any] ?? [:] }
 
-	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped),
+	/// The setup of a stored envelope: it is written with its passcode, then the account is locked again (the held key is dropped),
 	/// so the record stays and the account is locked as a store-only setup left it.
 	@discardableResult
 	private func storeLocked(_ body: [String: Any], passcode: String? = nil) -> [String: Any] {
@@ -204,7 +204,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		func readRecord(eoa: String) -> Data? { data[eoa.lowercased()] }
 		func writeRecord(eoa: String, _ value: Data) -> Bool { data[eoa.lowercased()] = value; return true }
 		func deleteRecord(eoa: String) { data[eoa.lowercased()] = nil }
-		/// J74 F2: the retained copy of the double is kept in memory (identical bytes are reused); the supersede may begin.
+		/// F2: the retained copy of the double is kept in memory (identical bytes are reused); the supersede may begin.
 		var retained: [Data] = []
 		func appendRetainedCopy(eoa: String, _ value: Data) -> Bool {
 			if !retained.contains(value) { retained.append(value) }
@@ -385,7 +385,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	}
 
 	/// MS-16: a read fault on the current record (the owner is locked): write_failed/internal_state, nothing written, the pointer unchanged.
-	/// MS-16 as changed by J74 (project, 2026-12-05): a plaintext sync for an account with an old passcode record is accepted and supersedes that record;
+	/// MS-16 as revised on 2026-12-05: a plaintext sync for an account with an old passcode record is accepted and supersedes that record;
 	/// a locked passcode state no longer refuses it. The earlier expectation (refused, nothing written) is withdrawn.
 	func testMS16PlaintextSyncSupersedesALockedPasscodeRecordInsteadOfRefusing() throws {
 		let a = ValidTestAccounts.accountA
@@ -399,7 +399,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		BeamioNativeWallet.keyStore = BeamioPasscodeWalletStore(records: records, hardware: LockHardware(), legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)
 		BeamioNativeKeySnapshot.invalidate()
 		let answer = sync(["eoa": a.eoa, "phrase": ValidTestAccounts.phraseA])
-		XCTAssertEqual(answer["ok"] as? Bool, true, "J74: no passcode is needed for the plaintext sync: \(answer)")
+		XCTAssertEqual(answer["ok"] as? Bool, true, "no passcode is needed for the plaintext sync: \(answer)")
 		XCTAssertNil(records.data[a.eoa], "the superseded passcode record is removed")
 		XCTAssertFalse(BeamioPasscodeSession.shared.isLocked(eoa: a.eoa))
 	}
@@ -561,7 +561,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 	func testThePublicEngineEntryCarriesTheCipherAndThePasscode() {
 		let env = envelope()
 		let mirror = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 1, seq: 1, eoa: syn.eoa, cipher: env, passcode: nil)
-		XCTAssertEqual(mirror["error"] as? String, "bad_request", "without a passcode the mirror is refused (冷启动唯一变量, Peter 2026-12-06)")
+		XCTAssertEqual(mirror["error"] as? String, "bad_request", "without a passcode the mirror is refused")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa))
 		let before = storeHash()
 		let wrong = BeamioPwaWalletSyncEngine.pwaWalletSync(reqId: 2, seq: 2, eoa: syn.eoa, cipher: env, passcode: "000000")
@@ -823,7 +823,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		// 2: r2 (decision 9): the request eoa is not judged; the envelope is saved for its own account, whatever the passcode
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": wrongPasscode]), "ok", "another eoa and a wrong passcode: saved")
 		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env, "passcode": syn.passcode]), "ok", "another eoa and the right passcode: opened for the envelope's account")
-		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "bad_request", "another eoa and no passcode: refused (冷启动唯一变量, Peter 2026-12-06)")
+		XCTAssertEqual(step(["eoa": b.eoa, "cipher": env]), "bad_request", "another eoa and no passcode: refused")
 		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: syn.eoa), "the right passcode opened the envelope's own account")
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: b.eoa), "nothing is unlocked for the claimed account")
 		// 3: the eoa matches: the decryption decides
@@ -854,7 +854,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 
 	private func versionNames(_ eoa: String) -> Set<String> { itemNames().filter { $0.contains(BeamioMnemonicSets.setName(eoa) + ".c.") } }
 
-	/// MS-39, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher (no passcode) is refused as bad_request, whichever account is current; nothing is written.
+	/// MS-39: a store-only cipher (no passcode) is refused as bad_request, whichever account is current; nothing is written.
 	func testMS39StoreOnlyWithoutPasscodeIsRefused() {
 		let b = ValidTestAccounts.accountB
 		let e1 = envelope()
@@ -867,7 +867,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		XCTAssertEqual(storeHash(), before, "MS-39 B current: nothing written")
 	}
 
-	/// MS-40, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher with other bytes (a changed ct, or a re-seal under another passcode) is refused as bad_request, whichever account is current; nothing is written.
+	/// MS-40: a store-only cipher with other bytes (a changed ct, or a re-seal under another passcode) is refused as bad_request, whichever account is current; nothing is written.
 	func testMS40StoreOnlyWithOtherBytesIsRefused() {
 		let b = ValidTestAccounts.accountB
 		let e1 = envelope()
@@ -884,7 +884,7 @@ final class PasscodeUnlockSyncVectorTests: XCTestCase {
 		}
 	}
 
-	/// MS-41, with 冷启动唯一变量 (Peter 2026-12-06): a store-only cipher for an account with no set is refused as bad_request; no first version is stored, and a later store-only cipher is refused too.
+	/// MS-41: a store-only cipher for an account with no set is refused as bad_request; no first version is stored, and a later store-only cipher is refused too.
 	func testMS41StoreOnlyWithNoSetIsRefused() {
 		let b = ValidTestAccounts.accountB
 		sync(["eoa": b.eoa, "phrase": ValidTestAccounts.phraseB])   // only another account's set

@@ -549,7 +549,7 @@ public enum BeamioConetChatModule {
 			}
 			var event: [String: Any] = ["type": "pgpRestoreResult", "reqId": echo, "code": outcome.code, "state": outcome.state]
 			if outcome.state != "ok" {
-				// J751 / F5: no failureClass key on a restore result. F1: registration_missing answers the「无数据」values.
+				// F5: no failureClass key on a restore result. F1: registration_missing answers the「无数据」values.
 				event["uiKey"] = BeamioPGPRestoreCommands.outward(evaluation).uiKey ?? NSNull()
 			}
 			reply(event)
@@ -1294,7 +1294,7 @@ public enum BeamioConetChatModule {
 			s = Session()
 			s.eoa = sessionAccount
 			BeamioVoiceEphemeral.clearAll()
-			// D74续7 (D98 condition 2): a retained call survives a re-init of the same account. Android clears the call stage only on an account change
+			// A retained call survives a re-init of the same account. Android clears the call stage only on an account change
 			// (VoiceV4CallStage.clear at BeamioConetChatModule.kt:889). Account isolation (isolateSession) clears it as well. After a destroy
 			// (lock) the previous account is the one destroyed last, so a same-account init keeps the retained calls.
 			if callStageClearOnInit(runningEoa: running?.eoa, nextEoa: idEoa) { BeamioVoiceV4CallStage.clear() }
@@ -1572,7 +1572,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// 续7: whether a non-attach init clears the retained voice calls. Only a previous account that differs from the account being initialised does
+	/// Whether a non-attach init clears the retained voice calls. Only a previous account that differs from the account being initialised does
 	/// (Android `running != null && running.eoa != idEoa`, BeamioConetChatModule.kt:889). A same-account re-init keeps the retained calls.
 	static func initClearsCallStage(previousEoa: String?, nextEoa: String) -> Bool {
 		guard let previousEoa else { return false }
@@ -1674,7 +1674,7 @@ public enum BeamioConetChatModule {
 	static var heldKeyStartSkipsSessionForTests = true
 	#endif
 
-	/// The session start from a phrase that a sync has just opened in memory (SPEC-v2 section 2 step 7). The key is the one the session holds
+	/// The session start from a phrase that a sync has just opened in memory. The key is the one the session holds
 	/// (`BeamioCipherUnlock`), so the stored records are not read: no key-record check, no pointer check, no refusal from the device state. A write that
 	/// failed does not stop it. This start writes nothing. The result does not change the sync answer.
 	static func startSessionFromHeldKey(reason: String, account rawAccount: String) -> Bool {
@@ -1944,7 +1944,7 @@ public enum BeamioConetChatModule {
 	/// The clear for an account switch, run now: the generation advances, the retries go, and the wipe completes before this returns. The
 	/// marker moves to the account only after the wipe succeeded. The caller key files of every account stay (they are grouped by account,
 	/// so the switch only isolates them). The in-process verdicts are kept too: their cache key carries the local EOA (`localEoa|callId|sessionId`),
-	/// so a switch only isolates them (J688, Peter J587 「只隔离、不删」). The explicit identity clear is `clearInboundState`, which removes
+	/// so a switch only isolates them. The explicit identity clear is `clearInboundState`, which removes
 	/// the caller key file of the owner and forgets the verdicts.
 	private static func clearAndMark(_ account: String) -> Bool {
 		gossipRetry.clear()
@@ -2349,7 +2349,7 @@ public enum BeamioConetChatModule {
 		if let field = identityForbiddenField(in: p) {
 			return ["ok": false, "error": "key_over_bridge_refused", "field": field]
 		}
-		// init (J587, 冷启动唯一变量第 9 条 (1)(2)): the request's identity, its account field and its public keys are not read, compared
+		// init: the request's identity, its account field and its public keys are not read, compared
 		// or validated. So init never answers bad_identity, missing_identity or address_mismatch. Its account is this run's account
 		// (sessionAccount, the one pwaWalletSync accepted); without one the answer is not_ready, as on the wire.
 		if route == .initNested {
@@ -3786,7 +3786,7 @@ public enum BeamioConetChatModule {
 		return pointer.isEmpty || pointer == eoa ? eoa : nil
 	}
 
-	// passcodeStatus and passcodeRun retired (Peter / 续6): the bridge answers unknown_command.
+	// passcodeStatus and passcodeRun retired: the bridge answers unknown_command.
 
 	/// The cleanup environment of the command. The product's own; a test replaces it with an in-memory one.
 	nonisolated(unsafe) static var accountCleanupEnvironment: () -> BeamioAccountCleanup.Environment = { BeamioAccountCleanupProduction.environment() }
@@ -4392,7 +4392,7 @@ public enum BeamioConetChatModule {
 		}
 		// project ruling: a snapshot that is not established yet waits on SESSION, not LOCKED; it is judged again when the session is ready.
 		if !BeamioNativeKeySnapshot.isKnown {
-			// table r5 section 4 (F4): this wait settles with the gate, a failed startFromStore does not end it
+			// F4: this wait settles with the gate, a failed startFromStore does not end it
 			e.settlesWithGate = true
 			historyWait(e, .session, since: gen)
 			return
@@ -5336,7 +5336,7 @@ public enum BeamioConetChatModule {
 	public static func admitFetchedVoiceOffer(
 		armor: String, plaintext: String, eoa: String, callId: String, sessionId: String
 	) -> Bool {
-		// U1 (J517, J622): retain the verified offer before the session guard. On the cold path there is no session yet, and a cancel
+		// U1: retain the verified offer before the session guard. On the cold path there is no session yet, and a cancel
 		// that arrives once the session is ready must find its call. Same checks as below; nothing is delivered here.
 		if case .value(let pointer) = BeamioNativeAccountPointer.read(), pointer == eoa.lowercased(),
 		   BeamioNativeWallet.isOpenPGPMessage(Data(armor.utf8)),

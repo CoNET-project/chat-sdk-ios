@@ -4,7 +4,7 @@ import XCTest
 @testable import ConetChatSDK
 
 	/// The shipped `hello` list preserves parent capabilities in order, then adds V4 and the window wallet credential capability.
-	/// `shell.chat.local-first.v1` is not in the iOS list (J228 / J687 ①); tests assert that marker is absent.
+	/// `shell.chat.local-first.v1` is not in the iOS list; tests assert that marker is absent.
 final class HelloShippedListTests: XCTestCase {
 	static let shippedIosList: [String] = [
 		"identity.provision",
@@ -55,7 +55,7 @@ final class HelloShippedListTests: XCTestCase {
 		let root = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 		let hello = try XCTUnwrap(root["hello"] as? [String: Any])
 		let ios = try XCTUnwrap((hello["implementations"] as? [String: Any])?["ios"] as? [String: Any])
- // Parent chat-daemon baseline (frozen SHA above) still lists wallet.passcode.v1; shipped iOS hello no longer does (续6).
+ // Parent chat-daemon baseline (frozen SHA above) still lists wallet.passcode.v1; shipped iOS hello no longer does.
 		let chatDaemonIosBaseline: [String] = [
 			"identity.provision", "signing.local", "lifecycle.daemon", "inbound.deferAck", "inbound.generation.v1",
 			"history.v2", "call.control", "voice.delegated", "presence.query", "mailbox.command", "send.mailboxWrap",

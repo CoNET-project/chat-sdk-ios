@@ -220,7 +220,7 @@ public enum BeamioNativeWallet {
 	static func verifyKeyAccountWithReason(eoa rawEoa: String) -> (verdict: KeyAccountVerdict, reason: String) {
 		let eoa = rawEoa.lowercased()
 		guard !eoa.isEmpty else { return (.unknown, "empty_account") }
- // (SPEC-v2 section 2 step 7): a key the session holds for this account (the sync has just opened it in memory) is checked against the account and
+ // A key the session holds for this account (the sync has just opened it in memory) is checked against the account and
 		// answers for it; the device pointer and the stored records are not read here. A failed check falls through to the stored judgement.
 		if BeamioCipherUnlock.isUnlocked(eoa: eoa), case .success = withAccountKeyUnchecked(eoa: eoa, { _ in true }) {
 			return (.matched, "held_key")

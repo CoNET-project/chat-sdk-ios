@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// U1 (D222): the cold path with no SDK session. An offer that the native call layer fetches is retained before the session
+/// U1: the cold path with no SDK session. An offer that the native call layer fetches is retained before the session
 /// guard, so a cancel that arrives after the session is ready is admitted and handed over, not dropped as "session".
 /// Synthetic keys and a generated PGP fixture only. Cases that need the PGP framework skip where it is not linked.
 final class VoiceV4ColdCancelRetainTests: SecurityFakeTestCase {

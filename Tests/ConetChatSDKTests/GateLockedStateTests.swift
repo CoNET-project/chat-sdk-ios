@@ -66,7 +66,7 @@ final class GateLockedStateTests: XCTestCase {
 
 	/// step 4: with the session ready and the account locked, a known command of the table is answered `locked` at the
 	/// gate, before its parameters and stubs. A name outside the table is unknown_command, a retired name is not_supported (step 3).
-	/// `passcodeRun` is retired (D74续6 c2) and answers `unknown_command`. The frozen L-LOCK row still says not_ready; the module answer wins.
+	/// `passcodeRun` is retired and answers `unknown_command`. The frozen L-LOCK row still says not_ready; the module answer wins.
 	func testWithoutThePasscodeBundleEveryGatedCommandAnswersNotReadyWithItsReason() throws {
 		let savedStore = BeamioNativeWallet.keyStore
 		NativeAccountPointerIsolation.begin()
@@ -118,8 +118,8 @@ final class GateLockedStateTests: XCTestCase {
 				continue
 			}
 			if ["historyRead", "historyLoad"].contains(command) {
-				// table r2 (J71/J72): the history reads wait for their end event while the key is locked; they are not answered not_ready.
-				// The L-LOCK vector row (historyRead/historyLoad not_ready) is superseded by J71 表 r3; the vector file is not edited. Module layer: parked, not answered.
+				// table r2: the history reads wait for their end event while the key is locked; they are not answered not_ready.
+				// The L-LOCK vector row (historyRead/historyLoad not_ready) is superseded by table r3; the vector file is not edited. Module layer: parked, not answered.
 				XCTAssertNil(answer, id + ": parked, not answered")
 				BeamioConetChatModule.endHistoryWaitsForTeardown()
 				continue

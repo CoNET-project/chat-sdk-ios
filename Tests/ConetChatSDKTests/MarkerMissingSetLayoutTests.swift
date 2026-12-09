@@ -375,7 +375,7 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 	func testV3EnvelopeLockedAndUnlockedAreUnchanged() {
 		let stored = sync(["eoa": syn.eoa, "cipher": theEnvelope, "passcode": syn.passcode])
 		XCTAssertEqual((stored["result"] as? [String: Any])?["decrypted"] as? Bool, true, "\(stored)")
-		BeamioCipherUnlock.clear()   // stored with its passcode (冷启动唯一变量, Peter 2026-12-06), then locked again
+		BeamioCipherUnlock.clear()   // stored with its passcode, then locked again
 		XCTAssertEqual(lock(), "none")
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), syn.eoa, "the saved v3 account is the device account (r1, decision 5)")
 		var locked = status()

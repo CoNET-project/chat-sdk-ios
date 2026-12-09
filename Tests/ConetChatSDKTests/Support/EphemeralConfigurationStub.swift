@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-// Batch 4 part 2 (verbatim from FragmentWriteRoundTripTests.swift, top-level part).
+// Copied verbatim from FragmentWriteRoundTripTests.swift (top-level part).
 extension URLSessionConfiguration {
 	@objc class func fragmentStubEphemeralConfiguration() -> URLSessionConfiguration {
 		let config = fragmentStubEphemeralConfiguration()

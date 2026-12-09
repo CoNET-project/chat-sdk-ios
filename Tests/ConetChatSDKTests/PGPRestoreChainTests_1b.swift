@@ -5,17 +5,17 @@ import X19
 
 final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 
-	/// KNOWN_STALE (J749④, J769, J776): pinned shared-vector rows that differ from the target form. Only these rows may differ;
-	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone (D284).
+	/// KNOWN_STALE: pinned shared-vector rows that differ from the target form. Only these rows may differ;
+	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone.
 	static let KNOWN_STALE_VECTORS: [String: String] = [
-		"C-01": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
-		"C-02": "target form per J776/J769: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending (D284)",
-		"C-07": "target form per J776/J769: no failureClass key on a restore result; shared vector redo pending (D284)",
-		"C-08": "target form per J776/J769: registration_missing answers 无数据 values, no failureClass; shared vector redo pending (D284)",
-		"C-09": "target form per J751/add1: every failed restore answers 无数据 values, no failureClass; shared vector redo pending (D284)",
+		"C-01": "target form: no failureClass key on a restore result; shared vector redo pending",
+		"C-02": "target form: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending",
+		"C-07": "target form: no failureClass key on a restore result; shared vector redo pending",
+		"C-08": "target form: registration_missing answers 无数据 values, no failureClass; shared vector redo pending",
+		"C-09": "target form: every failed restore answers 无数据 values, no failureClass; shared vector redo pending",
 		// registerDirect rows of the shared vector (E-12 step 3, nativeConfirmed false): the vector expects native_confirmation_missing; the product answers
-		// confirmation_not_native on this path (add1 item 3, J769). No compiled test runs the registerDirect op yet, so this entry records the row only.
-		"E-12 registerDirect": "registerDirect (E-12): vector native_confirmation_missing vs product confirmation_not_native (add1 item 3, J769); shared vector redo pending (D284)",
+		// confirmation_not_native on this path. No compiled test runs the registerDirect op yet, so this entry records the row only.
+		"E-12 registerDirect": "registerDirect (E-12): vector native_confirmation_missing vs product confirmation_not_native; shared vector redo pending",
 	]
 	private let account = "0x9858effd232b4033e47d90003d41ec34ecaeda94"
 	private let contract = "0x684b0ac760cEE9c9b85de36d69746420648Cf9e2"
@@ -235,7 +235,7 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try setChain(identity: "P1", blob: "B_EMPTY")
 		let events = dispatch("pgpRestoreEvaluate", reqId: "c3-c-01", expectingEvents: 1)
 		let r = try XCTUnwrap(events.first?["result"] as? [String: Any])
-		// add1 / J751: a failed restore answers the 无数据 values, with no failureClass key and no restore_failed uiKey.
+		// A failed restore answers the 无数据 values, with no failureClass key and no restore_failed uiKey.
 		assertNoDataValues(r, id: "C-01 evaluate")
 	}
 
@@ -342,14 +342,14 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		try installAccountKey()
 		try setChain(identity: nil, blob: "B_P1_OK")
 		let result = try XCTUnwrap(dispatch("pgpRestore", reqId: "c3-c-08", expectingEvents: 2).first { $0["type"] as? String == "pgpRestoreResult" })
-		// F1 / J776: registration_missing answers the 无数据 values, with no failureClass key.
+		// F1: registration_missing answers the 无数据 values, with no failureClass key.
 		XCTAssertEqual(result["state"] as? String, "undetermined")
 		XCTAssertEqual(result["code"] as? String, "not_ready")
 		XCTAssertNil(result["failureClass"] as? String, "F5: no failureClass key on a restore result")
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
-	/// add1 / J751（C-01、C-07、C-08、C-09、E-12，evaluate 与 pgpRestore 两条路径）：失败一律对外「无数据」值，无 failureClass 键、无 restore_failed uiKey。
+	/// （C-01、C-07、C-08、C-09、E-12，evaluate 与 pgpRestore 两条路径）：失败一律对外「无数据」值，无 failureClass 键、无 restore_failed uiKey。
 	func testEveryFailedRestoreAnswersNoDataOnBothCommands() throws {
 		let cases: [(id: String, identity: String?, blob: String)] = [
 			("C-01", "P1", "B_EMPTY"), ("C-07", "P1", "B_P2_UNDER_A"), ("C-08", nil, "B_P1_OK"),
@@ -385,9 +385,9 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: account))
 	}
 
-	/// I2 (J781 ③, brief-p3): a restore whose key record cannot be read (the storage-locked family) is refused at the gate: one ack, ok false,
+	/// A restore whose key record cannot be read (the storage-locked family) is refused at the gate: one ack, ok false,
 	/// error not_ready, and no result. So no evaluation state, offerEntry or failureClass is sent. Measured on the wire; no source change.
-	/// The brief's "undetermined / offerEntry=false" is the evaluation form, which this path does not reach. The passcode lock (pgp_locked) is not covered here.
+	/// The "undetermined / offerEntry=false" form is the evaluation form, which this path does not reach. The passcode lock (pgp_locked) is not covered here.
 	func testI2RestoreWithAnUnreadableKeyRecordIsRefusedAsNotReadyWithoutFailureClass() throws {
 		try loadVectors()
 		try setChain(identity: "P1", blob: "B_P1_OK")

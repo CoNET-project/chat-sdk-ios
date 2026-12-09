@@ -74,7 +74,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertEqual((answer["result"] as? [String: Any])?["sync"] as? String, "updated", "\(answer)")
 	}
 
-	/// The setup of a stored envelope (冷启动唯一变量, Peter 2026-12-06): it is written with its passcode, then the account is locked again (the held key is dropped), so the
+	/// The setup of a stored envelope it is written with its passcode, then the account is locked again (the held key is dropped), so the
 	/// record stays and the account is locked as a store-only setup left it.
 	@discardableResult
 	private func storeLocked(_ body: [String: Any]) -> [String: Any] {
@@ -147,7 +147,7 @@ final class PlainSetRetirementTests: XCTestCase {
 		XCTAssertNil(BeamioMnemonicSets.derivedKey(store: raw, eoa: syn.eoa), "no plaintext key source")
 	}
 
-	/// 冷启动唯一变量 (Peter 2026-12-06): a cipher without a passcode is refused as bad_request and retires nothing, so the plaintext set stays.
+	/// A cipher without a passcode is refused as bad_request and retires nothing, so the plaintext set stays.
 	func testAStoreOnlyCipherSyncIsRefusedAndRetiresNothing() {
 		syncPlain()
 		let answer = sync(["eoa": syn.eoa, "cipher": theEnvelope])

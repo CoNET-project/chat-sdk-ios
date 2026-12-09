@@ -53,7 +53,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		BeamioNativeWallet.withAccountKeyUnchecked(eoa: eoa) { _ in true }
 	}
 
-	// MARK: - S2 read adapter (I2-2 S2): the file first; the device item only when the file is absent; an unknown file never falls back
+	// MARK: - Read adapter: the file first; the device item only when the file is absent; an unknown file never falls back
 
 	/// A key store over a fresh mnemonic directory. The cases below read set files only, so no Keychain write is needed.
 	private func s2Keychain() -> (store: BeamioChatWalletKeychainStore, files: BeamioMnemonicFileStore) {

@@ -216,7 +216,7 @@ final class StorageDerivedLockTests: XCTestCase {
 		BeamioNativeKeySnapshot.markStore = store
 		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: false)
 		defer { BeamioConetChatModule.endHistoryWaitsForTeardown() }
-		// Module layer, table r2 (J71/J72): parked under the storage lock, not answered with an empty array. The vector row is superseded by J71 表 r3.
+		// Module layer, table r2: parked under the storage lock, not answered with an empty array. The vector row is superseded by table r3.
 		_ = send(["type": "historyRead", "reqId": 9950])
 		XCTAssertEqual(BeamioConetChatModule.historyParks.waitingFor, [.locked], "a storage-derived lock parks the read on LOCKED: not answered, not an empty array")
 	}

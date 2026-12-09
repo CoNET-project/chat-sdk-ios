@@ -30,10 +30,10 @@ final class SingleRpcReadTests: XCTestCase {
 		BeamioFirstIdentityCoordinator.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		BeamioPGPRegistrar.readChain = { AddressPGPChain.readSingle(eoa: $0) }
 		AddressPGPChain.transport = { [unowned self] url, body in self.answer(url, body) }
-		// a live session of the account (J72): kick captures its owner only with one (captureFirstIdentityOwner)
+		// a live session of the account: kick captures its owner only with one (captureFirstIdentityOwner)
 		NativeAccountPointerIsolation.begin()
 		BeamioConetChatSignBroker.setSignerEoa(account)
-		// the account must have a mnemonic record (recordAccount, hasRecord reads the item only): a placeholder item in a memory store (J72)
+		// the account must have a mnemonic record (recordAccount, hasRecord reads the item only): a placeholder item in a memory store
 		savedKeyStoreForFixture = BeamioNativeWallet.keyStore
 		let fixtureStore = MemoryNativeKeyStore()
 		XCTAssertTrue(fixtureStore.writeItem(.mnemonic, eoa: account, value: Data("synthetic-placeholder".utf8)))

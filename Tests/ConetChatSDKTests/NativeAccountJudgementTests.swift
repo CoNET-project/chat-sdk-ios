@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Batch C (25.52Y.89, Y.90, Y.106–Y.108): the native-side account judgement and kPresent.
+/// (25.52Y.89, Y.90, Y.106–Y.108): the native-side account judgement and kPresent.
 /// The page maps the SDK's native answers to has, unknown or confirmed_none (Y.89). The mapping below is a model in the test target: it checks
 /// the vector rows TS-01 to TS-10 (pgp-migration-vectors, `nativeMnemonicTriStateCases`, `nativeResidueTriStateCases`) against the answer shapes.
 /// The SDK's own answers are tested separately: kPresent on the G0 `identityPublic` answer (gated by identity.kpresent.v1), and the

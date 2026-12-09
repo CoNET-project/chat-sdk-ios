@@ -175,7 +175,7 @@ final class InboundInterleavingTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatCallLedger.state(key("call-r", "sess-r")), .none, "and writes no record")
 	}
 
-	// MARK: - D8 and E-64: the call ledger cap
+	// MARK: - E-64: the call ledger cap
 
 	func testTheCapEvictsTheOldestDeliveredKeysAndNeverAPendingSignal() {
 		_ = startSession()

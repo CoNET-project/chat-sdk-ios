@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// J71/J72 (iOS, module level): a history request is parked, not answered not_ready. It is answered once, by an end event:
+/// iOS, module level: a history request is parked, not answered not_ready. It is answered once, by an end event:
 /// the teardown ends it with `history_owner_changed`, and a drain while its state is still not ready keeps it waiting.
 /// Tests call the module functions directly (no UI, no session fixture).
 final class HistoryParkModuleTests: XCTestCase {
@@ -67,7 +67,7 @@ final class HistoryParkModuleTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatModule.historyParks.count, 0, "answered at once, nothing parked")
 	}
 
-	/// table r5 section 4 (F4): a failed startFromStore does not end a gate-marked wait (the snapshot is not known yet); it keeps waiting.
+	/// F4: a failed startFromStore does not end a gate-marked wait (the snapshot is not known yet); it keeps waiting.
 	/// An ordinary SESSION wait ends with its kind code at once.
 	func testAFailedStartKeepsAGateMarkedWaitAndEndsAnOrdinaryOne() {
 		var answers: [String: [String: Any]] = [:]

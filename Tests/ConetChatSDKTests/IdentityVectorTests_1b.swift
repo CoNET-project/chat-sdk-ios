@@ -173,7 +173,7 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 		let cases = try XCTUnwrap(vectors["requestCases"] as? [[String: Any]])
 		let top = try XCTUnwrap(cases.first { $0["name"] as? String == "reject-init-top-level-public-fields" })
 		let input = try XCTUnwrap(top["input"] as? [String: Any])
-		// J587: the top-level copy is not read. With no run account (precondition sessionAccount null, nativeState no_key) init answers not_ready.
+		// The top-level copy is not read. With no run account (precondition sessionAccount null, nativeState no_key) init answers not_ready.
 		let out = BeamioConetChatModule.identityProvisionOutcome(payload: input, route: .initNested,
 		                                                         readyFor: { _ in false },
 		                                                         capabilities: BeamioConetChatProtocol.capabilities,
@@ -181,7 +181,7 @@ final class IdentityVectorTestsIndependent: XCTestCase {
 		XCTAssertEqual(out["error"] as? String, "not_ready")
 	}
 
-	/// J587 and Android C2: init never answers bad_identity. Its account is the run account, and the request's account, PGP armor and
+	/// init never answers bad_identity. Its account is the run account, and the request's account, PGP armor and
 	/// route are not read, so a value that a provisionIdentity would refuse is not refused by init.
 	func testInitNeverAnswersBadIdentityForAnEoaOrAPublicKey() {
 		let run = "0x39581c72b8c7d0de85ff22cf3ae178ae813957aa"

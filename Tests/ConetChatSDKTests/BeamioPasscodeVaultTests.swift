@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// Passcode vault, 续6: only T-71 (backoff table) remains. The vault's write and unlock paths (enable, change, disable,
+/// Passcode vault: only T-71 (backoff table) remains. The vault's write and unlock paths (enable, change, disable,
 /// unlock, the KDF and the state machine) are retired from the product, and their cases were removed with them (listed in the receipt).
 /// Vectors from PASSCODE_VECTORS (ui/passcode-vectors.v1.json). Synthetic key and synthetic passcodes only.
 final class BeamioPasscodeVaultTests: XCTestCase {

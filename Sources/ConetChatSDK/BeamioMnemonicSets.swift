@@ -38,7 +38,7 @@ enum BeamioMnemonicSets {
 
 	static func setName(_ eoa: String) -> String { setPrefix + eoa.lowercased() }
 
-	/// S2 read adapter (I2-2 S2; the only adapter, deleted whole in S5). The mnemonic file store answers first: `found` and `unknown` are the answer, and an
+	/// Read adapter (the only adapter, deleted whole in a later step). The mnemonic file store answers first: `found` and `unknown` are the answer, and an
 	/// unknown is never read as absent and never falls back to the device items. Only `absent` (no set file, or none written after an identity clear) returns nil,
 	/// and the caller then reads the device items as before. A store that names no directory answers unknown; a store that is not a file provider answers nil.
 	static func s2FileFirst(store: BeamioChatRawItemStoring) -> BeamioMnemonicFileStore.Current? {
@@ -433,7 +433,7 @@ enum BeamioMnemonicSets {
 
 	/// The write of a v3 envelope (the passcode state). The envelope goes in as the PWA sent it, without decryption. A new version is written and read back before `current`
 	/// moves; an older version, plaintext or cipher, stays. The same bytes are idempotent. A different envelope for the same address (a changed passcode) is a new version.
-	/// (SPEC-v2 section 2): `owner` is the account the decrypted phrase derives. The record is named by it, whatever the envelope version.
+	/// `owner` is the account the decrypted phrase derives. The record is named by it, whatever the envelope version.
 	static func saveCipher(envelope: BeamioMnemonicCipherV3.Envelope, owner rawOwner: String, store: BeamioChatRawItemStoring, utc: String) -> Save {
 		let owner = rawOwner.lowercased()
 		let saved = saveCipherCore(envelope: envelope, owner: owner, store: store, utc: utc)
@@ -510,7 +510,7 @@ enum BeamioMnemonicSets {
 				itemExisted = true   // the same envelope bytes: not written again (decision 11)
 			} else {
 				// a damaged version of this name is written over; its bytes are kept first, and nothing is deleted
- // (SPEC-v2 section 2 step 5): a copy that cannot be kept does not refuse the write
+ // A copy that cannot be kept does not refuse the write
 				_ = keepBeforeOverwrite(name: item, bytes: existing, owner: eoa, store: store)
 			}
 		case .absent:
@@ -521,7 +521,7 @@ enum BeamioMnemonicSets {
 			// the read-back does not equal what was written: the state cannot be confirmed (a refused write is storage_write, above)
 			guard case .present(let back) = store.rawRead(account: item), back == wanted else { return .failed("internal_state") }
 		}
- // (SPEC-v2 section 2 step 6): the pointer is written over whatever it named. A pointer that cannot be confirmed is storage_write; the
+ // The pointer is written over whatever it named. A pointer that cannot be confirmed is storage_write; the
 		// record written above stays, and nothing is rolled back.
 		switch store.rawRead(account: currentName) {
 		case .unreadable, .absent:

@@ -164,7 +164,7 @@ final class VoiceMailboxDepthTests: XCTestCase {
 	}
 
 	/// A leading BOM before the base64 text is removed before the base64 test (SDK). Android keeps it and does not decode; this divergence is
-	/// reported to the PM and not aligned here (aligning would stop refusing these lines).
+	/// reported separately and not aligned here (aligning would stop refusing these lines).
 	func testBOMBeforeBase64OfAnUnknownVoiceTypeIsRefused() {
 		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText("\u{FEFF}" + longBase64Fixture()))
 	}

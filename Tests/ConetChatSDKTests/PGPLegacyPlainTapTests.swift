@@ -136,7 +136,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 		XCTAssertEqual(plainItems(), plainBefore, "the plain record is kept byte for byte")
 	}
 
-	// MARK: - The migration checks before any write (D1, kept as it is)
+	// MARK: - The migration checks before any write (kept as it is)
 
 	private func runMigration(
 		_ store: PgpMigrationTestSupport.MemoryStore,
@@ -154,7 +154,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 	}
 
 	/// An L whose private and public keys do not pair is refused before any write: L and the copy are left as they are.
-	func testD1AnUnpairedLegacyRecordIsRefusedBeforeAnyWrite() throws {
+	func testAnUnpairedLegacyRecordIsRefusedBeforeAnyWrite() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = PgpMigrationTestSupport.MemoryStore()
 		let a = PgpMigrationTestSupport.key("A")
@@ -169,7 +169,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 	}
 
 	/// An L that names another account is refused before any write: nothing changes.
-	func testD1ALegacyRecordNamingAnotherAccountIsRefusedBeforeAnyWrite() throws {
+	func testLegacyRecordNamingAnotherAccountIsRefusedBeforeAnyWrite() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = PgpMigrationTestSupport.MemoryStore()
 		let a = PgpMigrationTestSupport.key("A")
@@ -184,7 +184,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 	}
 
 	/// A chain that registers another key than L's is refused before any write: nothing changes.
-	func testD1AChainThatRegistersAnotherKeyIsRefusedBeforeAnyWrite() throws {
+	func testChainThatRegistersAnotherKeyIsRefusedBeforeAnyWrite() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = PgpMigrationTestSupport.MemoryStore()
 		let a = PgpMigrationTestSupport.key("A")

@@ -43,7 +43,7 @@ enum BeamioPGPRestoreCommands {
 		           uiKey: "chat.restore_retry.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil)
 	}
 
-	/// J751 / F5: the fine class stays inside the SDK (`internalFailure`); no `failureClass` is ever sent on a restore result.
+	/// F5: the fine class stays inside the SDK (`internalFailure`); no `failureClass` is ever sent on a restore result.
 	static func failed(_ failureClass: String, code: String) -> Evaluation {
 		Evaluation(state: "failed", failureClass: nil, code: code, offerEntry: true,
 		           uiKey: "chat.restore_failed.body", armor: nil, chainPublicArmor: nil, chainSubkeyKeyID: nil, restoredSubkeyKeyID: nil,
@@ -111,10 +111,10 @@ enum BeamioPGPRestoreCommands {
 		                  restoredSubkeyKeyID: restored.subkeyKeyID)
 	}
 
-	/// The outward (state, code, uiKey) of an evaluation for the page. J751 / F1 and J776: a missing record (`registration_missing`)
+	/// The outward (state, code, uiKey) of an evaluation for the page. F1: a missing record (`registration_missing`)
 	/// answers the existing「无数据」values (undetermined, not_ready, uiKey null). The coordinator keeps the internal failure.
 	static func outward(_ e: Evaluation) -> (state: String, code: String?, offerEntry: Bool, uiKey: String?) {
-		// J751 / J781①（brief-p2 F2, add1）：every failed restore (backup_missing, authentication/undecryptable, invalid_private,
+		// Every failed restore (backup_missing, authentication/undecryptable, invalid_private,
 		// fingerprint_mismatch, registration_missing, verify_failed) answers the 无数据 values to the page. No restore_failed code, no uiKey.
 		// The fine class stays internal for the coordinator (internalFailure) and is never sent.
 		if e.state == "failed" {
@@ -128,7 +128,7 @@ enum BeamioPGPRestoreCommands {
 		return (e.state, e.code, e.offerEntry, e.uiKey)
 	}
 
-	/// The `result` of `pgpRestoreEvaluate`: no key material. J751 / F5: no `failureClass` key is ever sent.
+	/// The `result` of `pgpRestoreEvaluate`: no key material. F5: no `failureClass` key is ever sent.
 	static func evaluationResult(_ e: Evaluation) -> [String: Any] {
 		let o = outward(e)
 		return [

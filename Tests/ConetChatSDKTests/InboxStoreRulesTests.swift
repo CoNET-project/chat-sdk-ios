@@ -190,7 +190,7 @@ extension InboxStoreRulesTests {
 	}
 
 	/// m1: a row without a hash makes the file unreadable: nothing is written over it, and nothing is dropped silently.
-	/// D9: the time of one arrival on an inbox of 50000 records (the limit), 500 of them unconfirmed with armor. Printed for the receipt.
+	/// The time of one arrival on an inbox of 50000 records (the limit), 500 of them unconfirmed with armor. Printed for the receipt.
 	func testAnArrivalOnAFiftyThousandRecordInboxIsTimed() {
 		let now = Date().timeIntervalSince1970
 		let bulk = String(repeating: "A", count: 2000)

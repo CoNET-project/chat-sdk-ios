@@ -4,7 +4,7 @@ import Security
 import XCTest
 @testable import ConetChatSDK
 
-/// 续6: a leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil: `appState` then reads no passcode layer, so this
+/// A leftover passcode-layer item is preset by the test (SecItem only). Product vault stays nil: `appState` then reads no passcode layer, so this
 /// account is `.noPasscode` (not locked) and the preset record is never read. This test covers that no-vault path only; the locked-owner write path is
 /// PwaCipherLockedOwnerWriteTests (real vault, locked).
 /// Plaintext and v3 `pwaWalletSync` both succeed. A wrong passcode is refused as `unlock_failed` (口令协议 §2): nothing is written, the earlier cipher item stays.

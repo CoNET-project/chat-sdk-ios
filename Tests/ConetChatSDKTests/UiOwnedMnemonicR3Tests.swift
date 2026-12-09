@@ -69,7 +69,7 @@ final class UiOwnedMnemonicR3Tests: XCTestCase {
 
 	// MARK: a request with a plaintext and a cipher is refused
 
-	func testD13PlaintextBesideACipherIsRefusedAndNothingIsSavedUsedOrEchoed() throws {
+	func testPlaintextBesideACipherIsRefusedAndNothingIsSavedUsedOrEchoed() throws {
 		let env = try envelopeA()
 		let rawBefore = store.rawAccounts
 		let pointerBefore = BeamioNativeAccountPointer.get()
@@ -90,7 +90,7 @@ final class UiOwnedMnemonicR3Tests: XCTestCase {
 
 	// MARK: decision 16: the preread does not branch on the storage lock
 
-	func testD16APrereadReturnsTheCurrentRecordWhateverTheStorageLock() {
+	func testPrereadReturnsTheCurrentRecordWhateverTheStorageLock() {
 		XCTAssertNil(sync(["phrase": phraseA])["error"])
 		let locked = preread(storageLocked: true)
 		XCTAssertEqual(locked["code"] as? String, "ok", "the storage lock is not a branch of the preread (decision 16): \(locked)")
@@ -98,7 +98,7 @@ final class UiOwnedMnemonicR3Tests: XCTestCase {
 		XCTAssertEqual(preread(storageLocked: false)["mnemonic"] as? String, phraseA, "the same answer unlocked")
 	}
 
-	func testD16BASnapshotNotKnownStillAnswersUnknown() {
+	func testSnapshotNotKnownStillAnswersUnknown() {
 		// kept: the snapshot is a different question from the lock (Q-S)
 		XCTAssertEqual(sync(["phrase": phraseA])["error"] as? String, nil)
 		let unknown = preread(storageLocked: false, snapshotKnown: false)

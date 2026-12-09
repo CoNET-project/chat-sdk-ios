@@ -59,7 +59,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         BeamioVoiceV4.ReadyRelays(voiceRelay: voice, videoRelay: video)
     }
 
-    /// add2 1 (expiry): the seed holds through the 60 s deadline and is gone after it.
+    /// Expiry: the seed holds through the 60 s deadline and is gone after it.
     func testB6SeedExpiresAfter60Seconds() throws {
         _ = try verifiedVectorAccept()
         XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
@@ -69,21 +69,21 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId), "after the deadline the seed is gone")
     }
 
-    /// add2 2 (account switch, clearIdentity): clear() drops the seed.
+    /// Account switch (clearIdentity): clear() drops the seed.
     func testB6SeedClearedByClear() throws {
         _ = try verifiedVectorAccept()
         BeamioVoiceV4CallStage.clear()
         XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
     }
 
-    /// add2 3 (call end): markEnded drops the seed of that call only.
+    /// Call end: markEnded drops the seed of that call only.
     func testB6SeedClearedAtCallEnd() throws {
         _ = try verifiedVectorAccept()
         BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
         XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
     }
 
-    /// add2 4 (init): after the SDK's clear at init, a new frame sequence has no seed.
+    /// Init: after the SDK's clear at init, a new frame sequence has no seed.
     func testB6SeedGoneForNewSequenceAfterInitClear() throws {
         _ = try verifiedVectorAccept()
         XCTAssertNotNil(sequence().peerSeed, "a new sequence after verification takes the seed")
@@ -91,7 +91,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         XCTAssertNil(sequence().peerSeed, "after the init-time clear the seed is gone")
     }
 
-    /// add2 5 (two calls): each call keeps its own seed; a ready of one call is judged against that call's seed only.
+    /// Two calls: each call keeps its own seed; a ready of one call is judged against that call's seed only.
     func testB6SeedTwoCallsDoNotCross() {
         let otherCall = String(repeating: "c3", count: 16)
         BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", nowMs: nowMs)
@@ -105,7 +105,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         XCTAssertEqual(admit(first, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY3", video: "TESTRELAY4")), .ready)
     }
 
-    /// add2 6 (active, INVALID re-announcement): ignored, the adopted table and its sequence stay.
+    /// Active, INVALID re-announcement: ignored, the adopted table and its sequence stay.
     func testB6ActiveInvalidReannouncementIgnored() {
         let seq = sequence()
         XCTAssertEqual(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY1", video: "TESTRELAY2")), .ready)
@@ -115,7 +115,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
                        "the sequence is not consumed by the ignored announcement")
     }
 
-    /// add2 7 (STALE): an equal or lower sequence is ignored.
+    /// STALE: an equal or lower sequence is ignored.
     func testB6StaleAnnouncementIgnored() {
         let seq = sequence()
         XCTAssertEqual(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY1", video: "TESTRELAY2")), .ready)
@@ -123,7 +123,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         XCTAssertEqual(seq.readyRelays(), relays("TESTRELAY1", "TESTRELAY2"))
     }
 
-    /// add2 8 (end to end, real signatures): the shared callee ready matches the seed from the verified accept;
+    /// End to end, real signatures: the shared callee ready matches the seed from the verified accept;
     /// a ready of the same call with other relays is refused by the seed.
     func testB6SeedFromVerifiedAcceptEndToEnd() throws {
         _ = try verifiedVectorAccept()
@@ -139,7 +139,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
                      "a first ready that differs from the verified accept is refused")
     }
 
-    /// add2 9 (J716): the callee side has no seed. Its first ready (seq 1) from the caller is adopted directly (PROTOCOL-B6 §6).
+    /// The callee side has no seed. Its first ready (seq 1) from the caller is adopted directly (PROTOCOL-B6 §6).
     func testB6CalleeFirstReadyAdoptedWithoutSeed() throws {
         let vector = try fixture("wire/relay-announce.json")
         let ready = try XCTUnwrap(vector["ready"] as? [String: Any])

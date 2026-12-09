@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// I2-1 hardening of the mnemonic file store (SPEC-v5 section 8.1; store rule 1): a marker that cannot be released fails the write, a pointer to a missing
+/// Hardening of the mnemonic file store (store rule 1): a marker that cannot be released fails the write, a pointer to a missing
 /// version is unknown, a version written before its pointer leaves the set in use unchanged, and concurrent writers leave a readable set. Synthetic phrases only.
 final class MnemonicFileStoreHardeningTests: XCTestCase {
 	private let eoaA = "0xd49251e1e9f4d4d5bac808861fa4ce23053c986f"

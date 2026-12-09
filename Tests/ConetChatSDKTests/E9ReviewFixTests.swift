@@ -75,7 +75,7 @@ final class E9ReviewFixTests: XCTestCase {
 	}
 
 	/// (B) A marked mnemonic with a deterministic failure is ignored only when its key record is present.
-	func testBAMarkedUnreadableMnemonicWithAnUnreadableKeyIsUnknown() {
+	func testMarkedUnreadableMnemonicWithAnUnreadableKeyIsUnknown() {
 		guard let d = BeamioPwaWalletSync.derivedAccount(phrase: phraseA) else { return XCTFail("the phrase derives") }
 		// the legacy mnemonic item only: a set file would answer first (S2), and this case is about the legacy item's failed read
 		XCTAssertTrue(store.writeItem(.mnemonic, eoa: d.eoa, value: BeamioPwaWalletSync.normalized(phraseA)))
