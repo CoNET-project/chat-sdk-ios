@@ -1021,14 +1021,18 @@ public enum BeamioChatPgpKeychain {
 		return (route, domains)
 	}
 
-	/// Logout / wallet removed or switched: forget only this account's PGP record. A record kept in the layout before per-account
-	/// storage (plain item names) is never read or deleted here. The device roster and the other accounts' records are not touched.
+	/// Logout / wallet removed or switched: forget this account's PGP record. A plain legacy record whose recipientEoa names this
+	/// account is this account's residue and is removed here too; no other read path deletes plain items. The device
+	/// roster and the other accounts' records are not touched.
 	public static func clear(eoa rawEoa: String) {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return }
 		for field in pendingFields { delete(account: scoped(field, eoa)) }
 		for field in recordFields { delete(account: scoped(field, eoa)) }
 		delete(account: kAccount(eoa: eoa), service: kService)
+		if plainLegacyRecordState(eoa: eoa) == .present {
+			for field in recordFields { delete(account: field) }
+		}
 	}
 
 	// MARK: - K record (25.52Y.77 第 2 条, 25.52Z.3 第 7 项)

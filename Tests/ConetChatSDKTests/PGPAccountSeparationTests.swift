@@ -79,6 +79,15 @@ final class PGPAccountSeparationTests: SecurityFakeTestCase {
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: bob)?.pgpKeyId, "keyB")
 	}
 
+	/// The user's clear removes this account's plain legacy residue.
+	func testDeletingTheLegacyAccountRemovesTheLegacyRecord() {
+		pgp.values["userPgpPrivateArmor"] = privateA
+		pgp.values["recipientEoa"] = alice.lowercased()
+		BeamioChatPgpKeychain.clear(eoa: alice)
+		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: alice))
+		XCTAssertNil(pgp.values["userPgpPrivateArmor"])
+	}
+
 	func testAccountKeyIsTheEoaAndTheWorkspace() {
 		XCTAssertEqual(BeamioChatPgpKeychain.accountKey(eoa: " 0xAbC "), "0xabc:default")
 		XCTAssertEqual(BeamioChatPgpKeychain.accountKey(eoa: "0xAbC", workspace: "work"), "0xabc:work")
