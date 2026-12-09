@@ -406,8 +406,111 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertEqual(k.itemState(.mnemonic, eoa: acct.eoa), .present, "the phrase item stays")
 	}
 
+	/// ro35 row 21 (25.52PY.8 第 5 項): while clear_pending is set, the wallet commands are blocked; clearing the marker lifts the block.
+	func testClearPendingBlocksWalletCommandsUntilItIsCleared() {
+		defer { BeamioNativeClearPending.clear() }
+		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
+		XCTAssertTrue(BeamioConetChatModule.clearRedoBlocks(type: "walletTransfer"), "a wallet command is blocked while the clear is pending")
+		XCTAssertFalse(BeamioConetChatModule.clearRedoBlocks(type: "clearIdentity"), "clearIdentity finishes the clear, it is not blocked here")
+		BeamioNativeClearPending.clear()
+		XCTAssertFalse(BeamioConetChatModule.clearRedoBlocks(type: "walletTransfer"), "the block lifts when the marker is cleared")
+	}
+
+	/// ro35 row 24 (J762): a cold start with this account's marker and another account's entry on the device deletes nothing. The redo is not safe while
+	/// that entry is there, and is safe once it is gone, so the judgement is the entry's.
+	func testColdStartWithAnOwnedMarkerAndAnotherAccountsEntryDeletesNothing() {
+		defer { BeamioNativeClearPending.clear(); store.keys[other] = nil }
+		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
+		BeamioNativeAccountPointer.set(account)
+		store.keys[other] = keyData
+		XCTAssertFalse(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "another account's entry: the redo does not run")
+		XCTAssertTrue(BeamioNativeClearPending.isSet(), "the marker stays")
+		XCTAssertEqual(store.keys[account], keyData, "the account's own key stays")
+		XCTAssertNotNil(store.keys[other], "the other account's entry stays")
+		store.keys[other] = nil
+		XCTAssertTrue(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "without the other entry the same redo is safe")
+	}
+
+	/// ro35 row 25 (J762): a cold start with this account's marker and a key listing that fails deletes nothing: the redo is not safe.
+	func testColdStartWithAnOwnedMarkerAndAFailedReadDeletesNothing() {
+		defer { BeamioNativeClearPending.clear(); BeamioNativeWallet.keyStore = store }
+		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
+		BeamioNativeAccountPointer.set(account)
+		let failing = KeyAccountLevelCheckTests.OwnerStore()
+		failing.keys[account] = keyData
+		failing.unnamed = true
+		BeamioNativeWallet.keyStore = failing
+		XCTAssertFalse(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "a listing that cannot be read is not safe")
+		XCTAssertEqual(failing.keys[account], keyData, "nothing is deleted")
+		XCTAssertTrue(BeamioNativeClearPending.isSet(), "the marker stays")
+		failing.unnamed = false
+		XCTAssertTrue(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "the same store, readable, is safe: the judgement is the failed read")
+	}
+
+	/// ro35 row 26 (J748): a marker with no owner record deletes nothing. The clear answers clear_incomplete and nothing of the account changes.
+	func testAMarkerWithoutAnOwnerRecordDeletesNothing() {
+		seedCopies(of: account, tag: "signer")
+		seedInboundState()
+		BeamioNativeAccountPointer.set(account)
+		let savedDefaults = BeamioNativeClearPending.defaults
+		let memory = BeamioMemoryDefaults()
+		memory.set(true, forKey: "beamio.native.clear_pending.v1")
+		BeamioNativeClearPending.defaults = memory
+		defer { BeamioNativeClearPending.defaults = savedDefaults }
+		XCTAssertEqual(BeamioNativeClearPending.owners(), .missing, "the marker has no owner record")
+		assertNothingChanged(clearIdentity(1360), code: "clear_incomplete", "a marker without an owner")
+	}
+
+	/// ro35 rows 13 and 17: an account with a phrase (not key-only) and no confirmed recovery-backup flag. The clear is refused as unregister_refused with
+	/// the reason backup_unconfirmed. The account is ValidTestAccounts' (a synthetic phrase), not the class's account; the state is restored after each test.
+	private func refusedAccountFixture() -> (eoa: String, memory: MemoryNativeKeyStore, pointerBefore: String) {
+		let pointerBefore = BeamioNativeAccountPointer.get()
+		let memory = MemoryNativeKeyStore()
+		let eoa = ValidTestAccounts.install(memory).eoa
+		BeamioNativeWallet.keyStore = memory
+		BeamioNativeAccountPointer.set(eoa)
+		BeamioConetChatSignBroker.setSignerEoa(eoa)
+		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+		BeamioRecoveryBackupFlag.clear(eoa: eoa)
+		return (eoa, memory, pointerBefore)
+	}
+
+	private func removeCopies(of eoa: String) {
+		_ = BeamioChatPgpKeychain.removeRecord(eoa: eoa)
+		BeamioChatPgpKeychain.clear(eoa: eoa)
+		let migration = BeamioPgpMigrationImport.KeychainStore()
+		let key = BeamioChatPgpKeychain.accountKey(eoa: eoa)
+		migration.deleteStaged(account: key)
+		migration.deleteMarker(account: key)
+		migration.deleteLastCode(account: key)
+	}
+
+	private func restoreAfterRefusal(_ fixture: (eoa: String, memory: MemoryNativeKeyStore, pointerBefore: String)) {
+		BeamioNativeWallet.keyStore = store
+		BeamioNativeAccountPointer.set(fixture.pointerBefore)
+		BeamioNativeClearPending.clear()
+		BeamioRecoveryBackupFlag.clear(eoa: fixture.eoa)
+		removeCopies(of: fixture.eoa)
+		BeamioConetChatSignBroker.setSignerEoa(account)
+		BeamioConetChatModule.setNativeGateForTests(account: account, sessionReady: true)
+	}
+
 	func testARefusedUnregistrationDeletesNothingAndAnswersUnregisterRefused() throws {
-		throw XCTSkip("the unregister_refused trigger and the kept-link baseline conflict; the assertion is kept as a comment, not rewritten")
+		let fixture = refusedAccountFixture()
+		defer { restoreAfterRefusal(fixture) }
+		seedCopies(of: fixture.eoa, tag: "signer")
+		seedInboundState()
+		let keysBefore = fixture.memory.keys
+		let answer = clearIdentity(1301)
+		XCTAssertEqual(answer?["ok"] as? Bool, false, "\(String(describing: answer))")
+		XCTAssertEqual(answer?["error"] as? String, "unregister_refused", "a missing recovery-backup flag refuses the clear")
+		XCTAssertEqual(answer?["reason"] as? String, "backup_unconfirmed")
+		XCTAssertEqual(fixture.memory.keys, keysBefore, "nothing is removed from the key store")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), fixture.eoa, "the pointer stays")
+		XCTAssertTrue(copiesPresent(fixture.eoa), "the copies stay")
+		XCTAssertTrue(legacyRecordKept(fixture.eoa, tag: "signer"), "the scoped record stays")
+		XCTAssertEqual(BeamioConetChatInboxStore.list().map { $0.armorHash }, [frameHash], "the inbox stays")
+		XCTAssertEqual(BeamioConetChatCallLedger.state(callKey), .delivered, "the call signal state stays")
 		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		seedCopies(of: account, tag: "signer")
 		//		seedInboundState()
@@ -417,8 +520,18 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		//		assertNothingChanged(clearIdentity(1301), code: "unregister_refused", "refused")
 	}
 
+	/// ro35 row 17 (J748): the refused clear of row 13 sets no clear_pending marker and moves no pointer.
 	func testARefusedClearSetsNoClearPendingMarker() throws {
-		throw XCTSkip("the unregister_refused trigger and the kept-link baseline conflict; the assertion is kept as a comment, not rewritten")
+		let fixture = refusedAccountFixture()
+		defer { restoreAfterRefusal(fixture) }
+		BeamioNativeClearPending.clear()
+		seedCopies(of: fixture.eoa, tag: "signer")
+		seedInboundState()
+		let answer = clearIdentity(1308)
+		XCTAssertEqual(answer?["error"] as? String, "unregister_refused", "the refusal is the precondition of this case")
+		XCTAssertFalse(BeamioNativeClearPending.isSet(), "a refusal sets no marker")
+		XCTAssertEqual(BeamioNativeClearPending.read(), .unset, "the marker is unset, not unreadable")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), fixture.eoa, "the pointer stays")
 		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		BeamioNativeClearPending.clear()
 		//		seedCopies(of: account, tag: "signer")
@@ -432,8 +545,41 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		//		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
 	}
 
+	/// ro35 row 18 (J748, J768): a failed inbox wipe keeps the pointer and clear_pending and answers clear_incomplete. The wipe fails through the file system:
+	/// the inbox folder is read-only for this case (the existing wipe cannot delete its files; no seam is added), and its permissions are put back in defer.
+	func testAFailedWipeKeepsThePointerAndTheClearPendingMarker() throws {
+		seedCopies(of: account, tag: "signer")
+		seedInboundState()
+		BeamioNativeAccountPointer.set(account)
+		let folder = try XCTUnwrap(BeamioInboxFile.folder, "the application support folder exists on this host")
+		let original = try FileManager.default.attributesOfItem(atPath: folder.path)[.posixPermissions]
+		try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
+		defer {
+			try? FileManager.default.setAttributes([.posixPermissions: original ?? 0o700], ofItemAtPath: folder.path)
+			BeamioNativeClearPending.clear()
+		}
+		let answer = clearIdentity(1361)
+		XCTAssertEqual(answer?["ok"] as? Bool, false, "\(String(describing: answer))")
+		XCTAssertEqual(answer?["error"] as? String, "clear_incomplete", "a failed wipe answers clear_incomplete")
+		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
+		XCTAssertTrue(BeamioNativeClearPending.isSet(), "clear_pending stays")
+		XCTAssertEqual(BeamioNativeClearPending.owners(), .list([account]), "the owner record stays with the marker")
+		XCTAssertEqual(BeamioConetChatInboxStore.list().map { $0.armorHash }, [frameHash], "the inbox row stays: the wipe did not run")
+	}
+
+	/// ro35 row 14 (25.52PY.8): a clearIdentity with no valid reqId is refused as bad_request before any gate or clear. Nothing is deleted or written.
 	func testABadRequestDeletesNothingAndAnswersBadRequest() throws {
-		throw XCTSkip("the unregister_refused trigger and the kept-link baseline conflict; the assertion is kept as a comment, not rewritten")
+		seedCopies(of: account, tag: "signer")
+		seedInboundState()
+		BeamioNativeAccountPointer.set(account)
+		BeamioConetChatModule.handleCommand(["type": "clearIdentity"], emit: { _ in })
+		let answered = waitUntil(20) {
+			self.events.contains { ($0["event"] as? [String: Any])?["error"] as? String == "bad_request" }
+		}
+		XCTAssertTrue(answered, "a clearIdentity with no reqId answers bad_request")
+		let answer = events.compactMap { $0["event"] as? [String: Any] }.first { $0["error"] as? String == "bad_request" }
+		assertNothingChanged(answer, code: "bad_request", "bad_request")
+		XCTAssertEqual(BeamioNativeClearPending.read(), .unset, "no clear_pending is set")
 		// 原基线断言（5b38b38，未编译，仅供待 project ruling时参照；不执行）：
 		//		seedCopies(of: account, tag: "signer")
 		//		seedInboundState()
