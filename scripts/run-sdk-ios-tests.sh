@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the ConetChatSDK test scheme on an iOS Simulator.
-# The test-only compiler flag is set here and nowhere else: Package.swift and Sources/ are not changed for the tests.
+# The test-only compiler flag (-D BEAMIO_TEST_HOOKS) is set here, so a run through this script compiles the test-only Sources blocks.
+# Package.swift and Sources/ are not changed for the tests.
 # Usage: SDK_TEST_DESTINATION='platform=iOS Simulator,id=<UDID>' SDK_TEST_DERIVED_DATA=<dir> scripts/run-sdk-ios-tests.sh [xcodebuild args...]
 #   e.g. ... scripts/run-sdk-ios-tests.sh -only-testing:ConetChatSDKTests/SecurityRebindingVerificationTests test
 # Pass build-for-testing or test as the last argument group; the script adds nothing else.
@@ -23,5 +24,5 @@ exec xcodebuild \
 	-scheme ConetChatSDK \
 	-destination "$DEST" \
 	-derivedDataPath "$DD" \
-	OTHER_SWIFT_FLAGS="-Xfrontend -enable-private-imports" \
+	OTHER_SWIFT_FLAGS="-D BEAMIO_TEST_HOOKS -Xfrontend -enable-private-imports" \
 	"$@"

@@ -60,9 +60,9 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 
 	// MARK: - the 57 cases
 
-	/// Vector cases this device does not follow, by design. The shared vector is not edited here: each entry is listed in the receipt's difference table
-	/// and is removed when the vector is revised. FC-74 is an RSA-2048 primary key, which this device does not accept (EdDSA and ECDH only).
-	private static let knownDifferences: Set<String> = ["FC-74"]
+	/// Vector cases this device does not follow. None: every case is asserted, including FC-74 (an RSA-2048 primary key), which the vector
+	/// now expects to be denied.
+	private static let knownDifferences: Set<String> = []
 
 	func testAllFiftySevenCasesGiveTheVectorsFingerprintsAndDecision() throws {
 		let (_, cases) = try vectorFile()
@@ -149,6 +149,6 @@ final class CallKeyVectorsV3Tests: XCTestCase {
 				failures.append("\(id) [\(path)]: \(problems.joined(separator: "; ")). \(description)")
 			}
 		}
-		XCTAssertTrue(failures.isEmpty, "\(failures.count) of \(cases.count - Self.knownDifferences.count) cases differ from the vector:\n" + failures.joined(separator: "\n"))
+		XCTAssertTrue(failures.isEmpty, "\(failures.count) of \(cases.count) cases differ from the vector:\n" + failures.joined(separator: "\n"))
 	}
 }
