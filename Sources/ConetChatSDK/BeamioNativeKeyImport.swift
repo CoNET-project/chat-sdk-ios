@@ -394,16 +394,6 @@ public enum BeamioNativeKeyImport {
 		return items.itemsAccountState(owner: eoa) != .valid
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook: forgets that the start-up reconciliation ran, and the unavailable marks.
-	static func resetStartupForTests() {
-		intentLock.lock()
-		reconciledOnce = false
-		unavailableOwners.removeAll()
-		intentLock.unlock()
-	}
-#endif
-
 	/// 64 hex digits, optionally prefixed by `0x` or `0X`, with only ASCII whitespace stripped from the two ends. Works on
 	/// Unicode scalars, so a combining mark or a non-ASCII digit never passes. nil for anything else.
 	static func parseHexKey(_ text: String) -> [UInt8]? {

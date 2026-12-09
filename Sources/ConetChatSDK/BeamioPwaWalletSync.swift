@@ -49,16 +49,6 @@ enum BeamioPwaWalletSync {
 		return seq >= last
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test seam: a process restart clears the ledger (第 56(2) 项).
-	static func restartForTests() {
-		lock.lock()
-		lastAcceptedSeq = nil
-		lock.unlock()
-		BeamioPwaPreread.advance(pending: false)
-	}
-#endif
-
 	/// The most recent accepted `pwaEmptySignal` and its state (第 46(6) 项, 第 59(4)(a) 项). Process memory only, like the seq ledger.
 	private static var emptySignal: (seq: Int64, state: String)?
 

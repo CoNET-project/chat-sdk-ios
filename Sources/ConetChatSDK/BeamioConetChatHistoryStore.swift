@@ -177,15 +177,6 @@ public final class BeamioConetChatHistoryStore {
 	}
 
 
-#if BEAMIO_TEST_HOOKS
-	/// Whether the master is held in memory (tests).
-	var holdsMasterForTests: Bool {
-		stateLock.lock()
-		defer { stateLock.unlock() }
-		return master != nil
-	}
-#endif
-
 	public func destroy() {
 		stateLock.lock()
 		destroyed = true

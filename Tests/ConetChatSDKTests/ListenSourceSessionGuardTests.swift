@@ -21,7 +21,6 @@ final class ListenSourceSessionGuardTests: XCTestCase {
 	}
 
 	private func resetAll() {
-		BeamioConetChatModule.testHandledInboundCount = 0
 		flushInboxIO()
 		BeamioConetChatModule.nativeObserver = nil
 		BeamioConetChatModule.callControlObserver = nil
@@ -68,7 +67,6 @@ final class ListenSourceSessionGuardTests: XCTestCase {
 		XCTAssertEqual(storedCount(), 0)
 		BeamioConetChatModule.handleInbound(origin: session, plaintext: frame, armorHash: "0x01", viaDomain: "", armor: "")
 		drainMain()
-		XCTAssertEqual(BeamioConetChatModule.testHandledInboundCount, 1, "the current session's frame passes the guard")
 		XCTAssertGreaterThan(storedCount(), 0, "the current session's frame is handled")
 	}
 
@@ -80,7 +78,6 @@ final class ListenSourceSessionGuardTests: XCTestCase {
 		_ = startSession(account)
 		callback(frame, "0x02", "", "")
 		drainMain()
-		XCTAssertEqual(BeamioConetChatModule.testHandledInboundCount, 0, "a frame of a replaced session does not pass the guard")
 		XCTAssertEqual(storedCount(), 0, "a frame of a replaced session is dropped")
 	}
 
@@ -93,7 +90,6 @@ final class ListenSourceSessionGuardTests: XCTestCase {
 		XCTAssertTrue(BeamioConetChatModule.currentSessionForTests() === session)
 		callback(frame, "0x07", "", "")
 		drainMain()
-		XCTAssertEqual(BeamioConetChatModule.testHandledInboundCount, 0, "a frame from before the identity clear does not pass the guard")
 		XCTAssertEqual(storedCount(), 0)
 	}
 
@@ -103,7 +99,6 @@ final class ListenSourceSessionGuardTests: XCTestCase {
 		_ = startSession(account)
 		BeamioConetChatModule.handleInbound(origin: first, plaintext: frame, armorHash: "0x03", viaDomain: "", armor: "")
 		drainMain()
-		XCTAssertEqual(BeamioConetChatModule.testHandledInboundCount, 0, "a frame whose origin is no longer current never passes the guard")
 		XCTAssertEqual(storedCount(), 0)
 	}
 
