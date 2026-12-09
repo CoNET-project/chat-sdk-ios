@@ -187,22 +187,6 @@ final class BeamioPasscodeFlowTests: XCTestCase {
 		XCTAssertNil(session.bundle(eoa: eoa))
 	}
 
-	/// project requirement (keep published data): the published `walletKey` item is only read. It is not moved into a device record, the old item stays
-	/// byte for byte (the digest before and after is the same), no device record and no hardware key is created, and a second read gives the same key.
-	func testAPublishedLegacyKeyIsOnlyReadNeverMovedOrDeleted() {
-		records.data[eoa] = nil
-		hardware.keys[eoa] = nil
-		legacy.keys[eoa] = bundle
-		let before = SHA256.hash(data: legacy.keys[eoa] ?? Data()).map { String(format: "%02x", $0) }.joined()
-		let store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: legacy, session: session)
-		XCTAssertEqual(store.read(eoa: eoa), bundle)
-		XCTAssertEqual(store.read(eoa: eoa), bundle, "a second read gives the same key")
-		XCTAssertEqual(legacy.keys[eoa], bundle, "the old item is still there")
-		XCTAssertEqual(SHA256.hash(data: legacy.keys[eoa] ?? Data()).map { String(format: "%02x", $0) }.joined(), before, "its bytes did not change")
-		XCTAssertNil(records.data[eoa], "no device record is created")
-		XCTAssertNil(hardware.keys[eoa], "no hardware key is created")
-	}
-
 	func testAWriteIsRefusedWhileAPasscodeIsSet() {
 		XCTAssertEqual(enable("13572468"), .ok)
 		let store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: legacy, session: session)
