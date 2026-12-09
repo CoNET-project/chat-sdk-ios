@@ -17,6 +17,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 	private var legacy: BeamioChatWalletKeychainStore!
 	private var spy: PasscodeRecordSpy!
 	private var store: BeamioPasscodeWalletStore!
+	private var hardware: PasscodeMemHardware!
 
 	override func setUp() {
 		super.setUp()
@@ -27,7 +28,8 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		legacyService = "com.beamio.qa.d74c8-legacy.\(UUID().uuidString.lowercased())"
 		legacy = BeamioChatWalletKeychainStore(service: legacyService, mnemonicDirectory: ValidTestAccounts.makeTemporaryDirectory())
 		spy = PasscodeRecordSpy()
-		store = BeamioPasscodeWalletStore(records: spy, hardware: PasscodeMemHardware(), legacy: legacy, session: BeamioPasscodeSession.shared)
+		hardware = PasscodeMemHardware()
+		store = BeamioPasscodeWalletStore(records: spy, hardware: hardware, legacy: legacy, session: BeamioPasscodeSession.shared)
 		BeamioNativeWallet.keyStore = store
 		BeamioNativeAccountPointer.set("")
 	}
@@ -165,6 +167,12 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
 		XCTAssertTrue(derivesTo(store.read(eoa: eoa), eoa: eoa))
 		XCTAssertNotEqual(store.read(eoa: eoa), otherKey, "the walletKey item is not read as the key")
+			// ro35 row 10 (J1452(a), J1165, J1168): the published item is only read, never moved or deleted; a second read gives the same key; no hardware key is made.
+			XCTAssertEqual(legacy.read(eoa: eoa), otherKey, "the published walletKey item stays as it is")
+			let firstRead = store.read(eoa: eoa)
+			XCTAssertEqual(store.read(eoa: eoa), firstRead, "a second read gives the same key")
+			XCTAssertTrue(derivesTo(firstRead, eoa: eoa), "the key read is the set's own key")
+			XCTAssertTrue(hardware.present.isEmpty, "no hardware key is made")
 		XCTAssertTrue(spy.calls.isEmpty)
 	}
 
@@ -313,5 +321,103 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		}
 		XCTAssertTrue(spy.calls.isEmpty, "the retired layer was reached: \(spy.calls)")
 	}
-	// The walletKey-only class is a listed item and not a key source; see testWalletKeyOnlyIsAbsentAndKeptAsItIs.
+	// MARK: - ro35 additions (GAPS-29 rows 7, 32, 34, 77)
+
+		/// Sends one command and returns its ack event for `reqId`, after the main queue has drained (the pattern of GateLockedStateTests).
+		private func ackOf(_ body: [String: Any], reqId: Int) -> [String: Any]? {
+			var events: [[String: Any]] = []
+			BeamioConetChatModule.handleCommand(body) { payload in
+				if let event = payload["event"] as? [String: Any] { events.append(event) }
+			}
+			let drained = expectation(description: "main queue drained")
+			DispatchQueue.main.async { drained.fulfill() }
+			wait(for: [drained], timeout: 5)
+			return events.first { $0["reqId"] as? Int == reqId }
+		}
+
+		/// The canonical JSON of an ack event (sorted keys), compared as NativeKeySnapshotGateTests compares it.
+		private func canonical(_ event: [String: Any]?) -> String {
+			guard let event, let data = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]) else { return "none" }
+			return String(decoding: data, as: UTF8.self)
+		}
+
+		/// A v3 envelope of `phrase` for `eoa` is stored through the sync (the session opens it), and then locked: the device holds the envelope and no bundle is open.
+		private func storeEnvelopeThenLock(phrase: String, eoa: String) throws {
+			let envelope = try seal(phrase: phrase, eoa: eoa)
+			let answer = BeamioPwaWalletSync.answer(
+				["type": "pwaWalletSync", "reqId": 7600, "seq": 2, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
+				snapshotKnown: true, storageLocked: false)
+			XCTAssertEqual(answer["ok"] as? Bool, true, "v3 sync with the passcode: \(answer)")
+			BeamioCipherUnlock.clear()
+		}
+
+		/// ro35 row 7 (口令协议 §2, §5): a record is on the device and no bundle is open. No plaintext key is readable, and signing reports
+		/// storageUnreadable, never walletKeyMissing: the record exists.
+		func testSignWithTheRecordButNoBundleReportsUnreadableNotMissing() throws {
+			let (eoa, phrase, _) = try account()
+			try storeEnvelopeThenLock(phrase: phrase, eoa: eoa)
+			XCTAssertEqual(store.keyRecordState(eoa: eoa), .unreadable, "the envelope is there and locked")
+			// G2 for the account: G0 and G1 answer walletKeyMissing by design (BeamioNativeWallet.withAccountKey), so the record is judged at G2.
+			BeamioNativeAccountPointer.set(eoa)
+			BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+			defer { BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false) }
+			XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g2)
+			XCTAssertNil(store.read(eoa: eoa), "no plaintext key without the bundle")
+			XCTAssertEqual(BeamioNativeWallet.signEip191(eoa: eoa, message: "x"), .failure(.storageUnreadable),
+			               "a record that exists and gives no key is not walletKeyMissing")
+			XCTAssertTrue(spy.calls.isEmpty)
+		}
+
+		/// ro35 row 32 (25.52Y.70 第 4 項): the G1 answers equal the pre-change commit's (NativeKeySnapshotGateTests:142). The pointer names the account, its
+		/// mnemonic set is present, and no session init has completed.
+		func testG1AnswersAreUnchanged() throws {
+			let (eoa, phrase, _) = try account()
+			XCTAssertEqual(plaintextSync(phrase, eoa: eoa, reqId: 7530)["ok"] as? Bool, true)
+			BeamioNativeAccountPointer.set(eoa)
+			BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: false)
+			defer { BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false) }
+			XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g1)
+			XCTAssertEqual(canonical(ackOf(["type": "walletStatus", "reqId": 9200], reqId: 9200)),
+			               #"{"ok":true,"reqId":9200,"result":{"notReadyReason":"g1_uninitialized","status":"not_ready"},"type":"ack"}"#)
+			XCTAssertEqual(canonical(ackOf(["type": "shellRecordRead", "reqId": 9201], reqId: 9201)),
+			               #"{"ok":true,"reqId":9201,"result":{"code":"not_ready","notReadyReason":"g1_uninitialized","retryable":true},"type":"ack"}"#)
+		}
+
+		/// ro35 row 34 (25.52Y.118, 口令协议 §5): a passcode lock with the account's set present answers walletStatus and shellRecordRead with
+		/// passcode_not_provided, retryable, and no accountKey (the canonical answers of NativeKeySnapshotGateTests:164). The lock is the vault's own record,
+		/// injected through the public `vault` property; no Sources seam.
+		func testPasscodeLockAnswersAreUnchanged() throws {
+			// The state of the pre-change commit (NativeKeySnapshotGateTests:164): a memory key store holding the account, the walletKey judged by its own rules.
+			// The passcode store's intent marker reads as unreadable in this host, so the walletStatus here is not its G2 answer.
+			AdmittedCreationDevice.install()
+			defer { AdmittedCreationDevice.remove() }
+			let memory = MemoryNativeKeyStore()
+			let eoa = ValidTestAccounts.install(memory).eoa
+			BeamioNativeWallet.keyStore = memory
+			BeamioNativeAccountPointer.set(eoa)
+			let records = PasscodeMemRecords()
+			records.values[eoa] = try JSONEncoder().encode(BeamioPasscodeRecord(mode: "passcode", salt: Data(repeating: 1, count: 16), blob: Data(repeating: 2, count: 32)))
+			BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: hardware)
+			BeamioPasscodeSession.shared.lockAll()
+			BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+			defer { BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false) }
+			XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .locked)
+			XCTAssertEqual(canonical(ackOf(["type": "walletStatus", "reqId": 9400], reqId: 9400)),
+			               #"{"ok":true,"reqId":9400,"result":{"notReadyReason":"passcode_not_provided","retryable":true,"status":"not_ready"},"type":"ack"}"#)
+			XCTAssertEqual(canonical(ackOf(["type": "shellRecordRead", "reqId": 9401], reqId: 9401)),
+			               #"{"ok":true,"reqId":9401,"result":{"code":"not_ready","notReadyReason":"passcode_not_provided","retryable":true},"type":"ack"}"#)
+		}
+
+		/// ro35 row 77 (25.52Y.118): a locked v3 envelope of the device answers walletStatus not_ready, passcode_not_provided, retryable, and no accountKey.
+		func testWalletStatusAnswersPasscodeRequiredWhileLocked() throws {
+			let (eoa, phrase, _) = try account()
+			try storeEnvelopeThenLock(phrase: phrase, eoa: eoa)
+			let result = ackOf(["type": "walletStatus", "reqId": 9700], reqId: 9700)?["result"] as? [String: Any]
+			XCTAssertEqual(result?["status"] as? String, "not_ready", "\(String(describing: result))")
+			XCTAssertEqual(result?["notReadyReason"] as? String, "passcode_not_provided")
+			XCTAssertEqual(result?["retryable"] as? Bool, true)
+			XCTAssertNil(result?["accountKey"], "a locked account carries no accountKey")
+		}
+
+// The walletKey-only class is a listed item and not a key source; see testWalletKeyOnlyIsAbsentAndKeptAsItIs.
 }
