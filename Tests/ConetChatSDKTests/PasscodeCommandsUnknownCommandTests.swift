@@ -11,7 +11,6 @@ final class PasscodeCommandsUnknownCommandTests: XCTestCase {
 
 	override func setUp() {
 		super.setUp()
-		BeamioShellPasscodeCommands.resetForTests()
 	}
 
 	func testRetiredPasscodeWriteCommandsAnswerUnknownCommand() {

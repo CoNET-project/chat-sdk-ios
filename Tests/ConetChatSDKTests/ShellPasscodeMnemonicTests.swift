@@ -34,7 +34,6 @@ final class ShellPasscodeMnemonicTests: XCTestCase {
 		store = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)
 		savedStore = BeamioNativeWallet.keyStore
 		BeamioNativeWallet.keyStore = store
-		BeamioShellPasscodeCommands.resetForTests()
 	}
 
 	override func tearDown() {

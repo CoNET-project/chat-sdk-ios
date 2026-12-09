@@ -7,7 +7,7 @@ import XCTest
 /// is accepted and gives `ok`; the damaged plaintext bytes are kept under the owner's copy name. A transient read failure (the pointer or the set
 /// cannot be read once) is never `absent` and never `confirmed_missing`, and the valid record answers `ok` again.
 /// Synthetic accounts and phrases only. The preread answers the reading of the current epoch: each step that changes the store (or injects a
-/// fault) starts a new epoch through the test seam BeamioPwaPreread.restartForTests, so every answer reads the store as it is now.
+/// fault) starts a new epoch through BeamioPwaPreread.advance(pending: false), so every answer reads the store as it is now.
 final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 	private let passcode = "135790"
 	private var savedStore: BeamioChatWalletKeyStoring!
@@ -72,7 +72,7 @@ final class MnemonicDamagedRereadRegressionTests: SecurityFakeTestCase {
 
 	/// The result of one nativeMnemonicPreread on a new epoch (it reads the store now).
 	private func preread() -> [String: Any] {
-		BeamioPwaPreread.restartForTests()
+		BeamioPwaPreread.advance(pending: false)
 		let answer = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": nextReqId(), "trustedOrigin": true],
 		                                        snapshotKnown: true, storageLocked: false)
 		return (answer["result"] as? [String: Any]) ?? [:]

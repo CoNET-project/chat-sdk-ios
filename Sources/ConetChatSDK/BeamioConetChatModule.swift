@@ -212,9 +212,6 @@ public enum BeamioConetChatModule {
 	/// Names answered `not_supported` before the no-key gate (spec).
 	static let retiredCommands: Set<String> = ["walletTransferOnce", "walletTransferSwitched", "walletTransferStatus"]
 
-	/// Test hook (T-IU5): every name the bridge table knows, for the audit that no command deletes a record or an intent.
-	static var commandNamesForAudit: Set<String> { dispatchedCommands.union(retiredCommands) }
-
 	/// The command table of the bridge: every name `handleCommand` dispatches, the retired names, the not-frozen names and the
 	/// PGP restore names. A name outside it is `unknown_command`, judged before the gate.
 	static let dispatchedCommands: Set<String> = [

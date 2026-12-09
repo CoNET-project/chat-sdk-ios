@@ -43,13 +43,6 @@ public enum BeamioNativeAccountPointer {
 		}
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: sets this run's account as an accepted `pwaWalletSync` does (`nil` drops it). The persistent value is not written.
-	static func setRunAccountForTests(_ eoa: String?) {
-		if let eoa { acceptRun(eoa) } else { dropRun() }
-	}
-	#endif
-
 	/// The lower-case account, or empty when no pointer is set. This run's account (`runAccount()`) wins over the persistent value.
 	public static func get() -> String {
 		let run = runAccount()

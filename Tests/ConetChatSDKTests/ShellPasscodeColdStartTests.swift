@@ -34,7 +34,6 @@ final class ShellPasscodeColdStartTests: XCTestCase {
 		BeamioNativeWallet.keyStore = BeamioPasscodeWalletStore(records: records, hardware: hardware, legacy: BeamioChatWalletKeychainStore.standard, session: BeamioPasscodeSession.shared)
 		savedMarks = BeamioNativeKeySnapshot.markStore
 		BeamioNativeKeySnapshot.markStore = BeamioChatWalletKeychainStore.standard
-		BeamioShellPasscodeCommands.resetForTests()
 		BeamioNativeKeyImport.resetStartupForTests()
 		BeamioNativeKeySnapshot.invalidate()
 		// no SI node roster from another test: init must stop at the node stage

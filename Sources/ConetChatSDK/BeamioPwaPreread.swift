@@ -77,11 +77,4 @@ enum BeamioPwaPreread {
 		let reading = BeamioPwaWalletSync.reading(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: store)
 		publish(reading, epoch: current)
 	}
-
-#if BEAMIO_TEST_HOOKS
-	/// Test seam: a process restart forgets the published reading and the epoch count (第 56(2) 项 analogue for the preread).
-	static func restartForTests() {
-		advance(pending: false)
-	}
-#endif
 }

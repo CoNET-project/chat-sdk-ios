@@ -387,7 +387,6 @@ final class IncomingCallBindTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		BeamioShellPasscodeCommands.callMismatchEffective = true
-		BeamioShellPasscodeCommands.resetForTests()
 		BeamioPasscodeSession.shared.lockAll(reason: .logout)
 	}
 
@@ -635,7 +634,6 @@ final class NativeUnlockPersistsTests: XCTestCase {
 		savedStore = BeamioNativeWallet.keyStore
 		store = KeyStore()
 		BeamioNativeWallet.keyStore = store
-		BeamioShellPasscodeCommands.resetForTests()
 		BeamioShellPasscodeCommands.callMismatchEffective = true
 		events = []
 	}

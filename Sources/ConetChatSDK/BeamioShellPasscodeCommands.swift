@@ -24,11 +24,6 @@ public enum BeamioShellPasscodeCommands {
 		return credentialFields.sorted().first { body[$0] != nil }
 	}
 
-#if BEAMIO_TEST_HOOKS
-	/// Test hook: no-op (repair pending state removed with the write commands).
-	static func resetForTests() {}
-#endif
-
 	/// Answers `nativeIdentityCheck` only. Other types are ignored (caller must not dispatch them here).
 	static func handle(_ body: [String: Any], emit: @escaping ([String: Any]) -> Void) {
 		let type = String(body["type"] as? String ?? "")

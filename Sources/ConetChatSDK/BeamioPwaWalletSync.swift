@@ -55,7 +55,7 @@ enum BeamioPwaWalletSync {
 		lock.lock()
 		lastAcceptedSeq = nil
 		lock.unlock()
-		BeamioPwaPreread.restartForTests()
+		BeamioPwaPreread.advance(pending: false)
 	}
 #endif
 

@@ -78,7 +78,7 @@ final class MnemonicKeptCopyOwnerTests: SecurityFakeTestCase {
 
 	/// The result of one nativeMnemonicPreread on a new epoch (it reads the store now).
 	private func preread() -> [String: Any] {
-		BeamioPwaPreread.restartForTests()
+		BeamioPwaPreread.advance(pending: false)
 		let answer = BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": nextReqId(), "trustedOrigin": true],
 		                                        snapshotKnown: true, storageLocked: false)
 		return (answer["result"] as? [String: Any]) ?? [:]

@@ -288,7 +288,7 @@ final class MnemonicIntentStorageTestsIndependent: SecurityFakeTestCase {
 
 	/// T-IU5: the bridge names and the SDK command table contain no command that deletes a record or an intent.
 	func testT_IU5_NoCommandDeletesARecordOrAnIntent() {
-		let names = BeamioConetChatModule.commandNamesForAudit
+		let names = BeamioConetChatModule.dispatchedCommands.union(BeamioConetChatModule.retiredCommands)
 		// accountCleanupOld (owner requirement, silent cleanup in the next version) is the one named exception; its deletion set is exact names of the old account.
 		let forbidden = names.subtracting(["accountCleanupOld"]).filter { name in
 			let lower = name.lowercased()
