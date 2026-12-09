@@ -66,7 +66,13 @@ public enum BeamioConetChatProtocol {
 	/// version. `version` must match `^\d+(\.\d+){1,3}\z` and `build` `^\d+\z` (`\z`: the end of the text, so a trailing newline does not pass); a missing key, a value that is not a string, an empty one or one of another form
 	/// gives no `nativeApp` field (nothing is invented, and the page reads a missing field as unknown). The shell does not write this field as well.
 	public static func nativeApp() -> [String: String]? {
-		guard let info = hostInfo(),
+		nativeApp(info: Bundle.main.infoDictionary)
+	}
+
+	/// The `nativeApp` field read from the given Info dictionary (the host app's `Bundle.main.infoDictionary` in production). Internal so that a test can
+	/// pass a dictionary directly; the rules of `nativeApp()` apply unchanged.
+	static func nativeApp(info: [String: Any]?) -> [String: String]? {
+		guard let info,
 		      let version = info["CFBundleShortVersionString"] as? String, matches(version, #"^\d+(\.\d+){1,3}\z"#),
 		      let build = info["CFBundleVersion"] as? String, matches(build, #"^\d+\z"#)
 		else { return nil }
@@ -76,21 +82,6 @@ public enum BeamioConetChatProtocol {
 	private static func matches(_ text: String, _ pattern: String) -> Bool {
 		text.range(of: pattern, options: .regularExpression) != nil
 	}
-
-	/// The Info dictionary of the host app: `Bundle.main`, the process's main bundle, which is the app that embeds the SDK. Only a test build can replace
-	/// it (`hostInfoOverride`); a release build has no such seam.
-	private static func hostInfo() -> [String: Any]? {
-		#if BEAMIO_TEST_HOOKS
-		if let override = hostInfoOverride { return override() }
-		#endif
-		return Bundle.main.infoDictionary
-	}
-
-	#if BEAMIO_TEST_HOOKS
-	/// Test hook only: stands in for the host Info dictionary. nil restores the real one.
-	static var hostInfoOverride: (() -> [String: Any]?)?
-	#endif
-
 
 	/// `hello` answer (`ack.result`).
 	public static func helloResult() -> [String: Any] {
