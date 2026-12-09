@@ -145,7 +145,7 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 	private enum NativeStep { case confirm, cancel, timeout }
 
 	/// The registered digest of `pgp-bridge-command-vectors.v1.json`. The same pin as PGPBridgeGroupCTests.
-	private static let bridgeVectorSHA256 = "96029ad67936fd6202b12650c162f70b8c1e9a986871d1ce0c202ac09a65f477"
+	private static let bridgeVectorSHA256 = "6cf803fd8f81039a8d78b23425e529e8e4784e5e9526f84b181d8d0cb8fe5de1"
 
 	/// One row of group C, read from the registered vector file. The digest is checked, not printed.
 	private func groupCRow(_ id: String) throws -> [String: Any] {
@@ -530,7 +530,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-10: a record without a backup is replaced after the native confirmation. One chain write, answered `ok`.
 	func testGroupC10ReplaceConfirmedWritesOnce() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -546,7 +545,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-11: a replacement the user cancels on the native panel. Nothing is written, on chain or locally.
 	func testGroupC11ReplaceCancelledWritesNothing() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -564,7 +562,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-12: the 120-second confirmation times out, which is a cancellation with its own code.
 	func testGroupC12ReplaceTimeoutIsConfirmTimeout() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -580,7 +577,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-13: the chain changes after the ack and before the user confirms. The first CAS fails: no key is generated and nothing is written.
 	func testGroupC13ChainChangeBeforeTheConfirmationIsCASConflict() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -604,7 +600,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-14: the chain changes after the key is generated and before the write. The second CAS fails: the pending key is dropped and nothing is written.
 	func testGroupC14ChainChangeBeforeTheWriteIsCASConflict() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -646,7 +641,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 	/// C-15: the same idempotency key again after a completed write. The command is accepted with the mode of that write, and the confirmation answers
 	/// `idempotent`, with no second chain write.
 	func testGroupC15SameKeyAfterACompletedWriteIsIdempotent() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -667,7 +661,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-16: while one identity is pending, another idempotency key is refused with `pending_exists`, and no confirmation is shown.
 	func testGroupC16AnotherKeyWhilePendingIsPendingExists() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -683,7 +676,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-18: the chain cannot be read, so the identity is not prepared and no confirmation is shown.
 	func testGroupC18UnreadableSourceIsPGPSourceUnavailable() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -698,7 +690,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-19: a first identity, confirmed on the native panel. One chain write, answered `ok`.
 	func testGroupC19FirstIdentityConfirmedWritesOnce() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
@@ -714,7 +705,6 @@ final class PGPIdentityCreateTestsIndependent: SecurityFakeTestCase {
 
 	/// C-20: a first identity the user cancels. Nothing is generated for the chain and nothing is written.
 	func testGroupC20FirstIdentityCancelledWritesNothing() throws {
-		throw XCTSkip("waits for the shared pgp-bridge vector: this file pins digest 40ac97…, the registered digest is 70f237…; body kept, pin not changed")
 		try requireFramework()
 		let restore = arrangeGroupCG2()
 		defer { restore() }
