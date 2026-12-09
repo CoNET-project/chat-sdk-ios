@@ -68,6 +68,11 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		store.keys[eoa] = keyBytes(keyHex)
 		XCTAssertEqual(BeamioNativeWallet.verifyKeyAccount(eoa: eoa), .matched)
 		XCTAssertNotNil(try? BeamioNativeWallet.signEip191(eoa: eoa, message: "hello").get())
+		// ro35 row 69 (passcode-less account): with no passcode record the account is not behind the UI gate, and it signs without one.
+		let savedVault = BeamioPasscodeSession.shared.vault
+		BeamioPasscodeSession.shared.vault = nil
+		defer { BeamioPasscodeSession.shared.vault = savedVault }
+		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .noPasscode, "no passcode record: no UI gate")
 	}
 
 	func testAKeyNamedForAnotherAccountRefusesSigning() {
@@ -186,5 +191,76 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		store.keys[eoa] = nil
 		store.owners = []
 		XCTAssertNil(BeamioNativeWallet.sessionStartRefusal(eoa: eoa, place: "test"))
+	}
+
+	/// The walletStatus answer of the pointer's account, read through the command entry (the answer event carries the result).
+	private func walletStatusResult(reqId: Int) -> [String: Any]? {
+		var events: [[String: Any]] = []
+		BeamioConetChatModule.handleCommand(["type": "walletStatus", "reqId": reqId]) { payload in
+			if let event = payload["event"] as? [String: Any] { events.append(event) }
+		}
+		let drained = expectation(description: "main queue drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 2)
+		return (events.first { $0["reqId"] as? Int == reqId })?["result"] as? [String: Any]
+	}
+
+	/// ro35 row 30 (25.52Y.118): `unlocked` always carries the accountKey of the pointer's account.
+	func testAnUnlockedWalletStatusCarriesTheAccountKey() {
+		store.keys[eoa] = keyBytes(keyHex)
+		store.mnemonicStates[eoa] = .valid
+		let result = walletStatusResult(reqId: 3001)
+		XCTAssertEqual(result?["status"] as? String, "unlocked", "\(String(describing: result))")
+		XCTAssertEqual(result?["accountKey"] as? String, eoa + ":default", "unlocked carries the accountKey")
+	}
+
+	/// ro35 row 35 (25.52Y.39 第 9 項 (b)): a damaged key record answers not_ready with notReadyReason unreadable, with no account key. It is not the
+	/// mismatch refusal of testAKeyDerivingAnotherAddressRefusesSigning.
+	func testDamagedRecordAnswersNotReadyWithUnreadableReason() {
+		store.keys[eoa] = keyBytes(keyHex)
+		store.unreadable = [eoa]
+		store.mnemonicStates[eoa] = .valid
+		let result = walletStatusResult(reqId: 3002)
+		XCTAssertEqual(result?["status"] as? String, "not_ready", "\(String(describing: result))")
+		XCTAssertEqual(result?["notReadyReason"] as? String, "unreadable", "a damaged record is unreadable")
+		XCTAssertNil(result?["accountKey"], "an unreadable record carries no account key")
+	}
+
+	/// ro35 row 42 (J587 P1): a gated command name is refused at G1 (not exempt, answered not_ready). The exempt lifecycle names are answered by no gate.
+	func testTheNamesThatAreGatedWhenLockedAreNotExempt() {
+		for name in ["walletTransfer", "walletSignUserOp", "walletSignMessage", "walletSendTransaction", "walletSignTypedData"] {
+			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "not_ready", "\(name) is gated, so the gate refuses it")
+		}
+		for name in ["hello", "pause", "resume", "destroy"] {
+			XCTAssertNil(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "\(name) is exempt")
+		}
+	}
+
+	/// ro35 row 43 (J587 P1): at G1 the five gated commands answer not_ready.
+	func testTheFiveCommandsAnswerNotReadyAtG1() {
+		for name in ["historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign"] {
+			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "not_ready", name)
+		}
+	}
+
+	/// ro35 row 53 (25.52Y.39 第 9 項 (b)): a passcode state that cannot be read carries neither `set` nor `locked` in the passcodeState payload.
+	func testAStateThatCannotBeReadCarriesNeitherSetNorLocked() {
+		let records = PasscodeMemRecords()
+		records.unavailable = true
+		let savedVault = BeamioPasscodeSession.shared.vault
+		BeamioPasscodeSession.shared.vault = BeamioPasscodeVault(records: records, hardware: PasscodeMemHardware(), staging: PasscodeMemRecords())
+		defer { BeamioPasscodeSession.shared.vault = savedVault }
+		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .unknown, "the state cannot be read")
+		let payload = BeamioPasscodeSession.shared.statePayload(eoa: eoa, reason: nil)
+		XCTAssertEqual(payload["type"] as? String, "passcodeState")
+		XCTAssertNil(payload["set"], "a state that cannot be read carries no set")
+		XCTAssertNil(payload["locked"], "a state that cannot be read carries no locked")
+	}
+
+	/// ro35 row 71 (J587 P1): the native identity check is gated like any other command at G1.
+	func testNativeIdentityCheckIsGatedLikeAnyOtherCommand() {
+		XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: "nativeIdentityCheck", gate: .g1),
+		               BeamioConetChatModule.gateRefusal(type: "walletTransfer", gate: .g1))
+		XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: "nativeIdentityCheck", gate: .g1), "not_ready")
 	}
 }
