@@ -2681,7 +2681,7 @@ enum EmbeddedVectors {
 		),
 		EmbeddedVector(
 			file: "pgp-bridge-command-vectors.v1.json",
-			sha256: "96029ad67936fd6202b12650c162f70b8c1e9a986871d1ce0c202ac09a65f477",
+			sha256: "6cf803fd8f81039a8d78b23425e529e8e4784e5e9526f84b181d8d0cb8fe5de1",
 			provenance: "chat-sdk-android @ 6b48bb05:spec/pgp-bridge-command-vectors.v1.json",
 			text: #"""
 {
@@ -3262,10 +3262,10 @@ enum EmbeddedVectors {
           "reqId": "c3-c-02",
           "ok": true,
           "result": {
-            "state": "first_identity",
-            "code": null,
-            "offerEntry": true,
-            "uiKey": "chat.first_identity.body",
+            "state": "undetermined",
+            "code": "not_ready",
+            "offerEntry": false,
+            "uiKey": null,
             "legacy": "ABSENT",
             "chain": "unregistered"
           }
