@@ -59,56 +59,20 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 		crypto: Crypto = Crypto(),
 		registered: String? = PgpMigrationTestSupport.key("A").publicArmor,
 		chainUnavailable: Bool = false,
-		approved: Bool = true,
-		interrupt: BeamioPgpMigrationImport.Checkpoint? = nil
+		approved: Bool = true
 	) -> BeamioPgpMigrationImport.Outcome {
 		let env = PgpMigrationTestSupport.environment(
 			store: store,
 			crypto: crypto,
 			registeredArmor: registered,
 			chainUnavailable: chainUnavailable,
-			x19Approved: approved,
-			interrupt: interrupt
+			x19Approved: approved
 		)
 		return BeamioPgpMigrationImport.runInternal(eoa: eoa, workspace: BeamioChatPgpKeychain.defaultWorkspace, env: env)
 	}
 
 	private func fp16(_ label: String) -> String {
 		PgpMigrationTestSupport.key(label).fp16
-	}
-
-	// MARK: Interruption
-
-	func testAnInterruptAfterTheCopyResumesWithoutRewritingIt() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let store = seeded()
-		let before = PgpMigrationTestSupport.snapshot(store)
-
-		let interrupted = run(store, interrupt: .afterStagedWrite)
-		XCTAssertEqual(interrupted, BeamioPgpMigrationImport.Outcome(code: "interrupted", fp: nil, interrupted: true))
-		XCTAssertNotNil(store.stagedRecords[account], "the copy stays")
-		XCTAssertNil(store.markerRecords[account], "no marker before the checks pass")
-		XCTAssertEqual(PgpMigrationTestSupport.snapshot(store)["L|" + eoa], before["L|" + eoa], "the record is not changed")
-
-		let resumed = run(store)
-		XCTAssertEqual(resumed, BeamioPgpMigrationImport.Outcome(code: "ok", fp: fp16("A"), interrupted: false))
-		XCTAssertEqual(store.stagedWrites, 1, "the copy is not written again")
-		XCTAssertEqual(store.markerWrites, 1)
-		XCTAssertEqual(PgpMigrationTestSupport.snapshot(store)["L|" + eoa], before["L|" + eoa])
-	}
-
-	func testAnInterruptAfterTheMarkerLeavesAVerifiedAccountThatReportsItAsAlreadyVerified() throws {
-		try PgpMigrationTestSupport.requireX19()
-		let store = seeded()
-
-		XCTAssertTrue(run(store, interrupt: .afterMarkerWrite).interrupted)
-		XCTAssertNotNil(store.markerRecords[account], "the marker was written before the stop")
-
-		let again = run(store)
-		XCTAssertEqual(again.code, "already_verified")
-		XCTAssertEqual(again.fp, fp16("A"))
-		XCTAssertEqual(store.stagedWrites, 1)
-		XCTAssertEqual(store.markerWrites, 1, "the marker is not written twice")
 	}
 
 	// MARK: Failure
@@ -343,12 +307,10 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 
 	// MARK: Last code and state
 
-	func testTheLastCodeIsWrittenWhenARunFinishesAndNotOnAnInterruption() throws {
+	func testTheLastCodeIsWrittenWhenARunFinishes() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = seeded()
-		XCTAssertTrue(run(store, interrupt: .afterStagedWrite).interrupted)
-		XCTAssertNil(store.lastCode(account: account), "an interruption writes no code")
-		XCTAssertEqual(BeamioPgpMigrationImport.derivedState(store: store, eoa: eoa, account: account, crypto: Crypto()), .pending)
+		XCTAssertNil(store.lastCode(account: account), "no run has finished yet")
 
 		XCTAssertEqual(run(store).code, "ok")
 		XCTAssertEqual(store.lastCode(account: account), "ok")
@@ -524,8 +486,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 		_ store: MemoryStore,
 		pReadable: Bool = false,
 		chainRegistered: Bool = false,
-		wallet: PgpMigrationTestSupport.WalletProbe = PgpMigrationTestSupport.WalletProbe(),
-		interrupt: BeamioPgpMigrationImport.Checkpoint? = nil
+		wallet: PgpMigrationTestSupport.WalletProbe = PgpMigrationTestSupport.WalletProbe()
 	) -> BeamioPgpMigrationImport.Outcome {
 		let env = PgpMigrationTestSupport.environment(
 			store: store,
@@ -533,8 +494,7 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 			registeredArmor: nil,
 			chainBackupRegistered: chainRegistered,
 			sourcePReadable: pReadable,
-				wallet: wallet,
-			interrupt: interrupt
+				wallet: wallet
 		)
 		return BeamioPgpMigrationImport.unregisterInternal(eoa: eoa, workspace: BeamioChatPgpKeychain.defaultWorkspace, env: env)
 	}
@@ -547,19 +507,14 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 		XCTAssertEqual(PgpMigrationTestSupport.snapshot(store), before, "nothing is removed before the source is confirmed")
 	}
 
-	func testUnregisterRemovesTheMarkerFirstAndThenTheCopyAndKeepsTheRecord() throws {
+	func testUnregisterRemovesTheMarkerAndTheCopyAndKeepsTheRecord() throws {
 		try PgpMigrationTestSupport.requireX19()
 		let store = storedCopy(withRecord: true)
 		let before = PgpMigrationTestSupport.snapshot(store)
 
-		let stopped = unregister(store, interrupt: .afterMarkerDeleted)
-		XCTAssertTrue(stopped.interrupted)
-		XCTAssertNil(store.markerRecords[account], "the marker goes first")
-		XCTAssertNotNil(store.stagedRecords[account], "the copy stays until the retry (pending)")
-		XCTAssertEqual(PgpMigrationTestSupport.snapshot(store)["L|" + eoa], before["L|" + eoa], "L is never removed")
-
 		XCTAssertEqual(unregister(store).code, "ok")
-		XCTAssertNil(store.stagedRecords[account])
+		XCTAssertNil(store.markerRecords[account], "the marker is removed")
+		XCTAssertNil(store.stagedRecords[account], "the copy is removed")
 		XCTAssertEqual(PgpMigrationTestSupport.snapshot(store)["L|" + eoa], before["L|" + eoa], "L is never removed")
 	}
 

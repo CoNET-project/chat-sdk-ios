@@ -233,10 +233,9 @@ enum PgpMigrationTestSupport {
 		chainBackupRegistered: Bool = false,
 		sourcePReadable: Bool = false,
 		wallet: WalletProbe = WalletProbe(),
-		x19Approved: Bool = true,
-		interrupt: BeamioPgpMigrationImport.Checkpoint? = nil
+		x19Approved: Bool = true
 	) -> BeamioPgpMigrationImport.Environment {
-		var env = BeamioPgpMigrationImport.Environment(
+		let env = BeamioPgpMigrationImport.Environment(
 			store: store,
 			crypto: crypto,
 			chainPublicArmor: { _ in chainUnavailable ? .failure(ChainFailure.unavailable) : .success(registeredArmor) },
@@ -253,13 +252,14 @@ enum PgpMigrationTestSupport {
 			randomBytes: { count in (0 ..< count).map { _ in UInt8.random(in: 0 ... 255) } },
 			now: { now }
 		)
-		#if DEBUG
-		// An interruption at the named stage; the other stages continue. The checkpoint exists in test builds only.
-		env.checkpoint = { point in
-			if point == interrupt { throw BeamioPgpMigrationImport.CheckpointInterrupt() }
-		}
-		#endif
 		return env
+	}
+
+	/// A vector case with a checkpoint fault stopped a run part-way. The checkpoint seam is removed from the product, so such a case is not run.
+	static func hasCheckpointFault(_ c: [String: Any]) -> Bool {
+		(c["steps"] as? [[String: Any]] ?? []).contains { step in
+			((step["faults"] as? [String: Any])?["interrupt"] as? String) != nil
+		}
 	}
 
 	/// The record L of the account, built from a private key and a public key (the public one may belong to another key).

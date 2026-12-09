@@ -17,8 +17,7 @@ import X19
 /// Unregistration removes M and then N, after a recovery source is confirmed. L is never removed by the migration.
 ///
 /// No path generates a key. The bridge sees only codes, the 16-character fingerprint prefix and the request's reqId.
-/// A run that stops at a checkpoint sends no event. The next run continues from the stored state. Checkpoints exist in
-/// test builds only: a Release build has no checkpoint parameter.
+/// Each run goes through its steps in order and answers once. No test seam stops a run part-way.
 ///
 /// The type is `BeamioPgpMigrationImport`: the older `BeamioPGPMigration` (P-IMP-PGP restore) differs only by case.
 public enum BeamioPgpMigrationImport {
@@ -31,7 +30,7 @@ public enum BeamioPgpMigrationImport {
 		case verified
 	}
 
-	/// One answer. `interrupted` means the run stopped at a checkpoint before it answered: no event.
+	/// One answer. `interrupted` is kept in the public shape; no run sets it since the checkpoint seam was removed.
 	public struct Outcome: Equatable {
 		public let code: String
 		public let fp: String?
@@ -135,28 +134,6 @@ public enum BeamioPgpMigrationImport {
 		var verifiedAt: String
 	}
 
-	/// The stages where a checkpoint may stop a run or an unregistration. `afterRecordInit` belongs to the
-	/// page-record feature and is not reached by this file.
-	enum Checkpoint: Equatable {
-		case afterStagedWrite
-		case afterReread
-		case afterChallenge
-		case beforeMarkerWrite
-		case afterMarkerWrite
-		case afterMarkerDeleted
-	}
-
-	/// Thrown by a checkpoint to stop without an answer. Any other error thrown by a checkpoint is the failure
-	/// of its stage.
-	struct CheckpointInterrupt: Error {}
-
-	/// What a checkpoint says at a stage: continue, stop without an answer, or fail the stage.
-	enum CheckpointAnswer: Equatable {
-		case proceed
-		case interrupted
-		case failed
-	}
-
 	/// The secure store of one account's copy and marker, and the read-only view of L. `legacy` returns a copy on every call.
 	protocol Store {
 		func legacy(eoa: String) -> LegacyRecord?
@@ -199,10 +176,6 @@ public enum BeamioPgpMigrationImport {
 		var shellWalletRemove: (String) -> Bool
 		var x19Approved: () -> Bool
 		var randomBytes: (Int) -> [UInt8]?
-		#if DEBUG
-		/// The checkpoint of a stage. Test builds only: a Release build has no checkpoint parameter.
-		var checkpoint: (Checkpoint) throws -> Void = { _ in }
-		#endif
 		var now: () -> String
 	}
 
@@ -610,12 +583,6 @@ public enum BeamioPgpMigrationImport {
 		}
 		if marker != nil {
 			store.deleteMarker(account: account)
-			switch checkpoint(.afterMarkerDeleted, env) {
-			case .proceed:
-				break
-			case .interrupted, .failed:
-				return interrupted()
-			}
 		}
 		if staged != nil {
 			store.deleteStaged(account: account)
@@ -688,15 +655,6 @@ public enum BeamioPgpMigrationImport {
 			source: Source.legacyPwa
 		)
 		guard store.writeStaged(account: account, record) else { return answer("write_failed") }
-		switch checkpoint(.afterStagedWrite, env) {
-		case .proceed:
-			break
-		case .interrupted:
-			return interrupted()
-		case .failed:
-			store.deleteStaged(account: account)
-			return answer("write_failed")
-		}
 		return reread(expected: record, fingerprint: pub.fingerprint, wrote: true, eoa: eoa, account: account, env: env)
 	}
 
@@ -756,40 +714,9 @@ public enum BeamioPgpMigrationImport {
 		      let pub = env.crypto.identity(armor: back.publicArmor)
 		else { return refuse("reread_failed") }
 		guard priv.fingerprint == fingerprint, pub.fingerprint == fingerprint else { return refuse("fingerprint_mismatch") }
-		switch checkpoint(.afterReread, env) {
-		case .proceed:
-			break
-		case .interrupted:
-			return interrupted()
-		case .failed:
-			return refuse("reread_failed")
-		}
 		guard challenge(eoa: eoa, back, env: env) else { return refuse("challenge_failed") }
-		switch checkpoint(.afterChallenge, env) {
-		case .proceed:
-			break
-		case .interrupted:
-			return interrupted()
-		case .failed:
-			return refuse("challenge_failed")
-		}
 		let marker = Marker(fp16: prefix(fingerprint), source: back.source, verifiedAt: env.now())
-		switch checkpoint(.beforeMarkerWrite, env) {
-		case .proceed:
-			break
-		case .interrupted:
-			return interrupted()
-		case .failed:
-			// The copy stays: the marker is what failed.
-			return answer("write_failed")
-		}
 		guard env.store.writeMarker(account: account, marker) else { return answer("write_failed") }
-		switch checkpoint(.afterMarkerWrite, env) {
-		case .proceed:
-			break
-		case .interrupted, .failed:
-			return interrupted()
-		}
 		return answer("ok", fp: marker.fp16)
 	}
 
@@ -824,29 +751,8 @@ public enum BeamioPgpMigrationImport {
 		return !env.crypto.verify(publicArmor: record.publicArmor, data: tampered, signature: signature)
 	}
 
-	/// Calls the checkpoint of a stage. In a Release build there is no checkpoint, so every stage proceeds.
-	private static func checkpoint(_ point: Checkpoint, _ env: Environment) -> CheckpointAnswer {
-		#if DEBUG
-		do {
-			try env.checkpoint(point)
-			return .proceed
-		} catch is CheckpointInterrupt {
-			return .interrupted
-		} catch {
-			return .failed
-		}
-#else
-		_ = (point, env)
-		return .proceed
-		#endif
-	}
-
 	private static func answer(_ code: String, fp: String? = nil) -> Outcome {
 		Outcome(code: code, fp: fp, interrupted: false)
-	}
-
-	private static func interrupted() -> Outcome {
-		Outcome(code: "interrupted", fp: nil, interrupted: true)
 	}
 
 	private static func prefix(_ fingerprint: String) -> String {

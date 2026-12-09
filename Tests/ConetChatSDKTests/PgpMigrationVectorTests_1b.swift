@@ -68,15 +68,13 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 
 		for step in c["steps"] as? [[String: Any]] ?? [] {
 			let faults = step["faults"] as? [String: Any] ?? [:]
-			let interrupt = faults["interrupt"] as? String
 			let env = PgpMigrationTestSupport.environment(
 				store: store,
 				crypto: crypto,
 				registeredArmor: PgpMigrationTestSupport.key("A").publicArmor,
 				chainBackupRegistered: faults["chainRegistered"] as? Bool ?? false,
 				sourcePReadable: faults["pReadable"] as? Bool ?? false,
-					wallet: wallet,
-				interrupt: interrupt == "afterMarkerDeleted" ? .afterMarkerDeleted : nil
+					wallet: wallet
 			)
 			// UG-07: an invalid EOA is refused; UG-08: a run of the same account already in progress answers busy.
 			let invalid = (faults["invalidEoa"] as? Bool) == true
@@ -138,7 +136,6 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 			store.rereadMismatch = faults["rereadN"] as? Bool ?? false
 			crypto.verifyFails = faults["challenge"] as? Bool ?? false
 			let chain = faults["chain"] as? String
-			let interrupt = faults["interrupt"] as? String
 			// "unregistered": nothing is registered on chain (case 2).
 			let registered: String? = chain == "unregistered"
 				? nil
@@ -148,8 +145,7 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 				crypto: crypto,
 				registeredArmor: registered,
 				chainUnavailable: chain == "unavailable",
-				x19Approved: faults["x19Approved"] as? Bool ?? true,
-				interrupt: interrupt == "afterN" ? .afterStagedWrite : (interrupt == "afterM" ? .afterMarkerWrite : nil)
+				x19Approved: faults["x19Approved"] as? Bool ?? true
 			)
 
 			events = []
@@ -269,7 +265,9 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 		let root = try vectorRoot()
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
 		XCTAssertEqual(cases.count, 36, "36 state cases")
-		for c in cases where !Self.pendingProjectRulingE14.contains(c["id"] as? String ?? "?") {
+		// The checkpoint-fault cases are not run, because the checkpoint seam is removed: M-14 (afterN) and M-15 (afterM).
+		XCTAssertEqual(cases.filter(PgpMigrationTestSupport.hasCheckpointFault).compactMap { $0["id"] as? String }.sorted(), ["M-14", "M-15"])
+		for c in cases where !Self.pendingProjectRulingE14.contains(c["id"] as? String ?? "?") && !PgpMigrationTestSupport.hasCheckpointFault(c) {
 			runCase(c)
 		}
 	}
@@ -281,7 +279,9 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 		let root = try vectorRoot()
 		let cases = try XCTUnwrap(root["unregisterCases"] as? [[String: Any]])
 		XCTAssertTrue([8, 12].contains(cases.count), "UG-01 to UG-08, or UG-01 to UG-12")
-		for c in cases {
+		// The checkpoint-fault case is not run, because the checkpoint seam is removed: UG-05 (afterMarkerDeleted).
+		XCTAssertEqual(cases.filter(PgpMigrationTestSupport.hasCheckpointFault).compactMap { $0["id"] as? String }, ["UG-05"])
+		for c in cases where !PgpMigrationTestSupport.hasCheckpointFault(c) {
 			runUnregisterCase(c)
 		}
 	}

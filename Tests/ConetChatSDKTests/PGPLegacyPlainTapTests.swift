@@ -163,8 +163,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 			crypto: PgpMigrationTestSupport.Crypto(),
 			registeredArmor: registered,
 			chainUnavailable: false,
-			x19Approved: true,
-			interrupt: nil
+			x19Approved: true
 		)
 		return BeamioPgpMigrationImport.runInternal(eoa: PgpMigrationTestSupport.eoa, workspace: BeamioChatPgpKeychain.defaultWorkspace, env: env)
 	}

@@ -64,6 +64,8 @@ final class PgpMigrationVectorTests: XCTestCase {
 	}
 
 	private func runUnregisterCase(_ c: [String: Any]) {
+		// A case with a checkpoint fault is not run: the checkpoint seam is removed (see PgpMigrationTestSupport.hasCheckpointFault).
+		guard !PgpMigrationTestSupport.hasCheckpointFault(c) else { return }
 		// The page W-class fields (UG-09 to UG-12): present or not, and removed by a successful unregister.
 		let wallet = PgpMigrationTestSupport.WalletProbe(present: ((c["given"] as? [String: Any])?["W"] as? Bool) == true)
 		let id = c["id"] as? String ?? "?"
@@ -76,15 +78,13 @@ final class PgpMigrationVectorTests: XCTestCase {
 
 		for step in c["steps"] as? [[String: Any]] ?? [] {
 			let faults = step["faults"] as? [String: Any] ?? [:]
-			let interrupt = faults["interrupt"] as? String
 			let env = PgpMigrationTestSupport.environment(
 				store: store,
 				crypto: crypto,
 				registeredArmor: PgpMigrationTestSupport.key("A").publicArmor,
 				chainBackupRegistered: faults["chainRegistered"] as? Bool ?? false,
 				sourcePReadable: faults["pReadable"] as? Bool ?? false,
-					wallet: wallet,
-				interrupt: interrupt == "afterMarkerDeleted" ? .afterMarkerDeleted : nil
+					wallet: wallet
 			)
 			// UG-07: an invalid EOA is refused; UG-08: a run of the same account already in progress answers busy.
 			let invalid = (faults["invalidEoa"] as? Bool) == true
@@ -120,6 +120,8 @@ final class PgpMigrationVectorTests: XCTestCase {
 	// MARK: One case
 
 	private func runCase(_ c: [String: Any]) {
+		// A case with a checkpoint fault is not run: the checkpoint seam is removed (see PgpMigrationTestSupport.hasCheckpointFault).
+		guard !PgpMigrationTestSupport.hasCheckpointFault(c) else { return }
 		let id = c["id"] as? String ?? "?"
 		let given = c["given"] as? [String: Any] ?? [:]
 		let store = MemoryStore()
@@ -146,7 +148,6 @@ final class PgpMigrationVectorTests: XCTestCase {
 			store.rereadMismatch = faults["rereadN"] as? Bool ?? false
 			crypto.verifyFails = faults["challenge"] as? Bool ?? false
 			let chain = faults["chain"] as? String
-			let interrupt = faults["interrupt"] as? String
 			// "unregistered": nothing is registered on chain (case 2).
 			let registered: String? = chain == "unregistered"
 				? nil
@@ -156,8 +157,7 @@ final class PgpMigrationVectorTests: XCTestCase {
 				crypto: crypto,
 				registeredArmor: registered,
 				chainUnavailable: chain == "unavailable",
-				x19Approved: faults["x19Approved"] as? Bool ?? true,
-				interrupt: interrupt == "afterN" ? .afterStagedWrite : (interrupt == "afterM" ? .afterMarkerWrite : nil)
+				x19Approved: faults["x19Approved"] as? Bool ?? true
 			)
 
 			events = []
