@@ -227,10 +227,10 @@ public enum BeamioVoiceV4 {
                   signed(payCanonical(pay),signature:string(pay,"sig"),expected:callee) else { return false }
         }
         let verified = signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
-        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready.
+        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
         if verified, let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
            let voice = string(ev,"relay"), let video = string(eV,"relay") {
-            BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, nowMs: nowMs)
+            BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, callee: callee, nowMs: nowMs)
         }
         return verified
     }
@@ -590,8 +590,8 @@ public enum BeamioVoiceV4 {
             self.peer = peer
             self.channelSid = channelSid
             self.direction = direction
-            // PROTOCOL-B6 §6: the seed is the accept relays this SDK verified for the same call and session (internal).
-            if let seed = BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId) {
+            // PROTOCOL-B6 §6: the seed is the accept relays this SDK verified for the same call and session, and only when peer is that accept's callee (internal).
+            if let seed = BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer) {
                 peerSeed = ReadyRelays(voiceRelay: seed.voice, videoRelay: seed.video)
             }
         }

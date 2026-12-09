@@ -20,7 +20,7 @@ public enum BeamioVoiceV4CallStage {
 	private static let maxRetained = 1000
 	private static let maxEnded = 1000
 	/// PROTOCOL-B6 §6 seed: callId:sessionId → accept ev/eV relay identifiers and their expiry (ms). Identifiers only, never keys.
-	private static var acceptRelays: [String: (voice: String, video: String, expiresAt: Int64)] = [:]
+	private static var acceptRelays: [String: (voice: String, video: String, callee: String, expiresAt: Int64)] = [:]
 	/// Test seam for the lookup clock. Default: wall clock.
 	internal static var clockMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
 	/// The relay seed lives 60 s, the same as the connect deadline (PROTOCOL-B6 §5.6).
@@ -129,16 +129,16 @@ public enum BeamioVoiceV4CallStage {
 	}
 
 	/// Record the relay identifiers of a verified accept (internal: no public surface).
-	static func retainAcceptRelays(callId: String, sessionId: String, voice: String, video: String, nowMs: Int64) {
+	static func retainAcceptRelays(callId: String, sessionId: String, voice: String, video: String, callee: String, nowMs: Int64) {
 		lock.lock()
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId) else { return }
 		acceptRelays = acceptRelays.filter { $0.value.expiresAt >= nowMs }
-		acceptRelays[k] = (voice, video, nowMs + acceptRelayTTLms)
+		acceptRelays[k] = (voice, video, callee.lowercased(), nowMs + acceptRelayTTLms)
 	}
 
 	/// The retained accept relays for this call/session while the 60 s window is open; nil otherwise.
-	static func acceptRelays(callId: String, sessionId: String) -> (voice: String, video: String)? {
+	static func acceptRelays(callId: String, sessionId: String, peer: String) -> (voice: String, video: String)? {
 		lock.lock()
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId), let entry = acceptRelays[k] else { return nil }
@@ -146,6 +146,7 @@ public enum BeamioVoiceV4CallStage {
 			acceptRelays.removeValue(forKey: k)
 			return nil
 		}
+		guard !entry.callee.isEmpty, peer.lowercased() == entry.callee else { return nil }
 		return (entry.voice, entry.video)
 	}
 

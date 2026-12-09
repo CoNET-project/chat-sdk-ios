@@ -62,25 +62,25 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
     /// Expiry: the seed holds through the 60 s deadline and is gone after it.
     func testB6SeedExpiresAfter60Seconds() throws {
         _ = try verifiedVectorAccept()
-        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
+        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer))
         BeamioVoiceV4CallStage.clockMs = { self.nowMs + 60_000 }
-        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId), "at the deadline the seed still holds")
+        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer), "at the deadline the seed still holds")
         BeamioVoiceV4CallStage.clockMs = { self.nowMs + 60_001 }
-        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId), "after the deadline the seed is gone")
+        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer), "after the deadline the seed is gone")
     }
 
     /// Account switch (clearIdentity): clear() drops the seed.
     func testB6SeedClearedByClear() throws {
         _ = try verifiedVectorAccept()
         BeamioVoiceV4CallStage.clear()
-        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
+        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer))
     }
 
     /// Call end: markEnded drops the seed of that call only.
     func testB6SeedClearedAtCallEnd() throws {
         _ = try verifiedVectorAccept()
         BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
-        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId))
+        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer))
     }
 
     /// Init: after the SDK's clear at init, a new frame sequence has no seed.
@@ -94,8 +94,8 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
     /// Two calls: each call keeps its own seed; a ready of one call is judged against that call's seed only.
     func testB6SeedTwoCallsDoNotCross() {
         let otherCall = String(repeating: "c3", count: 16)
-        BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", nowMs: nowMs)
-        BeamioVoiceV4CallStage.retainAcceptRelays(callId: otherCall, sessionId: sessionId, voice: "TESTRELAY1", video: "TESTRELAY2", nowMs: nowMs)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", callee: peer, nowMs: nowMs)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: otherCall, sessionId: sessionId, voice: "TESTRELAY1", video: "TESTRELAY2", callee: peer, nowMs: nowMs)
         let first = sequence()
         let second = sequence(call: otherCall)
         XCTAssertEqual(first.peerSeed, relays("TESTRELAY3", "TESTRELAY4"))
@@ -159,16 +159,70 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let otherCall = String(repeating: "c3", count: 16)
         BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: nowMs + 900_000, owner: peer)
         BeamioVoiceV4CallStage.retain(callId: otherCall, sessionId: sessionId, expiresAt: nowMs + 900_000, owner: peer)
-        BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY1", video: "TESTRELAY2", nowMs: nowMs)
-        BeamioVoiceV4CallStage.retainAcceptRelays(callId: otherCall, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", nowMs: nowMs)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: callId, sessionId: sessionId, voice: "TESTRELAY1", video: "TESTRELAY2", callee: peer, nowMs: nowMs)
+        BeamioVoiceV4CallStage.retainAcceptRelays(callId: otherCall, sessionId: sessionId, voice: "TESTRELAY3", video: "TESTRELAY4", callee: peer, nowMs: nowMs)
         XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
         XCTAssertTrue(BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: peer))
         BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
         XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs), "retained entry gone")
         XCTAssertFalse(BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: peer), "owner mark gone")
-        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId), "accept relay seed gone")
+        XCTAssertNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer), "accept relay seed gone")
         XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: otherCall, sessionId: sessionId, nowMs: nowMs), "other call keeps its entry")
         XCTAssertTrue(BeamioVoiceV4CallStage.isOwned(callId: otherCall, sessionId: sessionId, by: peer), "other call keeps its owner")
-        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: otherCall, sessionId: sessionId), "other call keeps its seed")
+        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: otherCall, sessionId: sessionId, peer: peer), "other call keeps its seed")
+    }
+
+    /// Callee side, production builder: the accept this callee builds retains its relays through verifyAccept.
+    /// The disposable key 0x22 signs as the callee of the shared offer (same as the builder helper in VoiceV4RelayAnnounceB6Tests).
+    private func buildCalleeAccept() throws -> [String: Any] {
+        let wire = try fixture("wire/offer-accept.json")
+        let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
+        let accept = try XCTUnwrap(wire["accept"] as? [String: Any])
+        let ev = try XCTUnwrap(accept["ev"] as? [String: Any]).filter { $0.key != "auth" }
+        let eV = try XCTUnwrap(accept["eV"] as? [String: Any]).filter { $0.key != "auth" }
+        let callee = try XCTUnwrap(offer["to"] as? String)
+        let generation = String(repeating: "a", count: 32)
+        let key = keyHex
+        let sign: (String) -> String? = { BeamioNativeEthSigner.signEip191(privateKeyHex: key, message: $0) }
+        return try BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
+            currentGeneration: { generation }, createdAt: nowMs, nowMs: nowMs, sign: sign).get()
+    }
+
+    /// J1219 receive-side linkage, callee side: the callee's own accept seeds the relays of the caller's first ready only
+    /// when that ready comes from the callee's peer. Here the ready comes from the caller, so it is adopted, and the table then
+    /// holds: a repeat of the adopted seq 1 is STALE.
+    func testB6CalleeAdoptsCallerFirstReadyDespiteOwnAcceptSeed() throws {
+        _ = try buildCalleeAccept()
+        XCTAssertNotNil(BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer), "the callee's accept retains its relays")
+        let vector = try fixture("wire/relay-announce.json")
+        let ready = try XCTUnwrap(vector["ready"] as? [String: Any])
+        let caller = try XCTUnwrap(ready["caller"] as? [String: Any])
+        let body = try XCTUnwrap(caller["body"] as? [String: Any])
+        let callerAddress = try XCTUnwrap(caller["recovered"] as? String)
+        let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: callerAddress, channelSid: sid, direction: "incoming")
+        XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs), .ready,
+                       "the callee adopts the caller's first ready even though its own accept carries other relays")
+        XCTAssertEqual(seq.readyRelays(), relays("TESTRELAY1", "TESTRELAY2"))
+        XCTAssertNil(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs),
+                     "the adopted seq 1 is consumed: a repeat is STALE and changes nothing")
+    }
+
+    /// J1219 receive-side linkage, caller side: the caller's verified accept (verifyReceivedAccept) retains the callee's relays.
+    /// The callee's first ready must match them: a differing ready is refused, a matching one is adopted.
+    func testB6CallerFirstReadyFromCalleeMatchesSeedOnly() throws {
+        let wire = try fixture("wire/offer-accept.json")
+        let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
+        let accept = try XCTUnwrap(wire["accept"] as? [String: Any])
+        let caller = try XCTUnwrap(offer["from"] as? String)
+        let generation = String(repeating: "a", count: 32)
+        XCTAssertTrue(BeamioVoiceV4.verifyReceivedAccept(originalOffer: offer, bridgedOffer: offer, accept: accept, localEoa: caller,
+                                                         generation: generation, currentGeneration: { generation }, nowMs: nowMs),
+                      "the caller's received accept verifies and retains the callee's relays")
+        // peer is the callee: the key 0x22 signs as the callee (see buildCalleeAccept)
+        let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer, channelSid: sid, direction: "incoming")
+        XCTAssertNil(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY1", video: "TESTRELAY2")),
+                     "a callee ready that differs from the accept is refused")
+        XCTAssertEqual(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY3", video: "TESTRELAY4")), .ready,
+                       "a callee ready matching the accept is adopted")
     }
 }
