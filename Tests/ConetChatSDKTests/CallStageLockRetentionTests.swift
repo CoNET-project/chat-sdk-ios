@@ -79,6 +79,26 @@ final class CallStageLockRetentionTests: SecurityFakeTestCase {
 		               "an init of another account after a lock clears the call stage")
 	}
 
+	/// A logout ends every voice registration: `lockAll(reason: .logout)` drops the channel keys (`BeamioVoiceEphemeral.clearAll()`), so the
+	/// signature for the channel is refused after it. Before the logout the same channel signs.
+	func testALogoutEndsTheRegistration() {
+		let sid = String(repeating: "7", count: 32)
+		let wk = Data(repeating: 1, count: 32).base64EncodedString()
+		BeamioVoiceEphemeral.clearAll()
+		guard case .registered = BeamioVoiceEphemeral.enroll(sid: sid, expiresAt: BeamioVoiceEphemeral.now() + 600) else {
+			return XCTFail("the registration is made before the logout")
+		}
+		XCTAssertTrue(voiceSigns(sid: sid, wk: wk), "the channel signs before the logout")
+		BeamioPasscodeSession.shared.lockAll(reason: .logout)
+		XCTAssertFalse(voiceSigns(sid: sid, wk: wk), "a logout ends the voice registration")
+		BeamioVoiceEphemeral.clearAll()
+	}
+
+	private func voiceSigns(sid: String, wk: String) -> Bool {
+		if case .success = BeamioVoiceEphemeral.sign(sid: sid, wk: wk, relayKeyId: "r1", timestamp: 1) { return true }
+		return false
+	}
+
 	func testARetainedCallOfAnotherAccountIsNotAdmitted() {
 		retainCall(owner: accountA)
 		XCTAssertEqual(admitCancel(to: accountB), "session", "the call of account A is not handed to account B")
