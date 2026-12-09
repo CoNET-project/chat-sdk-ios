@@ -188,7 +188,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
             currentGeneration: { generation }, createdAt: nowMs, nowMs: nowMs, sign: sign).get()
     }
 
-    /// J1219 receive-side linkage, callee side: the callee's own accept seeds the relays of the caller's first ready only
+    /// Receive-side linkage, callee side: the callee's own accept seeds the relays of the caller's first ready only
     /// when that ready comes from the callee's peer. Here the ready comes from the caller, so it is adopted, and the table then
     /// holds: a repeat of the adopted seq 1 is STALE.
     func testB6CalleeAdoptsCallerFirstReadyDespiteOwnAcceptSeed() throws {
@@ -207,7 +207,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
                      "the adopted seq 1 is consumed: a repeat is STALE and changes nothing")
     }
 
-    /// J1219 receive-side linkage, caller side: the caller's verified accept (verifyReceivedAccept) retains the callee's relays.
+    /// Receive-side linkage, caller side: the caller's verified accept (verifyReceivedAccept) retains the callee's relays.
     /// The callee's first ready must match them: a differing ready is refused, a matching one is adopted.
     func testB6CallerFirstReadyFromCalleeMatchesSeedOnly() throws {
         let wire = try fixture("wire/offer-accept.json")

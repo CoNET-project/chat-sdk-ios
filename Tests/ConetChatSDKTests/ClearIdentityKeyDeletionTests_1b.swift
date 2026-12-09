@@ -416,7 +416,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertFalse(BeamioConetChatModule.clearRedoBlocks(type: "walletTransfer"), "the block lifts when the marker is cleared")
 	}
 
-	/// ro35 row 24 (J762): a cold start with this account's marker and another account's entry on the device deletes nothing. The redo is not safe while
+	/// ro35 row 24: a cold start with this account's marker and another account's entry on the device deletes nothing. The redo is not safe while
 	/// that entry is there, and is safe once it is gone, so the judgement is the entry's.
 	func testColdStartWithAnOwnedMarkerAndAnotherAccountsEntryDeletesNothing() {
 		defer { BeamioNativeClearPending.clear(); store.keys[other] = nil }
@@ -431,7 +431,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "without the other entry the same redo is safe")
 	}
 
-	/// ro35 row 25 (J762): a cold start with this account's marker and a key listing that fails deletes nothing: the redo is not safe.
+	/// ro35 row 25: a cold start with this account's marker and a key listing that fails deletes nothing: the redo is not safe.
 	func testColdStartWithAnOwnedMarkerAndAFailedReadDeletesNothing() {
 		defer { BeamioNativeClearPending.clear(); BeamioNativeWallet.keyStore = store }
 		XCTAssertTrue(BeamioNativeClearPending.set(owners: [account]))
@@ -447,7 +447,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		XCTAssertTrue(BeamioConetChatModule.startupRedoIsSafe(recorded: [account]), "the same store, readable, is safe: the judgement is the failed read")
 	}
 
-	/// ro35 row 26 (J748): a marker with no owner record deletes nothing. The clear answers clear_incomplete and nothing of the account changes.
+	/// ro35 row 26: a marker with no owner record deletes nothing. The clear answers clear_incomplete and nothing of the account changes.
 	func testAMarkerWithoutAnOwnerRecordDeletesNothing() {
 		seedCopies(of: account, tag: "signer")
 		seedInboundState()
@@ -520,7 +520,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		//		assertNothingChanged(clearIdentity(1301), code: "unregister_refused", "refused")
 	}
 
-	/// ro35 row 17 (J748): the refused clear of row 13 sets no clear_pending marker and moves no pointer.
+	/// ro35 row 17: the refused clear of row 13 sets no clear_pending marker and moves no pointer.
 	func testARefusedClearSetsNoClearPendingMarker() throws {
 		let fixture = refusedAccountFixture()
 		defer { restoreAfterRefusal(fixture) }
@@ -545,7 +545,7 @@ final class ClearIdentityKeyDeletionTestsIndependent: SecurityFakeTestCase {
 		//		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
 	}
 
-	/// ro35 row 18 (J748, J768): a failed inbox wipe keeps the pointer and clear_pending and answers clear_incomplete. The wipe fails through the file system:
+	/// ro35 row 18: a failed inbox wipe keeps the pointer and clear_pending and answers clear_incomplete. The wipe fails through the file system:
 	/// the inbox folder is read-only for this case (the existing wipe cannot delete its files; no seam is added), and its permissions are put back in defer.
 	func testAFailedWipeKeepsThePointerAndTheClearPendingMarker() throws {
 		seedCopies(of: account, tag: "signer")

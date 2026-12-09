@@ -247,7 +247,7 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		XCTAssertNil(result?["accountKey"], "an unreadable record carries no account key")
 	}
 
-	/// ro35 row 42 (J587 P1): a gated command name is refused at G1 (not exempt, answered not_ready). The exempt lifecycle names are answered by no gate.
+	/// ro35 row 42: a gated command name is refused at G1 (not exempt, answered not_ready). The exempt lifecycle names are answered by no gate.
 	func testTheNamesThatAreGatedWhenLockedAreNotExempt() {
 		for name in ["walletTransfer", "walletSignUserOp", "walletSignMessage", "walletSendTransaction", "walletSignTypedData"] {
 			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "not_ready", "\(name) is gated, so the gate refuses it")
@@ -257,7 +257,7 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		}
 	}
 
-	/// ro35 row 43 (J587 P1): at G1 the five gated commands answer not_ready.
+	/// ro35 row 43: at G1 the five gated commands answer not_ready.
 	func testTheFiveCommandsAnswerNotReadyAtG1() {
 		for name in ["historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign"] {
 			XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: name, gate: .g1), "not_ready", name)
@@ -278,7 +278,7 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		XCTAssertNil(payload["locked"], "a state that cannot be read carries no locked")
 	}
 
-	/// ro35 row 71 (J587 P1): the native identity check is gated like any other command at G1.
+	/// ro35 row 71: the native identity check is gated like any other command at G1.
 	func testNativeIdentityCheckIsGatedLikeAnyOtherCommand() {
 		XCTAssertEqual(BeamioConetChatModule.gateRefusal(type: "nativeIdentityCheck", gate: .g1),
 		               BeamioConetChatModule.gateRefusal(type: "walletTransfer", gate: .g1))

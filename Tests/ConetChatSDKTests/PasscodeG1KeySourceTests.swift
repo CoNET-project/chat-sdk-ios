@@ -167,7 +167,7 @@ final class PasscodeG1KeySourceTests: SecurityFakeTestCase {
 		XCTAssertEqual(store.keyRecordState(eoa: eoa), .present)
 		XCTAssertTrue(derivesTo(store.read(eoa: eoa), eoa: eoa))
 		XCTAssertNotEqual(store.read(eoa: eoa), otherKey, "the walletKey item is not read as the key")
-			// ro35 row 10 (J1452(a), J1165, J1168): the published item is only read, never moved or deleted; a second read gives the same key; no hardware key is made.
+			// ro35 row 10: the published item is only read, never moved or deleted; a second read gives the same key; no hardware key is made.
 			XCTAssertEqual(legacy.read(eoa: eoa), otherKey, "the published walletKey item stays as it is")
 			let firstRead = store.read(eoa: eoa)
 			XCTAssertEqual(store.read(eoa: eoa), firstRead, "a second read gives the same key")
