@@ -99,6 +99,21 @@ final class CallStageLockRetentionTests: SecurityFakeTestCase {
 		return false
 	}
 
+	/// A lock keeps the call key: the temporary voice key still signs the listen while the wallet is locked, and no wallet key is
+	/// available to sign with (no session, no bundle). Ported from the same-named case of the retired `ShellPasscodeCommandTests`.
+	func testTheWalletKeyIsStillRefusedWhileLockedAndTheCallKeyIsNot() {
+		let sid = String(repeating: "8", count: 32)
+		let wk = Data(repeating: 2, count: 32).base64EncodedString()
+		BeamioVoiceEphemeral.clearAll()
+		guard case .registered = BeamioVoiceEphemeral.enroll(sid: sid, expiresAt: BeamioVoiceEphemeral.now() + 600) else {
+			return XCTFail("the registration is made before the lock")
+		}
+		BeamioPasscodeSession.shared.lockAll(reason: .lock)
+		XCTAssertTrue(voiceSigns(sid: sid, wk: wk), "the call key signs the listen while the wallet is locked")
+		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: accountA), "no wallet key is available to sign with")
+		BeamioVoiceEphemeral.clearAll()
+	}
+
 	func testARetainedCallOfAnotherAccountIsNotAdmitted() {
 		retainCall(owner: accountA)
 		XCTAssertEqual(admitCancel(to: accountB), "session", "the call of account A is not handed to account B")
