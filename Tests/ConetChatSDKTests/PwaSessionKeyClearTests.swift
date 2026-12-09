@@ -124,4 +124,16 @@ final class PwaSessionKeyClearTests: SecurityFakeTestCase {
 		XCTAssertEqual(answer?["ok"] as? Bool, true, "clearIdentity is ok: \(String(describing: answer?["error"]))")
 		assertDropped(a.eoa, "the cleared account")
 	}
+
+	/// ro35 row 9 (the retired session flow): a lock forgets the bundle and every held key. The bundle is present before the lock and absent after it.
+	func testLockAllForgetsTheBundleAndTheHeldKey() throws {
+		let a = try derived(phraseA)
+		BeamioNativeAccountPointer.set(a.eoa)
+		BeamioPasscodeSession.shared.install(eoa: a.eoa, bundle: a.key)
+		BeamioCipherUnlock.hold(eoa: a.eoa, key: a.key)
+		XCTAssertNotNil(BeamioPasscodeSession.shared.bundle(eoa: a.eoa), "the bundle is held before the lock")
+		BeamioPasscodeSession.shared.lockAll()
+		XCTAssertNil(BeamioPasscodeSession.shared.bundle(eoa: a.eoa), "the lock forgets the bundle")
+		assertDropped(a.eoa, "after the lock")
+	}
 }
