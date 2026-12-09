@@ -175,7 +175,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7601, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
-			snapshotKnown: true, storageLocked: false)
+			snapshotKnown: true, storageLocked: false, openSession: { _, _ in true })
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
 		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
 		BeamioCipherUnlock.clear()
@@ -227,7 +227,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7603, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
-			snapshotKnown: true, storageLocked: false)
+			snapshotKnown: true, storageLocked: false, openSession: { _, _ in true })
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
 		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
 		BeamioCipherUnlock.clear()
@@ -248,7 +248,7 @@ final class HonestUnknownTests: SecurityFakeTestCase {
 		let envelope = try seal(phrase: phrase, eoa: derived.eoa)
 		let answer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7602, "seq": 1, "cipher": envelope, "passcode": passcode, "trustedOrigin": true],
-			snapshotKnown: true, storageLocked: false)
+			snapshotKnown: true, storageLocked: false, openSession: { _, _ in true })
 		XCTAssertEqual(answer["ok"] as? Bool, true, "the envelope is stored: \(answer)")
 		// The sync opened the envelope in memory. A cold start holds no key, so the account is locked again: drop the held key.
 		BeamioCipherUnlock.clear()
