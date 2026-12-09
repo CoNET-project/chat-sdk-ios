@@ -106,6 +106,47 @@ final class NativeAccountJudgementTestsIndependent: XCTestCase {
 		XCTAssertNil(answer?["kPresent"], "identity.kpresent.v1 is not declared: no kPresent")
 	}
 
+	// MARK: - walletStatus through the SDK entry (ro35 row 28)
+
+	private func walletStatusResult(reqId: Int) -> [String: Any]? {
+		var events: [[String: Any]] = []
+		BeamioConetChatModule.handleCommand(["type": "walletStatus", "reqId": reqId]) { payload in
+			if let event = payload["event"] as? [String: Any] { events.append(event) }
+		}
+		let drained = expectation(description: "main queue drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 2)
+		return (events.first { $0["reqId"] as? Int == reqId })?["result"] as? [String: Any]
+	}
+
+	/// ro35 row 28 (25.52Y.39 第 9 項 (b)): a walletStatus read failure answers unreadable and never locked. The phrase is valid, so only the failed read
+	/// decides it. The record is not deleted.
+	func testWalletStatusReadFailureIsUnreadableNotLocked() {
+		NativeAccountPointerIsolation.begin()
+		let eoa = "0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a"
+		let keyBytes = Data(repeating: 0x11, count: 32)
+		let savedStore = BeamioNativeWallet.keyStore
+		let failing = KeyAccountLevelCheckTests.OwnerStore()
+		failing.keys[eoa] = keyBytes
+		failing.unreadable = [eoa]
+		failing.mnemonicStates[eoa] = .valid
+		BeamioNativeWallet.keyStore = failing
+		BeamioNativeAccountPointer.set(eoa)
+		BeamioConetChatSignBroker.setSignerEoa(eoa)
+		BeamioConetChatModule.setNativeGateForTests(account: eoa, sessionReady: true)
+		defer {
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioNativeWallet.keyStore = savedStore
+			NativeAccountPointerIsolation.end()
+		}
+		let result = walletStatusResult(reqId: 9500)
+		XCTAssertEqual(result?["status"] as? String, "not_ready", "\(String(describing: result))")
+		XCTAssertEqual(result?["notReadyReason"] as? String, "unreadable", "a read failure is unreadable")
+		XCTAssertNotEqual(result?["status"] as? String, "locked", "a read failure is never reported as locked")
+		XCTAssertEqual(failing.keys[eoa], keyBytes, "the record is not deleted")
+	}
+
 	/// An invalid reqId is not answered (no event), as before.
 	func testAnInvalidReqIdGivesNoAnswer() {
 		XCTAssertNil(BeamioConetChatModule.identityPublicNoKeyAnswer(["type": "identityPublic", "reqId": NSNull()], declared: true))
