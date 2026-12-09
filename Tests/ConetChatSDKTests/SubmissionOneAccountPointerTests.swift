@@ -43,7 +43,6 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		savedMarks = BeamioNativeKeySnapshot.markStore
 		BeamioNativeKeySnapshot.markStore = NoMarks()
 		BeamioNativeKeySnapshot.invalidate()
-		BeamioPasscodeSession.accountSwitchLockCountForTests = 0
 	}
 
 	override func tearDown() {
@@ -83,9 +82,17 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		BeamioNativeAccountPointer.defaults = defaults
 		let b = derived(phraseB)
 		_ = sync(phraseA, seq: 1)
-		let locksBeforeB = BeamioPasscodeSession.accountSwitchLockCountForTests
+		RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+		var accountSwitchEvents = 0
+		BeamioConetChatModule.nativeObserver = { out in
+			guard let event = out["event"] as? [String: Any], event["type"] as? String == "passcodeState",
+			      event["reason"] as? String == "account_switch" else { return }
+			accountSwitchEvents += 1
+		}
+		defer { BeamioConetChatModule.nativeObserver = nil }
 		_ = sync(phraseB, seq: 2)
-		XCTAssertEqual(BeamioPasscodeSession.accountSwitchLockCountForTests - locksBeforeB, 1, "the switch to B locks once")
+		RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+		XCTAssertEqual(accountSwitchEvents, 1, "the switch to B sends one account-switch passcodeState event")
 		XCTAssertEqual(BeamioNativeAccountPointer.runAccount(), b, "this run is on B")
 		XCTAssertEqual(BeamioNativeAccountPointer.persisted(), "", "nothing persisted when the write does not read back")
 	}

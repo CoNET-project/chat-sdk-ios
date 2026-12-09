@@ -247,16 +247,8 @@ public final class BeamioPasscodeSession {
 	/// Locks every account: the unlocked bundles are overwritten with zeros, then dropped. The keys are wiped first and the event is sent after, inside
 	/// the same critical section of the native-key snapshot, so nothing can observe the event while a key is still held. `lock` is sent only when an
 	/// unlocked session turned locked (never at a cold start); the other reasons are sent whenever the call is made.
-#if BEAMIO_TEST_HOOKS
-	/// Test hook only: how many account-switch locks ran (before-ordering test: one switch, one lock).
-	static var accountSwitchLockCountForTests = 0
-#endif
-
 	public func lockAll(reason: LockReason = .lock) {
 		if reason == .uiLock { uiLock(); return }
-#if BEAMIO_TEST_HOOKS
-		if reason == .accountSwitch { Self.accountSwitchLockCountForTests += 1 }
-#endif
 		// method Y: a lock, a logout and a passcode change drop every held key; an account switch drops those of the accounts left behind (the pointer is already the new one)
 		if reason == .accountSwitch { BeamioCipherUnlock.clear(keeping: BeamioNativeAccountPointer.get()) } else { BeamioCipherUnlock.clear() }
 		// a lock refreshes the native-key snapshot (25.52Y.70 第 4 項), after the bundles are gone.
