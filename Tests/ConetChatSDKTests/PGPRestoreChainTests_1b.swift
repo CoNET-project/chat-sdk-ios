@@ -8,7 +8,6 @@ final class PGPRestoreChainTestsIndependent: SecurityFakeTestCase {
 	/// KNOWN_STALE: pinned shared-vector rows that differ from the target form. Only these rows may differ;
 	/// each must still differ, and the failing set must equal this list exactly. Remove an entry once the shared vector is redone.
 	static let KNOWN_STALE_VECTORS: [String: String] = [
-		"C-02": "target form: 无数据 values (undetermined, not_ready, offerEntry false, uiKey null); shared vector redo pending",
 		"C-07": "target form: no failureClass key on a restore result; shared vector redo pending",
 		"C-08": "target form: registration_missing answers 无数据 values, no failureClass; shared vector redo pending",
 		"C-09": "target form: every failed restore answers 无数据 values, no failureClass; shared vector redo pending",

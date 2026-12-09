@@ -148,7 +148,7 @@ final class PGPIdentityCreateTests: XCTestCase {
 	private enum NativeStep { case confirm, cancel, timeout }
 
 	/// The registered digest of `pgp-bridge-command-vectors.v1.json`. The same pin as PGPBridgeGroupCTests.
-	private static let bridgeVectorSHA256 = "96029ad67936fd6202b12650c162f70b8c1e9a986871d1ce0c202ac09a65f477"
+	private static let bridgeVectorSHA256 = "6cf803fd8f81039a8d78b23425e529e8e4784e5e9526f84b181d8d0cb8fe5de1"
 
 	/// One row of group C, read from the registered vector file. The digest is checked, not printed.
 	private func groupCRow(_ id: String) throws -> [String: Any] {
