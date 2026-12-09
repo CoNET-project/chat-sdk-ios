@@ -2,10 +2,12 @@ import XCTest
 @testable import ConetChatSDK
 
 /// The page records over the iOS chat channel: a verified sender reads and writes its record through
-/// the same record boundary as the window channel. The chat channel runs here against an in-memory store, through the test seam
-/// `BeamioShellRecord.environmentOverride` (test builds only), so nothing reaches the Keychain. The locked store is answered by the record rules
+/// the same record boundary as the window channel. The chat channel runs here against an in-memory store: the environment is passed
+/// to the chat entry as an argument (`shellRecordEnv`), so nothing reaches the Keychain. The locked store is answered by the record rules
 ///. Synthetic data only.
 final class ChatChannelRecordRoundTripTests: XCTestCase {
+	/// The record environment of this test (test builds only). The chat channel and the window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	/// A device whose last reader report was an absence: the confirmed absence is device-level now.
 	private func absentDevice() -> Device {
 		let device = Device()
@@ -46,7 +48,7 @@ final class ChatChannelRecordRoundTripTests: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
@@ -54,7 +56,7 @@ final class ChatChannelRecordRoundTripTests: XCTestCase {
 	/// The environment of a session with the record in place: the account is established by the first-run state `confirmedAbsent`, and the store is
 	/// locked or not as the test says. The gate is the default G2 of the record environment.
 	private func install(locked: Bool) {
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: absentDevice(),
@@ -69,9 +71,10 @@ final class ChatChannelRecordRoundTripTests: XCTestCase {
 	/// One answer of the chat channel from a verified sender (`originAllowed` true). The emit runs on the main queue, so the test drains it first.
 	private func chatEvent(_ body: [String: Any]) -> [String: Any]? {
 		var events: [[String: Any]] = []
-		BeamioConetChatModule.handleCommand(body) { payload in
+		let sink: BeamioConetChatModule.WebEmit = { payload in
 			if let event = payload["event"] as? [String: Any] { events.append(event) }
 		}
+		BeamioConetChatModule.handleCommand(body, emit: sink, restoreReply: sink, shellRecordEnv: recordEnv)
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }
 		wait(for: [drained], timeout: 5)

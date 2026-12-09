@@ -1857,24 +1857,14 @@ public enum BeamioShellRecord {
 	/// The answer for a command from the shell, or nil when the origin is refused: a refused origin is not processed and gets no reply.
 	/// `originAllowed` is the shell's verdict on the sender. `rawByteCount` is the request size as the shell received it.
 	public static func handle(_ body: [String: Any], originAllowed: Bool, rawByteCount: Int? = nil) -> [String: Any]? {
-		var env = activeEnvironment
-		env.originAllowed = originAllowed
-		return boundary(body, env: env, rawByteCount: rawByteCount)
+		handle(body, originAllowed: originAllowed, rawByteCount: rawByteCount, env: production)
 	}
 
-	#if DEBUG
-	/// Test seam (test builds only, the same form as `BeamioConetChatModule.pgpMigrationEnvironmentOverride`): replaces the production environment of
-	/// the record commands, so that a test can run the chat channel against an in-memory store. A Release build has no such variable, and the
-	/// shipped code reads `production` only.
-	static var environmentOverride: Environment?
-	#endif
-
-	/// The environment the entry points read: the test override when one is set (test builds only), otherwise `production`.
-	static var activeEnvironment: Environment {
-		#if DEBUG
-		if let environmentOverride { return environmentOverride }
-		#endif
-		return production
+	/// The same entry with the environment the caller passes. The public entry above passes `production`.
+	static func handle(_ body: [String: Any], originAllowed: Bool, rawByteCount: Int? = nil, env: Environment) -> [String: Any]? {
+		var resolved = env
+		resolved.originAllowed = originAllowed
+		return boundary(body, env: resolved, rawByteCount: rawByteCount)
 	}
 
 	/// The native boundary of a record command. The origin is checked here. A refused origin is not processed and nil is returned,

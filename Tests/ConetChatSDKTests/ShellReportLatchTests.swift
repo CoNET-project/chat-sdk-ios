@@ -5,6 +5,8 @@ import XCTest
 /// PY.15 11: while the last legacy report is not written, every read answers migrating, at the entry of the read command.
 /// A real tampered read back is judged `write_failed`. Synthetic data only; no key is read (the latch answers before any key).
 final class ShellReportLatchTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private final class Store: BeamioShellRecord.ShellRecordStore {
 		func read(account: String) -> BeamioShellRecord.ShellRecordRead { .absent }
 		@discardableResult func write(account: String, _ record: [String: Any]) -> Bool { true }
@@ -29,7 +31,7 @@ final class ShellReportLatchTests: XCTestCase {
 	override func tearDown() {
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		BeamioShellRecord.setLegacyReportWriteFailed(false)
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioShellRecord.FileDeviceStateStore.afterWriteHook = nil
 		super.tearDown()
 	}
@@ -51,7 +53,7 @@ final class ShellReportLatchTests: XCTestCase {
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
@@ -61,19 +63,19 @@ final class ShellReportLatchTests: XCTestCase {
 
 	/// The creation-mode read answers migrating while the latch is set (not the pending account's absent).
 	func testTheCreationModeReadIsMigratingWhileTheLatchIsSet() {
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: true)
+		recordEnv = environment(account: nil, gate: .g0, creation: true)
 		XCTAssertEqual(code(9501), "migrating")
 	}
 
 	/// G0 with no account known: the reader's no-account branch answers migrating while the latch is set.
 	func testTheG0ReadWithNoAccountIsMigratingWhileTheLatchIsSet() {
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: false)
+		recordEnv = environment(account: nil, gate: .g0, creation: false)
 		XCTAssertEqual(code(9502), "migrating")
 	}
 
 	/// G0 with an account and no imported copy: the reader's G0 branch answers migrating while the latch is set.
 	func testTheG0ReadWithAnAccountIsMigratingWhileTheLatchIsSet() {
-		BeamioShellRecord.environmentOverride = environment(account: account, gate: .g0, creation: false)
+		recordEnv = environment(account: account, gate: .g0, creation: false)
 		XCTAssertEqual(code(9503), "migrating")
 	}
 
@@ -116,7 +118,7 @@ final class ShellReportLatchTests: XCTestCase {
 		XCTAssertEqual(BeamioShellRecord.reportLegacyStore(.absent, device: device), .ok, "saved, not bad_request")
 		XCTAssertTrue(device.state.legacyConfirmedAbsent, "the recent report is saved")
 		XCTAssertFalse(device.state.accountEstablished, "the report does not change the resolved account state")
-		BeamioShellRecord.environmentOverride = environment(account: account, gate: .g0, creation: false, device: device)
+		recordEnv = environment(account: account, gate: .g0, creation: false, device: device)
 		let code = (windowRead(9510)["result"] as? [String: Any])?["code"] as? String
 		XCTAssertNotEqual(code, "absent", "a native record is never answered absent")
 		XCTAssertNotEqual(code, "error", "the read is judged, not refused by the report")
@@ -136,19 +138,19 @@ final class ShellReportLatchTests: XCTestCase {
 
 	/// PY.15 11: the G1 gate does not bypass the latch: the read is migrating, not not_ready.
 	func testTheG1ReadIsMigratingWhileTheLatchIsSet() {
-		BeamioShellRecord.environmentOverride = environment(account: account, gate: .g1, creation: false)
+		recordEnv = environment(account: account, gate: .g1, creation: false)
 		XCTAssertEqual(code(9505), "migrating")
 	}
 
 	/// PY.15 11: every read entry is covered by the latch. A write is not a read entry and is not changed here.
 	func testTheLatchCoversTheWindowReadEntryForEveryBranch() {
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: true)
+		recordEnv = environment(account: nil, gate: .g0, creation: true)
 		XCTAssertEqual(code(9506), "migrating", "creation mode")
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: false)
+		recordEnv = environment(account: nil, gate: .g0, creation: false)
 		XCTAssertEqual(code(9507), "migrating", "G0 without account")
-		BeamioShellRecord.environmentOverride = environment(account: account, gate: .g0, creation: false)
+		recordEnv = environment(account: account, gate: .g0, creation: false)
 		XCTAssertEqual(code(9508), "migrating", "G0 without copy")
-		BeamioShellRecord.environmentOverride = environment(account: account, gate: .g2, creation: false)
+		recordEnv = environment(account: account, gate: .g2, creation: false)
 		XCTAssertEqual(code(9509), "migrating", "account branch")
 	}
 
@@ -160,7 +162,7 @@ final class ShellReportLatchTests: XCTestCase {
 		BeamioNativeWallet.keyStore = nativeStore
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: true, device: device)
+		recordEnv = environment(account: nil, gate: .g0, creation: true, device: device)
 		let answer = (windowRead(9511)["result"] as? [String: Any])?["code"] as? String
 		XCTAssertNotEqual(answer, "absent", "a key on the device is never a creation")
 		XCTAssertEqual(answer, "migrating")
@@ -177,7 +179,7 @@ final class ShellReportLatchTests: XCTestCase {
 		defer { BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard }
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = environment(account: nil, gate: .g0, creation: true, device: device)
+		recordEnv = environment(account: nil, gate: .g0, creation: true, device: device)
 		XCTAssertEqual(BeamioShellRecord.creationRefusal(device: device.state, store: Store()), nil)
 		XCTAssertEqual((windowRead(9512)["result"] as? [String: Any])?["code"] as? String, "absent")
 	}
@@ -266,7 +268,7 @@ final class ShellReportLatchTests: XCTestCase {
 		BeamioNativeWallet.keyStore = nativeStore
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = environment(account: eoa, gate: .g0, creation: true, device: device)
+		recordEnv = environment(account: eoa, gate: .g0, creation: true, device: device)
 		let answer = windowRead(9513)
 		let code = (answer["result"] as? [String: Any])?["code"] as? String
 		XCTAssertNotEqual(code, "absent")
@@ -284,7 +286,7 @@ final class ShellReportLatchTests: XCTestCase {
 		BeamioNativeWallet.keyStore = nativeStore
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = environment(account: acct.eoa, gate: .g0, creation: true, device: device)
+		recordEnv = environment(account: acct.eoa, gate: .g0, creation: true, device: device)
 		let answer = windowRead(9514)
 		let sub = (answer["result"] as? [String: Any])?["sub"] as? String ?? (answer["error"] as? String)
 		XCTAssertNotEqual((answer["result"] as? [String: Any])?["code"] as? String, "absent")

@@ -4,6 +4,8 @@ import XCTest
 /// an account whose native key exists but whose page copy is missing. The state must move on: the native side builds the
 /// copy from the key, and a read answers the record. A failed store answers `migrating` and the next read retries. Synthetic data only.
 final class ReplicaCreationTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 	private final class Store: BeamioShellRecord.ShellRecordStore {
@@ -54,7 +56,7 @@ final class ReplicaCreationTests: XCTestCase {
 		_ = nativeStore.write(eoa: account, key: Data(key))
 		_ = nativeStore.writeItem(.mnemonic, eoa: account, value: BeamioPwaWalletSync.normalized(phrase))
 		BeamioNativeWallet.keyStore = nativeStore
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: device,
@@ -68,14 +70,14 @@ final class ReplicaCreationTests: XCTestCase {
 
 	override func tearDown() {
 		NativeAccountPointerIsolation.end()
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
@@ -89,9 +91,9 @@ final class ReplicaCreationTests: XCTestCase {
 		_ = items.writeItem(.key, eoa: account, value: Data(key))
 		_ = items.writeItem(.mnemonic, eoa: account, value: Data(ValidTestAccounts.phraseB.utf8))   // another account's phrase: invalid for this account
 		BeamioNativeWallet.keyStore = items
-		XCTAssertEqual(BeamioShellRecord.replicaAnswer(env: BeamioShellRecord.environmentOverride!, account: account, reqId: 9322)["code"] as? String, "migrating")
+		XCTAssertEqual(BeamioShellRecord.replicaAnswer(env: recordEnv!, account: account, reqId: 9322)["code"] as? String, "migrating")
 		items.failRead = [.mnemonic]
-		XCTAssertEqual(BeamioShellRecord.replicaAnswer(env: BeamioShellRecord.environmentOverride!, account: account, reqId: 9323)["code"] as? String, "migrating")
+		XCTAssertEqual(BeamioShellRecord.replicaAnswer(env: recordEnv!, account: account, reqId: 9323)["code"] as? String, "migrating")
 		XCTAssertNil(store.records[account], "no copy without a verified mnemonic")
 	}
 

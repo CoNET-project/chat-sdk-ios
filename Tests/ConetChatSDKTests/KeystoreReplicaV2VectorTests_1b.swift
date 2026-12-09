@@ -2,6 +2,8 @@ import XCTest
 @testable import ConetChatSDK
 
 final class KeystoreReplicaV2VectorTestsIndependent: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private final class Store: BeamioShellRecord.ShellRecordStore {
 		var records: [String: [String: Any]] = [:]
 		func read(account: String) -> BeamioShellRecord.ShellRecordRead { records[account].map { .record($0) } ?? .absent }
@@ -25,7 +27,7 @@ final class KeystoreReplicaV2VectorTestsIndependent: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = saved ?? BeamioPasscodeWalletStore.standard
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
@@ -46,9 +48,9 @@ final class KeystoreReplicaV2VectorTestsIndependent: XCTestCase {
 	}
 
 	private func read(_ env: BeamioShellRecord.Environment, _ reqId: Int) -> String {
-		BeamioShellRecord.environmentOverride = env
+		recordEnv = env
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return word(out)
 	}
 
@@ -57,7 +59,7 @@ final class KeystoreReplicaV2VectorTestsIndependent: XCTestCase {
 		var env = environment(store: store, device: device, account: account, creation: true)
 		env.creationTransaction = { _ in true }
 		env.originAllowed = true
-		BeamioShellRecord.environmentOverride = env
+		recordEnv = env
 		let answer = BeamioShellRecord.answer(["type": "shellRecordWrite", "reqId": reqId, "record": ["rev": 0, "schemaVersion": 1]], env: env, nativeWrite: false)
 		return word(answer)
 	}

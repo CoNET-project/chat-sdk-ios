@@ -2,6 +2,8 @@ import XCTest
 @testable import ConetChatSDK
 
 final class ReplicaCreationTestsIndependent: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
 	private final class Store: BeamioShellRecord.ShellRecordStore {
@@ -52,7 +54,7 @@ final class ReplicaCreationTestsIndependent: XCTestCase {
 		_ = nativeStore.write(eoa: account, key: Data(key))
 		MnemonicSeed.plain(nativeStore, phrase: phrase, movePointer: true)
 		BeamioNativeWallet.keyStore = nativeStore
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: device,
@@ -66,14 +68,14 @@ final class ReplicaCreationTestsIndependent: XCTestCase {
 
 	override func tearDown() {
 		NativeAccountPointerIsolation.end()
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
@@ -104,7 +106,7 @@ final class ReplicaCreationTestsIndependent: XCTestCase {
 		XCTAssertNil(store.records[account], "nothing is written")
 		XCTAssertEqual(orphan.keys[account], Data(key), "the orphan key is untouched")
 		// the replica builder itself, called directly: absent, nothing written
-		let direct = BeamioShellRecord.replicaAnswer(env: BeamioShellRecord.environmentOverride!, account: account, reqId: 9321)
+		let direct = BeamioShellRecord.replicaAnswer(env: recordEnv!, account: account, reqId: 9321)
 		XCTAssertEqual(direct["code"] as? String, "absent")
 		XCTAssertNil(store.records[account])
 	}
@@ -140,7 +142,7 @@ final class ReplicaCreationTestsIndependent: XCTestCase {
 	/// A write never creates the copy: only the read builds it. A write with no copy is answered as before (not stored).
 	func testAWriteDoesNotBuildTheCopy() {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(["reqId": 9306, "record": ["rev": 0, "schemaVersion": 1]], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordWrite(["reqId": 9306, "record": ["rev": 0, "schemaVersion": 1]], trust: .trusted, env: recordEnv) {out = $0 }
 		XCTAssertNil(store.records[account], "the page's write path does not create the native copy")
 		XCTAssertNotNil(out["ok"])
 	}

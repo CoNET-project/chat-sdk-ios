@@ -5,6 +5,8 @@ import XCTest
 /// PY.19 (ruling B): an unreadable report does not latch an established account; it latches only a device whose account is not established.
 /// The normal read path answers replicaAnswer for a readable key with no copy, and needs_native_recovery for an unreadable key. Synthetic keys only.
 final class ShellEstablishedUnreadableTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private var account = ""
 	private var key: [UInt8] = []
@@ -37,7 +39,7 @@ final class ShellEstablishedUnreadableTests: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedKeyStore ?? BeamioPasscodeWalletStore.standard
 		BeamioConetChatSignBroker.clearSigner()
 		BeamioNativeAccountPointer.clear()
@@ -57,7 +59,7 @@ final class ShellEstablishedUnreadableTests: XCTestCase {
 	}
 
 	private func environment(_ page: PageStore, device: Device, account: String?) {
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { account }, store: page, device: device, originAllowed: false,
 			migrating: { _ in false }, firstRun: { _ in .confirmedAbsent }, locked: { _ in false },
 			walletCopyApproved: BeamioShellRecord.walletCopyApproved, gate: { .g2 }, creationMode: { false }
@@ -66,7 +68,7 @@ final class ShellEstablishedUnreadableTests: XCTestCase {
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 

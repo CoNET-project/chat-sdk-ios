@@ -97,15 +97,26 @@ public enum BeamioWindowWallet {
 	/// shell's judgement of the call; the SDK does not judge the origin itself. The answer split of: the envelope failures (`origin_refused`,
 	/// `bad_request`, `key_over_bridge_refused`) are `ok: false` with `error`; the state and storage answers are `ok: true` with `result.code`.
 	public static func shellRecordRead(_ body: [String: Any], trust: WindowTrust, emit: ([String: Any]) -> Void) {
-		shellRecordEntry("shellRecordRead", body, trust: trust, emit: emit)
+		shellRecordEntry("shellRecordRead", body, trust: trust, env: nil, emit: emit)
 	}
 
 	/// `shellRecordWrite` through the window object `BeamioShellRecord`. The same trust and answer rules as `shellRecordRead`.
 	public static func shellRecordWrite(_ body: [String: Any], trust: WindowTrust, emit: ([String: Any]) -> Void) {
-		shellRecordEntry("shellRecordWrite", body, trust: trust, emit: emit)
+		shellRecordEntry("shellRecordWrite", body, trust: trust, env: nil, emit: emit)
 	}
 
-	private static func shellRecordEntry(_ type: String, _ body: [String: Any], trust: WindowTrust, emit: ([String: Any]) -> Void) {
+	/// The read entry with the environment the caller gives. `nil` is `production`, resolved only after the trust check.
+	static func shellRecordRead(_ body: [String: Any], trust: WindowTrust, env: BeamioShellRecord.Environment?, emit: ([String: Any]) -> Void) {
+		shellRecordEntry("shellRecordRead", body, trust: trust, env: env, emit: emit)
+	}
+
+	/// The write entry with the environment the caller gives. The same rules as the read entry above.
+	static func shellRecordWrite(_ body: [String: Any], trust: WindowTrust, env: BeamioShellRecord.Environment?, emit: ([String: Any]) -> Void) {
+		shellRecordEntry("shellRecordWrite", body, trust: trust, env: env, emit: emit)
+	}
+
+	private static func shellRecordEntry(_ type: String, _ body: [String: Any], trust: WindowTrust, env: BeamioShellRecord.Environment?,
+	                                     emit: ([String: Any]) -> Void) {
 		var command = body
 		command["type"] = type
 		let reqId: Any = body["reqId"] ?? NSNull()
@@ -119,7 +130,7 @@ public enum BeamioWindowWallet {
 			emit(BeamioShellRecord.ackEnvelope(for: ["code": "origin_refused", "reqId": reqId]))
 			return
 		}
-		guard let answer = BeamioConetChatModule.shellRecordWindowAnswer(command) else {
+		guard let answer = BeamioConetChatModule.shellRecordWindowAnswer(command, env: env) else {
 			emit(BeamioShellRecord.ackEnvelope(for: ["code": "bad_request", "reqId": reqId]))
 			return
 		}

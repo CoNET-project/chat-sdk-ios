@@ -4,6 +4,8 @@ import XCTest
 /// (1)(4): a legacy record that still carries PGP private material is read through `shellRecordRead` (the window entry) without
 /// any PGP private field leaving the native side, and without the value showing in the answer. Synthetic armor text only.
 final class PgpReadStripTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let account = PgpMigrationTestSupport.eoa
 	private let secretArmor = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nSYNTHETIC-SECRET-0123456789\n-----END PGP PRIVATE KEY BLOCK-----"
 
@@ -36,7 +38,7 @@ final class PgpReadStripTests: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
@@ -44,7 +46,7 @@ final class PgpReadStripTests: XCTestCase {
 	private func install() {
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: device,
@@ -76,7 +78,7 @@ final class PgpReadStripTests: XCTestCase {
 		store.records[account] = legacyRecord()
 		install()
 		var answer: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": 9201], trust: .trusted) { answer = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": 9201], trust: .trusted, env: recordEnv) {answer = $0 }
 		let data = try JSONSerialization.data(withJSONObject: answer, options: [])
 		let text = String(decoding: data, as: UTF8.self)
 		XCTAssertFalse(text.contains("SYNTHETIC-SECRET"), "the PGP armor value never leaves the native side")
@@ -98,7 +100,7 @@ final class PgpReadStripTests: XCTestCase {
 		store.records[account] = record
 		install()
 		var answer: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": 9203], trust: .trusted) { answer = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": 9203], trust: .trusted, env: recordEnv) {answer = $0 }
 		let data = try JSONSerialization.data(withJSONObject: answer, options: [])
 		let text = String(decoding: data, as: UTF8.self)
 		XCTAssertFalse(text.contains("SYNTHETIC-SECRET"), "no PGP private value leaves, in any listed field")
@@ -115,7 +117,7 @@ final class PgpReadStripTests: XCTestCase {
 		store.records[account] = record
 		install()
 		var answer: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": 9202], trust: .trusted) { answer = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": 9202], trust: .trusted, env: recordEnv) {answer = $0 }
 		let data = try JSONSerialization.data(withJSONObject: answer, options: [])
 		let text = String(decoding: data, as: UTF8.self)
 		XCTAssertFalse(text.contains("SYNTHETIC-SECRET"), "the record is not answered, so the armor does not leave")

@@ -3,6 +3,8 @@ import XCTest
 @testable import ConetChatSDK
 
 final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private var account = ""
 	private var key: [UInt8] = []
@@ -35,7 +37,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedKeyStore ?? BeamioPasscodeWalletStore.standard
 		BeamioConetChatSignBroker.clearSigner()
 		BeamioNativeAccountPointer.clear()
@@ -55,7 +57,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 	}
 
 	private func environment(_ page: PageStore, device: Device, account: String?) {
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { account }, store: page, device: device, originAllowed: false,
 			migrating: { _ in false }, firstRun: { _ in .confirmedAbsent }, locked: { _ in false },
 			walletCopyApproved: BeamioShellRecord.walletCopyApproved, gate: { .g2 }, creationMode: { false }
@@ -64,7 +66,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
@@ -213,7 +215,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 		device.state.legacyUnreadable = true
 		environment(page, device: device, account: account)
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(["reqId": 9605, "record": ["rev": 1, "schemaVersion": 2, "profiles": [["keyID": account, "privateKeyArmor": armor]]]], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordWrite(["reqId": 9605, "record": ["rev": 1, "schemaVersion": 2, "profiles": [["keyID": account, "privateKeyArmor": armor]]]], trust: .trusted, env: recordEnv) {out = $0 }
 		let code = (out["result"] as? [String: Any])?["code"] as? String ?? out["error"] as? String
 		XCTAssertNotEqual(code, "migrating", "the unreadable flag does not block the established account's write")
 	}
@@ -226,7 +228,7 @@ final class ShellEstablishedUnreadableTestsIndependent: XCTestCase {
 		device.state.legacyUnreadable = true
 		environment(page, device: device, account: account)
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(["reqId": 9606, "record": ["rev": 1, "schemaVersion": 2, "profiles": [["keyID": account, "privateKeyArmor": armor]]]], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordWrite(["reqId": 9606, "record": ["rev": 1, "schemaVersion": 2, "profiles": [["keyID": account, "privateKeyArmor": armor]]]], trust: .trusted, env: recordEnv) {out = $0 }
 		XCTAssertEqual((out["result"] as? [String: Any])?["code"] as? String, "migrating")
 		XCTAssertEqual(page.writes, 0)
 	}

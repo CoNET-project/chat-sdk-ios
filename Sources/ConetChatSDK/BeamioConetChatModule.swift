@@ -564,8 +564,19 @@ public enum BeamioConetChatModule {
 	/// `rawByteCount` is the size of the request as the shell received it; without it the size is taken from the
 	/// re-serialized request.
 	public static func handleShellRecordCommand(_ body: [String: Any], originAllowed: Bool, rawByteCount: Int? = nil) {
+		handleShellRecordCommand(body, originAllowed: originAllowed, rawByteCount: rawByteCount, env: nil)
+	}
+
+	/// The shell-record entry with the environment the caller passes. `nil` is `production`, resolved by the record entry as before.
+	static func handleShellRecordCommand(_ body: [String: Any], originAllowed: Bool, rawByteCount: Int? = nil, env: BeamioShellRecord.Environment?) {
+		let reply: [String: Any]?
+		if let environment = env {
+			reply = BeamioShellRecord.handle(body, originAllowed: originAllowed, rawByteCount: rawByteCount, env: environment)
+		} else {
+			reply = BeamioShellRecord.handle(body, originAllowed: originAllowed, rawByteCount: rawByteCount)
+		}
 		// a refused origin is not processed and gets no reply.
-		guard let answer = BeamioShellRecord.handle(body, originAllowed: originAllowed, rawByteCount: rawByteCount) else { return }
+		guard let answer = reply else { return }
 		emitShellRecord(answer)
 	}
 
@@ -574,8 +585,9 @@ public enum BeamioConetChatModule {
 	/// receives the answer without them, and nothing about them is logged.
 	/// The shell-record answer for the window entry. The origin is the shell's judgement, passed in as trusted by the caller: the
 	/// record boundary runs with `originAllowed: true` here. nil when the boundary gives no answer.
-	static func shellRecordWindowAnswer(_ body: [String: Any]) -> [String: Any]? {
-		BeamioShellRecord.handle(body, originAllowed: true)
+	static func shellRecordWindowAnswer(_ body: [String: Any], env: BeamioShellRecord.Environment? = nil) -> [String: Any]? {
+		guard let environment = env else { return BeamioShellRecord.handle(body, originAllowed: true) }
+		return BeamioShellRecord.handle(body, originAllowed: true, env: environment)
 	}
 
 	private static func emitShellRecord(_ answer: [String: Any]) {
@@ -787,6 +799,12 @@ public enum BeamioConetChatModule {
 
 	/// The host can scope restore/evaluate replies to their originating document while keeping a shared event sink.
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit) {
+		handleCommand(body, emit: emit, restoreReply: restoreReply, shellRecordEnv: nil)
+	}
+
+	/// The command with the record environment the caller passes for `shellRecordRead` and `shellRecordWrite`. `nil` is `production`.
+	static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
+	                          shellRecordEnv: BeamioShellRecord.Environment?) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		self.emit = emit
@@ -856,7 +874,7 @@ public enum BeamioConetChatModule {
 			// answered by the record, with no gate and no envelope of this module. Any other shellRecord* name falls through to the
 			// unknown-name answer below.
 			if type == "shellRecordRead" || type == "shellRecordWrite" {
-				handleShellRecordCommand(body, originAllowed: true)
+				handleShellRecordCommand(body, originAllowed: true, env: shellRecordEnv)
 				return
 			}
 		}

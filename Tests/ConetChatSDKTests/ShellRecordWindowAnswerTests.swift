@@ -4,9 +4,11 @@ import XCTest
 /// 第 8 項 with: the window entries `BeamioWindowWallet.shellRecordRead` and `shellRecordWrite` answer the
 /// split of. Status answers (`absent`, `migrating`, `too_large`) and storage errors (`storage_locked`, `record_unreadable`) are
 /// `ok:true` with `result.code` (`error` plus `result.sub` for the storage errors). Envelope failures are `ok:false` with `error`.
-/// The production environment is replaced through `BeamioShellRecord.environmentOverride` (test builds only); nothing reaches the Keychain.
+/// The production environment is replaced by an environment passed to the window entries (`env:`, test builds only); nothing reaches the Keychain.
 /// Synthetic data only.
 final class ShellRecordWindowAnswerTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private final class Store: BeamioShellRecord.ShellRecordStore {
 		var records: [String: [String: Any]] = [:]
 		var unreadable = false
@@ -43,7 +45,7 @@ final class ShellRecordWindowAnswerTests: XCTestCase {
 
 	override func tearDown() {
 		NativeAccountPointerIsolation.end()
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
@@ -53,7 +55,7 @@ final class ShellRecordWindowAnswerTests: XCTestCase {
 	private func install(locked: Bool = false, migrating: Bool = false) {
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: device,
@@ -68,13 +70,13 @@ final class ShellRecordWindowAnswerTests: XCTestCase {
 	/// One answer of the window entry. The entries answer synchronously.
 	private func windowRead(_ body: [String: Any]) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(body, trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(body, trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
 	private func windowWrite(_ body: [String: Any]) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(body, trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordWrite(body, trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 }

@@ -2,6 +2,8 @@ import XCTest
 @testable import ConetChatSDK
 
 final class ShellRecordWindowAnswerTestsIndependent: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private final class Store: BeamioShellRecord.ShellRecordStore {
 		var records: [String: [String: Any]] = [:]
 		var unreadable = false
@@ -38,7 +40,7 @@ final class ShellRecordWindowAnswerTestsIndependent: XCTestCase {
 
 	override func tearDown() {
 		NativeAccountPointerIsolation.end()
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedNativeStore ?? BeamioPasscodeWalletStore.standard
 		super.tearDown()
 	}
@@ -48,7 +50,7 @@ final class ShellRecordWindowAnswerTestsIndependent: XCTestCase {
 	private func install(locked: Bool = false, migrating: Bool = false) {
 		let device = Device()
 		device.state.legacyConfirmedAbsent = true
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { self.account },
 			store: store,
 			device: device,
@@ -63,13 +65,13 @@ final class ShellRecordWindowAnswerTestsIndependent: XCTestCase {
 	/// One answer of the window entry. The entries answer synchronously.
 	private func windowRead(_ body: [String: Any]) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(body, trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(body, trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
 	private func windowWrite(_ body: [String: Any]) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordWrite(body, trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordWrite(body, trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 
@@ -141,8 +143,21 @@ final class ShellRecordWindowAnswerTestsIndependent: XCTestCase {
 	func testUntrustedCallStaysAnEnvelopeFailure() {
 		install()
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": 9107], trust: .originRefused) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": 9107], trust: .originRefused, env: recordEnv) {out = $0 }
 		XCTAssertEqual(out["ok"] as? Bool, false)
 		XCTAssertEqual(out["error"] as? String, "origin_refused")
+	}
+
+	/// The default path: an entry given no environment resolves `production`, and the production origin stays closed. A refused origin is answered
+	/// `origin_refused` with no read of the record, through both the window entry and the public record entry.
+	func testTheDefaultPathWithoutAnEnvironmentResolvesProductionAndRefusesAnUntrustedOrigin() {
+		recordEnv = nil
+		XCTAssertFalse(BeamioShellRecord.production.originAllowed, "production never admits an origin by itself")
+		var out: [String: Any] = [:]
+		BeamioWindowWallet.shellRecordRead(["reqId": 9108], trust: .originRefused, env: nil) { out = $0 }
+		XCTAssertEqual(out["ok"] as? Bool, false)
+		XCTAssertEqual(out["error"] as? String, "origin_refused")
+		let direct = BeamioShellRecord.handle(["type": "shellRecordRead", "reqId": 9109], originAllowed: false)
+		XCTAssertEqual(direct?["code"] as? String, "origin_refused")
 	}
 }

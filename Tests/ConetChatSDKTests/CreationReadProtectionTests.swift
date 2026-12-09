@@ -5,6 +5,8 @@ import XCTest
 /// answers `absent`, but the CREATION read answers `migrating`, writes no page copy, and never answers `absent`. Production path: `BeamioWindowWallet.shellRecordRead` over the real read judgement and a store
 /// that holds a valid mnemonic account.
 final class CreationReadProtectionTests: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private final class Store: BeamioShellRecord.ShellRecordStore {
 		var records: [String: [String: Any]] = [:]
 		func read(account: String) -> BeamioShellRecord.ShellRecordRead { records[account].map { .record($0) } ?? .absent }
@@ -31,20 +33,20 @@ final class CreationReadProtectionTests: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = saved ?? BeamioPasscodeWalletStore.standard
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
 	}
 
 	private func read(creation: Bool, store: Store, device: Device) -> [String: Any] {
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { nil }, store: store, device: device, originAllowed: false, migrating: { _ in false },
 			firstRun: { _ in .confirmedAbsent }, locked: { _ in false }, walletCopyApproved: BeamioShellRecord.walletCopyApproved,
 			gate: { .g0 }, creationMode: { creation }
 		)
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": creation ? 9910 : 9911], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": creation ? 9910 : 9911], trust: .trusted, env: recordEnv) {out = $0 }
 		return (out["result"] as? [String: Any]) ?? out
 	}
 }

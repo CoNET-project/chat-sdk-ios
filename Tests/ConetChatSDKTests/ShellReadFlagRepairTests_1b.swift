@@ -3,6 +3,8 @@ import XCTest
 @testable import ConetChatSDK
 
 final class ShellReadFlagRepairTestsIndependent: XCTestCase {
+	/// The record environment of this test (test builds only). The window entries receive it as an argument.
+	private var recordEnv: BeamioShellRecord.Environment?
 	private let phrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	private var account = ""
 	private var key: [UInt8] = []
@@ -44,7 +46,7 @@ final class ShellReadFlagRepairTestsIndependent: XCTestCase {
 	}
 
 	override func tearDown() {
-		BeamioShellRecord.environmentOverride = nil
+		recordEnv = nil
 		BeamioNativeWallet.keyStore = savedKeyStore ?? BeamioPasscodeWalletStore.standard
 		BeamioConetChatSignBroker.clearSigner()
 		BeamioNativeAccountPointer.clear()
@@ -62,7 +64,7 @@ final class ShellReadFlagRepairTestsIndependent: XCTestCase {
 
 	private func environment(_ page: PageStore, device: BeamioShellRecord.DeviceStateStore) {
 		let owner = account
-		BeamioShellRecord.environmentOverride = BeamioShellRecord.Environment(
+		recordEnv = BeamioShellRecord.Environment(
 			account: { owner }, store: page, device: device, originAllowed: false,
 			migrating: { _ in false }, firstRun: { _ in .confirmedAbsent }, locked: { _ in false },
 			walletCopyApproved: BeamioShellRecord.walletCopyApproved, gate: { .g2 }, creationMode: { false }
@@ -71,7 +73,7 @@ final class ShellReadFlagRepairTestsIndependent: XCTestCase {
 
 	private func windowRead(_ reqId: Int) -> [String: Any] {
 		var out: [String: Any] = [:]
-		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted) { out = $0 }
+		BeamioWindowWallet.shellRecordRead(["reqId": reqId], trust: .trusted, env: recordEnv) {out = $0 }
 		return out
 	}
 

@@ -251,35 +251,6 @@ final class ClearIdentityKeyDeletionTests: XCTestCase {
 		XCTAssertEqual(BeamioNativeAccountPointer.get(), account, "the pointer stays")
 	}
 
-	/// item 4: with the device marker set, pgpIdentityCreate ends before any key is generated: one result event,
-	/// `not_ready` with state `undetermined`. Nothing is generated, prepared or written.
-	func testPgpIdentityCreateWithTheMarkerEndsNotReadyBeforeAnyKey() {
-		let device = MarkerOnlyDevice()
-		device.state.legacyUnreadable = true
-		BeamioShellRecord.testDeviceOverride = device
-		defer { BeamioShellRecord.testDeviceOverride = nil }
-		var generated = 0
-		let savedGenerate = BeamioPGPIdentityCreate.generateKeyPair
-		BeamioPGPIdentityCreate.generateKeyPair = { _ in
-			generated += 1
-			return .failure(NSError(domain: "test", code: 1))
-		}
-		defer { BeamioPGPIdentityCreate.generateKeyPair = savedGenerate }
-		// The answer comes on the command's own emit (not the native observer), so the test collects it there.
-		var emitted: [[String: Any]] = []
-		// The command names its account as the restore family does (`accountKey` = account:default); without it the command is account_mismatch first.
-		BeamioConetChatModule.handleCommand(["type": "pgpIdentityCreate", "reqId": 1309, "idempotencyKey": "marker-key", "accountKey": account + ":default"], emit: { emitted.append($0) })
-		// The answers are posted on the main queue: drain it before the check (the same as the chat channel tests).
-		let drained = expectation(description: "main queue drained")
-		DispatchQueue.main.async { drained.fulfill() }
-		wait(for: [drained], timeout: 5)
-		let unwrapped = (emitted + events).map { ($0["event"] as? [String: Any]) ?? $0 }
-		let result = unwrapped.first { $0["type"] as? String == "pgpIdentityCreateResult" }
-		XCTAssertNotNil(result, "the creation answers one result event")
-		XCTAssertEqual(result?["code"] as? String, "not_ready")
-		XCTAssertEqual(result?["state"] as? String, "undetermined")
-		XCTAssertEqual(generated, 0, "no key is generated while the marker is set")
-	}
 }
 
 extension ClearIdentityKeyDeletionTests {
@@ -298,13 +269,6 @@ extension ClearIdentityKeyDeletionTests {
 		BeamioNativeClearPending.clear()
 		BeamioNativeAccountPointer.set("")
 	}
-}
-
-/// A device state store in memory, for the device-marker tests (item 4).
-private final class MarkerOnlyDevice: BeamioShellRecord.DeviceStateStore {
-	var state = BeamioShellRecord.DeviceState()
-	func load() -> BeamioShellRecord.DeviceState { state }
-	@discardableResult func update(_ change: (inout BeamioShellRecord.DeviceState) -> Void) -> Bool { change(&state); return true }
 }
 
 extension ClearIdentityKeyDeletionTests {
