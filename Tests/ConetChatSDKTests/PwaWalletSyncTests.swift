@@ -117,4 +117,50 @@ final class PwaWalletSyncTests: XCTestCase {
 		XCTAssertEqual((answer["result"] as? [String: Any])?["code"] as? String, "read_error")
 		XCTAssertNil((answer["result"] as? [String: Any])?["phrase"])
 	}
+
+	private static let samplePhrase = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
+	private func syncPhrase(_ phrase: String, seq: Int) -> [String: Any] {
+		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 1, "phrase": phrase, "seq": seq, "trustedOrigin": true],
+		                           snapshotKnown: true, storageLocked: false)
+	}
+
+	private func prereadAnswer(reqId: Int) -> [String: Any] {
+		BeamioPwaWalletSync.answer(["type": "nativeMnemonicPreread", "reqId": reqId, "trustedOrigin": true],
+		                           snapshotKnown: true, storageLocked: false)
+	}
+
+	private func freshPhrase() throws -> String {
+		let entropy = Array(UUID().uuidString.utf8.prefix(16))
+		return try XCTUnwrap(BeamioNativeAccountCreate.phrase(entropy: entropy))
+	}
+
+	/// ro35 row 36 (25.52Y.75): a write is seen by the next command. The preread changes from absent to the written set at once.
+	func testAWriteIsSeenByTheNextCommand() {
+		XCTAssertEqual(code(prereadAnswer(reqId: 21)), "confirmed_missing", "before the write the store is empty")
+		XCTAssertNil(error(syncPhrase(Self.samplePhrase, seq: 1)))
+		let after = prereadAnswer(reqId: 22)
+		XCTAssertEqual(code(after), "ok", "the next command sees the written set")
+		XCTAssertEqual((after["result"] as? [String: Any])?["mnemonic"] as? String, Self.samplePhrase)
+	}
+
+	/// ro35 row 40: a recovery in the same process (a second phrase is written over the first). The preread reads the new state.
+	func testPrereadAfterARecoveryInTheSameProcessIsTheNewState() throws {
+		XCTAssertNil(error(syncPhrase(Self.samplePhrase, seq: 1)))
+		let recovered = try freshPhrase()
+		XCTAssertNil(error(syncPhrase(recovered, seq: 2)))
+		let after = prereadAnswer(reqId: 23)
+		XCTAssertEqual(code(after), "ok")
+		XCTAssertEqual((after["result"] as? [String: Any])?["mnemonic"] as? String, recovered, "the preread gives the recovered set, not the first")
+	}
+
+	/// ro35 row 41: a creation in the same process (a newly generated phrase is written). The preread reads the new state.
+	func testPrereadAfterACreationInTheSameProcessIsTheNewState() throws {
+		XCTAssertEqual(code(prereadAnswer(reqId: 24)), "confirmed_missing", "before the creation the store is empty")
+		let created = try freshPhrase()
+		XCTAssertNil(error(syncPhrase(created, seq: 1)))
+		let after = prereadAnswer(reqId: 25)
+		XCTAssertEqual(code(after), "ok")
+		XCTAssertEqual((after["result"] as? [String: Any])?["mnemonic"] as? String, created)
+	}
 }
