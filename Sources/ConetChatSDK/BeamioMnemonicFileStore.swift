@@ -40,34 +40,11 @@ struct BeamioMnemonicFileStore {
 	/// One lock for every write in the process: the version number, the move and the pointer move as one step for each writer.
 	private static let writeLock = NSLock()
 
-	#if BEAMIO_TEST_HOOKS
-	/// A step of a version write, reported to the test seam just before the next step runs.
-	enum WriteStep: Equatable {
-		/// The new version file is in place and protected; the pointer has not moved yet.
-		case versionInPlace
-	}
-	#endif
-
 	let dir: URL
-	#if BEAMIO_TEST_HOOKS
-	/// Internal test seam for the write order. Production has no seam; it is not a runtime switch and not public.
-	private let seam: ((WriteStep) -> Void)?
-	#endif
 
 	init(dir: URL) {
 		self.dir = dir
-		#if BEAMIO_TEST_HOOKS
-		self.seam = nil
-		#endif
 	}
-
-	#if BEAMIO_TEST_HOOKS
-	/// Test build only: the same store with the write-order seam.
-	init(dir: URL, seam: ((WriteStep) -> Void)?) {
-		self.dir = dir
-		self.seam = seam
-	}
-	#endif
 
 	/// The store's directory under the app's Application Support area. Created on first use by a write.
 	static func defaultDirectory() throws -> URL {
@@ -101,32 +78,37 @@ struct BeamioMnemonicFileStore {
 			if let version = versions(eoa, kind).first(where: { readText(fileOf(kind, eoa, $0)) == value }) {
 				return try commitPointer(eoa: eoa, kind: kind, version: version, expected: value)
 			}
-			// A new version: temp file, read back, then moved into place. A file that is already there is never replaced.
+			// A new version: placed first (the file is in place and protected), then the pointer moves. A file that is already there is never replaced.
 			let n = (versions(eoa, kind).max() ?? 0) + 1
-			let target = fileOf(kind, eoa, n)
-			let tmp = dir.appendingPathComponent(target.lastPathComponent + "." + UUID().uuidString.lowercased() + ".tmp")
-			try Self.writeDurably(Data(value.utf8), to: tmp)
-			guard readText(tmp) == value else {
-				try? FileManager.default.removeItem(at: tmp)
-				return .failed("internal_state")
-			}
-			guard !FileManager.default.fileExists(atPath: target.path) else {
-				try? FileManager.default.removeItem(at: tmp)
-				return .failed("storage_write")
-			}
-			try FileManager.default.moveItem(at: tmp, to: target)
-			try Self.protect(target)
-			#if BEAMIO_TEST_HOOKS
-			seam?(.versionInPlace)
-			#endif
+			if let refused = try placeNewVersion(kind: kind, eoa: eoa, value: value, version: n) { return refused }
 			return try commitPointer(eoa: eoa, kind: kind, version: n, expected: value)
 		} catch {
 			return .failed("storage_write")
 		}
 	}
 
+	/// The first half of a write of a new version: the text goes to a temp file, is read back, is moved to the file of `version` and protected. nil when
+	/// the version file is in place; otherwise the refusal, and the temp file is removed. The pointer does not move here. Internal so that a test can run
+	/// the two halves in the write's order (`commitPointer` is the second).
+	func placeNewVersion(kind: Kind, eoa: String, value: String, version n: Int) throws -> Write? {
+		let target = fileOf(kind, eoa, n)
+		let tmp = dir.appendingPathComponent(target.lastPathComponent + "." + UUID().uuidString.lowercased() + ".tmp")
+		try Self.writeDurably(Data(value.utf8), to: tmp)
+		guard readText(tmp) == value else {
+			try? FileManager.default.removeItem(at: tmp)
+			return .failed("internal_state")
+		}
+		guard !FileManager.default.fileExists(atPath: target.path) else {
+			try? FileManager.default.removeItem(at: tmp)
+			return .failed("storage_write")
+		}
+		try FileManager.default.moveItem(at: tmp, to: target)
+		try Self.protect(target)
+		return nil
+	}
+
 	/// Moves the pointer once the set file it names reads back equal. Then the cleared marker is released, as a committed write does.
-	private func commitPointer(eoa: String, kind: Kind, version: Int, expected: String) throws -> Write {
+	func commitPointer(eoa: String, kind: Kind, version: Int, expected: String) throws -> Write {
 		guard readText(fileOf(kind, eoa, version)) == expected else { return .failed("internal_state") }
 		try replaceVerified(pointerURL, with: "\(eoa)|\(kind.rawValue)|\(version)")
 		// The pointer has moved. A marker that stays is reported as a failed write; the next write of the same text releases it.

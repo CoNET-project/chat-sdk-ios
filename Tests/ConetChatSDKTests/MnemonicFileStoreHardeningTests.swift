@@ -55,28 +55,20 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 		XCTAssertTrue(store.identityCleared(), "the marker that could not be released is still present")
 	}
 
-	// MARK: - F6: the pointer moves only after the version is in place (test seam)
+	// MARK: - F6: the pointer moves only after the version is in place
 
-	#if BEAMIO_TEST_HOOKS
 	/// F6: when the new version is in place, the pointer still names the set in use. A pointer that moved first would name a version that is not there yet.
-	/// The seam is internal and is set only here; the production store is built by `init(dir:)`, which leaves it nil.
-	func testF6ThePointerDoesNotMoveBeforeTheVersionIsInPlace() {
+	/// The two halves of a write run here in the write's order: the version is placed, then the pointer is committed.
+	func testF6ThePointerDoesNotMoveBeforeTheVersionIsInPlace() throws {
 		XCTAssertEqual(store.writePlain(eoa: eoaA, phrase: phraseA), .stored(eoa: eoaA, kind: .plain, version: 1))
-		let log = SeamLog()
 		let pointerURL = dir.appendingPathComponent(BeamioMnemonicFileStore.pointerName)
 		let versionTwo = dir.appendingPathComponent("set.\(eoaA).plain.2.v1")
-		let seamStore = BeamioMnemonicFileStore(dir: dir, seam: { step in
-			log.steps.append((step, try? String(contentsOf: pointerURL, encoding: .utf8), FileManager.default.fileExists(atPath: versionTwo.path)))
-		})
-		XCTAssertEqual(seamStore.writePlain(eoa: eoaA, phrase: phraseB), .stored(eoa: eoaA, kind: .plain, version: 2))
-		XCTAssertEqual(log.steps.count, 1, "the seam sees the version write once")
-		XCTAssertEqual(log.steps.first?.step, .versionInPlace)
-		XCTAssertEqual(log.steps.first?.pointer, "\(eoaA)|plain|1", "the pointer still names the set in use when the new version is in place")
-		XCTAssertEqual(log.steps.first?.versionExists, true)
+		XCTAssertNil(try store.placeNewVersion(kind: .plain, eoa: eoaA, value: phraseB, version: 2), "the new version is placed")
+		XCTAssertEqual(try? String(contentsOf: pointerURL, encoding: .utf8), "\(eoaA)|plain|1", "the pointer still names the set in use when the new version is in place")
+		XCTAssertTrue(FileManager.default.fileExists(atPath: versionTwo.path), "the new version file is in place")
+		XCTAssertEqual(try store.commitPointer(eoa: eoaA, kind: .plain, version: 2, expected: phraseB), .stored(eoa: eoaA, kind: .plain, version: 2))
 		XCTAssertEqual(store.current(), .found(eoa: eoaA, kind: .plain, value: phraseB, version: 2))
 	}
-
-	#endif
 
 	// MARK: - F5: concurrent writers (supporting evidence only)
 
@@ -91,9 +83,3 @@ final class MnemonicFileStoreHardeningTests: XCTestCase {
 	}
 }
 
-#if BEAMIO_TEST_HOOKS
-/// What the write seam saw, in order (F6). A reference box so the escaping seam can record into it.
-private final class SeamLog {
-	var steps: [(step: BeamioMnemonicFileStore.WriteStep, pointer: String?, versionExists: Bool)] = []
-}
-#endif
