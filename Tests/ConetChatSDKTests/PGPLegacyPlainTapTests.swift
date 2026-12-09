@@ -77,7 +77,7 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 		XCTAssertEqual(PgpKeychainFake.values(), before, "the plain items are unchanged")
 	}
 
-	// MARK: - Reads for an account (R1 to R4, R7)
+	// MARK: - Reads for an account (R1 to R4)
 
 	/// R1: a plain record that names the account is not adopted by it, and another account never reads it. The reads write nothing.
 	func testR1LegacyRecordIsNeitherAdoptedNorReadAndTheReadsWriteNothing() {
@@ -124,8 +124,10 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 		XCTAssertEqual(loaded?.pgpKeyId, "keyA")
 	}
 
-	/// R7: clearing the account removes its own record only; the plain record that names it is kept byte for byte.
-	func testR7ClearingTheAccountKeepsTheLegacyRecordUnchanged() {
+	// MARK: - Clearing an account
+
+	/// Clearing an account removes its own record and the plain residue whose owner names it.
+	func testClearingAnAccountRemovesItsOwnPlainResidue() {
 		XCTAssertTrue(BeamioChatPgpKeychain.save(record(privateA, publicA, keyId: "keyA", eoa: eoa)))
 		seedPlain(owner: eoa, privateArmor: privateA)
 		let plainBefore = plainItems()
@@ -133,7 +135,21 @@ final class PGPLegacyPlainTapTests: SecurityFakeTestCase {
 		BeamioChatPgpKeychain.clear(eoa: eoa)
 
 		XCTAssertNil(BeamioChatPgpKeychain.load(eoa: eoa), "the account's own record is gone")
-		XCTAssertEqual(plainItems(), plainBefore, "the plain record is kept byte for byte")
+		XCTAssertFalse(plainBefore.isEmpty, "the residue was seeded before the clear")
+		XCTAssertNil(PgpKeychainFake.values()["userPgpPrivateArmor"], "the plain residue of the account is removed")
+		XCTAssertNil(PgpKeychainFake.values()["recipientEoa"], "the plain owner item of the account is removed")
+	}
+
+	// MARK: - Clearing an account keeps another account's residue
+
+	/// Clearing an account keeps a plain record that names another account, byte for byte.
+	func testClearingAnAccountKeepsAnotherAccountsPlainResidue() {
+		seedPlain(owner: otherEoa, privateArmor: privateA)
+		let plainBefore = plainItems()
+
+		BeamioChatPgpKeychain.clear(eoa: eoa)
+
+		XCTAssertEqual(plainItems(), plainBefore, "the plain record of another account is kept byte for byte")
 	}
 
 	// MARK: - The migration checks before any write (kept as it is)
