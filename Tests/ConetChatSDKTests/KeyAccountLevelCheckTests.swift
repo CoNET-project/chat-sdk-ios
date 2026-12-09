@@ -214,6 +214,27 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		XCTAssertEqual(result?["accountKey"] as? String, eoa + ":default", "unlocked carries the accountKey")
 	}
 
+	/// ro35 row 33 (25.52Y.70 第 4 項): the G2 walletStatus answer equals the pre-change commit's canonical JSON (NativeKeySnapshotGateTests:153, its walletStatus part).
+	/// The shellRecordRead part of that baseline needs the page-copy store fixture, which this target does not provide; it is not asserted here.
+	func testG2WalletStatusAnswerIsUnchanged() {
+		store.keys[eoa] = keyBytes(keyHex)
+		store.mnemonicStates[eoa] = .valid
+		XCTAssertEqual(BeamioConetChatModule.nativeGate(), .g2)
+		var events: [[String: Any]] = []
+		BeamioConetChatModule.handleCommand(["type": "walletStatus", "reqId": 9300]) { payload in
+			if let event = payload["event"] as? [String: Any] { events.append(event) }
+		}
+		let drained = expectation(description: "main queue drained")
+		DispatchQueue.main.async { drained.fulfill() }
+		wait(for: [drained], timeout: 2)
+		guard let ack = events.first(where: { $0["reqId"] as? Int == 9300 }),
+		      let data = try? JSONSerialization.data(withJSONObject: ack, options: [.sortedKeys]) else {
+			return XCTFail("no walletStatus ack for reqId 9300: \(events)")
+		}
+		XCTAssertEqual(String(decoding: data, as: UTF8.self),
+		               #"{"ok":true,"reqId":9300,"result":{"accountKey":"\#(eoa):default","status":"unlocked"},"type":"ack"}"#)
+	}
+
 	/// ro35 row 35 (25.52Y.39 第 9 項 (b)): a damaged key record answers not_ready with notReadyReason unreadable, with no account key. It is not the
 	/// mismatch refusal of testAKeyDerivingAnotherAddressRefusesSigning.
 	func testDamagedRecordAnswersNotReadyWithUnreadableReason() {
