@@ -26,17 +26,20 @@ final class PwaSyncBothFormsRefusedTests: XCTestCase {
 		BeamioNativeWallet.keyStore = made
 		BeamioPwaWalletSync.restartForTests()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
-		let calls = recorder
-		BeamioConetChatModule.heldKeyStartRecorderForTests = { account, _ in calls.accounts.append(account) }
 	}
 
 	override func tearDown() {
-		BeamioConetChatModule.heldKeyStartRecorderForTests = nil
 		BeamioCipherUnlock.clear()
 		BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard
 		NativeAccountPointerIsolation.end()
 		BeamioPwaWalletSync.restartForTests()
 		super.tearDown()
+	}
+
+	/// The start that the sync is given in these cases: it records the account (lower case) and builds no session.
+	private func recordStart(_ reason: String, _ account: String) -> Bool {
+		recorder.accounts.append(account.lowercased())
+		return true
 	}
 
 	/// A V4 envelope of `plain` under `passcode`, the same layout as the product writes (no account field, the V4 AAD).
@@ -60,18 +63,19 @@ final class PwaSyncBothFormsRefusedTests: XCTestCase {
 	/// One pwaWalletSync request that carries the cipher and the plaintext together, as a page with both would send them.
 	private func bothForms(envelope: [String: Any], phrase: String, passcode: String) -> [String: Any] {
 		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 71, "trustedOrigin": true, "cipher": envelope, "phrase": phrase, "passcode": passcode],
-		                           snapshotKnown: true, storageLocked: false)
+		                           snapshotKnown: true, storageLocked: false, openSession: self.recordStart)
 	}
 
 	/// A pwaWalletSync request with the plaintext only (the control that writes).
 	private func plainOnly(_ phrase: String) -> [String: Any] {
-		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 72, "trustedOrigin": true, "phrase": phrase], snapshotKnown: true, storageLocked: false)
+		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 72, "trustedOrigin": true, "phrase": phrase], snapshotKnown: true, storageLocked: false,
+		                           openSession: self.recordStart)
 	}
 
 	/// A pwaWalletSync request with the cipher only (the control that writes).
 	private func cipherOnly(_ envelope: [String: Any], passcode: String) -> [String: Any] {
 		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 73, "trustedOrigin": true, "cipher": envelope, "passcode": passcode],
-		                           snapshotKnown: true, storageLocked: false)
+		                           snapshotKnown: true, storageLocked: false, openSession: self.recordStart)
 	}
 
 	/// The refusal: `ok` false and `error` bad_request, with no result.

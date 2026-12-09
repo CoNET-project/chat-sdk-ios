@@ -88,8 +88,9 @@ enum BeamioPwaWalletSync {
 
 	/// The answer envelope of one command. `snapshotKnown` false or `storageLocked` true: the native state is not judged, so nothing is read.
 	/// `reading` is the native reading of the preread; nil reads the store (the production path).
+	/// `openSession` starts the session of a held key; the default is the production start (`openNoPageSession`).
 	static func answer(_ body: [String: Any], snapshotKnown: Bool, storageLocked: Bool, reading: Reading? = nil,
-	                   nativeReadSeq: Int64? = nil) -> [String: Any] {
+	                   nativeReadSeq: Int64? = nil, openSession: (String, String) -> Bool = BeamioConetChatModule.openNoPageSession) -> [String: Any] {
 		let type = body["type"] as? String ?? ""
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request")
@@ -140,7 +141,7 @@ enum BeamioPwaWalletSync {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		}
 		if body["cipher"] != nil {
-			return cipherSync(body, echo: echo, seq: seq, snapshotKnown: snapshotKnown, storageLocked: storageLocked)
+			return cipherSync(body, echo: echo, seq: seq, snapshotKnown: snapshotKnown, storageLocked: storageLocked, openSession: openSession)
 		}
 		// The phrase must be a valid mnemonic. A request `eoa` is not read, whether it is absent, empty, not a string or another account.
 		// r2 (decision 9): the phrase is not format-checked (the word count, the list, the checksum); the account is the one its seed derives.
@@ -180,7 +181,7 @@ enum BeamioPwaWalletSync {
 		BeamioNativeWallet.wipe(&held)
 		if written { BeamioNativeKeySnapshot.invalidate() }
  // The start from the held key runs last; its result does not change the answer.
-		warmAfterAccept(derived.eoa)
+		warmAfterAccept(derived.eoa, openSession: openSession)
 		switch outcome {
 		case .updated, .idempotent:
 			guard pointerOK else { return syncFailure(reqId: echo, reason: "storage_write") }
@@ -200,7 +201,8 @@ enum BeamioPwaWalletSync {
 	/// record, a copy that cannot be kept and a read-back mismatch of the record do not refuse the write. A pointer that cannot be confirmed answers `storage_write` and is not
 	/// rolled back. The answer carries `sync` only (`updated` or `idempotent`). The key of the opened phrase is held in process memory for the session, whatever the write result,
 	/// and the session starts from it (`startSessionFromHeldKey`). The passcode and the envelope are never logged.
-	private static func cipherSync(_ body: [String: Any], echo: Any, seq: Int64?, snapshotKnown: Bool, storageLocked: Bool) -> [String: Any] {
+	private static func cipherSync(_ body: [String: Any], echo: Any, seq: Int64?, snapshotKnown: Bool, storageLocked: Bool,
+	                               openSession: (String, String) -> Bool) -> [String: Any] {
 		guard let object = body["cipher"] as? [String: Any] else {
 			return BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "bad_request")
 		}
@@ -253,7 +255,7 @@ enum BeamioPwaWalletSync {
 			BeamioNativeKeySnapshot.invalidate()   // the gate judges the account again, now that its session is ready
 		}
  // The session starts from the held key, last. A failed write does not stop it, and its result does not change the answer.
-		warmAfterAccept(owner)
+		warmAfterAccept(owner, openSession: openSession)
 		switch saved {
 		case .updated, .idempotent:
 			guard pointerOK else { return syncFailure(reqId: echo, reason: "storage_write") }
@@ -293,9 +295,9 @@ enum BeamioPwaWalletSync {
 
 	/// r1 (decision 5): the warm-up of an account whose mnemonic the SDK holds now (a plaintext, or an envelope the passcode opened). The SDK does it on its own; the shell
 	/// does not watch it. The chat init with the identity data is still the page's (unchanged).
-	static func warmAfterAccept(_ eoa: String) {
+	static func warmAfterAccept(_ eoa: String, openSession: (String, String) -> Bool) {
  // the start from the key this sync holds (not from the stored records). Its result does not change the sync answer.
-		_ = BeamioConetChatModule.startSessionFromHeldKey(reason: "pwaWalletSync", account: eoa)
+		_ = BeamioConetChatModule.startSessionFromHeldKey(reason: "pwaWalletSync", account: eoa, openSession: openSession)
 	}
 
 	/// The pwaWalletSync failure answer (v3.2 section eleven): flat `error` and `reason`, the reason from the fixed words only.

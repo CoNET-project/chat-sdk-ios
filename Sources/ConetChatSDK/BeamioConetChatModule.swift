@@ -1603,7 +1603,7 @@ public enum BeamioConetChatModule {
 
 	/// The session of a no-page start after its checks, shared by the stored start and the held-key start: the signer, the PGP record, the identity,
 	/// the history and the listen. Nothing is written here.
-	private static func openNoPageSession(reason: String, account: String) -> Bool {
+	static func openNoPageSession(reason: String, account: String) -> Bool {
 		restoreAddressPGPChainIfNeeded()
 		BeamioConetChatSignBroker.setSignerEoa(account)
 		guard enterIdentity(account) else { return false }
@@ -1641,31 +1641,19 @@ public enum BeamioConetChatModule {
 		return true
 	}
 
-	#if BEAMIO_TEST_HOOKS
-	/// Test seam: every call of the held-key start, with its account (lower case) and reason, before any check.
-	static var heldKeyStartRecorderForTests: ((String, String) -> Void)?
-	/// Test seam: in a test build the held-key start stops after its checks and builds no session (no network, no history store), so a sync test stays local.
-	static var heldKeyStartSkipsSessionForTests = true
-	#endif
-
 	/// The session start from a phrase that a sync has just opened in memory. The key is the one the session holds
 	/// (`BeamioCipherUnlock`), so the stored records are not read: no key-record check, no pointer check, no refusal from the device state. A write that
 	/// failed does not stop it. This start writes nothing. The result does not change the sync answer.
-	static func startSessionFromHeldKey(reason: String, account rawAccount: String) -> Bool {
-		let started = startSessionFromHeldKeyAttempt(reason: reason, account: rawAccount)
+	/// `openSession` starts the account's session. `BeamioPwaWalletSync.answer` passes the production start (`openNoPageSession`) unless it is given another.
+	static func startSessionFromHeldKey(reason: String, account rawAccount: String, openSession: (String, String) -> Bool) -> Bool {
+		let started = startSessionFromHeldKeyAttempt(reason: reason, account: rawAccount, openSession: openSession)
 		if started { drainHistoryWaits() } else { endHistorySessionWaits() }
 		return started
 	}
 
-	private static func startSessionFromHeldKeyAttempt(reason: String, account rawAccount: String) -> Bool {
+	private static func startSessionFromHeldKeyAttempt(reason: String, account rawAccount: String, openSession: (String, String) -> Bool) -> Bool {
 		let account = normalizeAddress(rawAccount)
-		#if BEAMIO_TEST_HOOKS
-		heldKeyStartRecorderForTests?(account.lowercased(), reason)
-		#endif
 		guard !account.isEmpty, BeamioCipherUnlock.isUnlocked(eoa: account) else { return false }
-		#if BEAMIO_TEST_HOOKS
-		if heldKeyStartSkipsSessionForTests { return true }
-		#endif
 		if let existing = currentSession() {
 			// the session of this account is resumed; the session of another account stops first (CS-1)
 			if existing.eoa.lowercased() == account.lowercased() {
@@ -1674,7 +1662,7 @@ public enum BeamioConetChatModule {
 			}
 			isolateSession(existing)
 		}
-		return openNoPageSession(reason: reason, account: account)
+		return openSession(reason, account)
 	}
 
 	/// After the first-identity run found or made the account's PGP record: the session takes the record's public keys, route and mailbox,

@@ -58,11 +58,12 @@ final class SubmissionOneAccountPointerTests: XCTestCase {
 		BeamioPwaWalletSync.derivedAccount(phrase: phrase)?.eoa ?? ""
 	}
 
-	/// One `pwaWalletSync` at `seq`, the way the page sends it.
+	/// One `pwaWalletSync` at `seq`, the way the page sends it. The session start is injected as a start that builds nothing, so these cases
+	/// keep their timing and do not run the production session (the same as before the production start was the default).
 	private func sync(_ phrase: String, seq: Int) -> [String: Any] {
 		BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": seq, "trustedOrigin": true,
 		                            "seq": NSNumber(value: seq), "phrase": phrase],
-		                           snapshotKnown: true, storageLocked: false)
+		                           snapshotKnown: true, storageLocked: false, openSession: { _, _ in true })
 	}
 
 	/// An accepted sync writes the persistent pointer (the run account is set first, so the write may not be skipped on that ground).

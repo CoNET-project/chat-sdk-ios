@@ -3,7 +3,8 @@ import XCTest
 @testable import ConetChatSDK
 
 /// The same sync starts the session from the key it holds, whatever its write result is, and that start
-/// writes nothing. Synthetic phrase and passcode only. In a test build the start stops at the recorder (`heldKeyStartRecorderForTests`), so no session is built.
+/// writes nothing. Synthetic phrase and passcode only. The cases above inject the start (`openSession`), so no session is built there.
+/// The last case takes the default start, the production one, and checks the session it makes.
 final class PwaHeldKeyStartTests: XCTestCase {
 	private final class Recorder {
 		var accounts: [String] = []
@@ -26,21 +27,22 @@ final class PwaHeldKeyStartTests: XCTestCase {
 		BeamioNativeWallet.keyStore = made
 		BeamioPwaWalletSync.restartForTests()
 		BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
-		let calls = recorder
-		BeamioConetChatModule.heldKeyStartRecorderForTests = { account, reason in
-			calls.accounts.append(account)
-			calls.reasons.append(reason)
-			calls.writesAtCall.append(made.mutationCount)
-		}
 	}
 
 	override func tearDown() {
-		BeamioConetChatModule.heldKeyStartRecorderForTests = nil
 		BeamioCipherUnlock.clear()
 		BeamioNativeWallet.keyStore = savedStore ?? BeamioPasscodeWalletStore.standard
 		NativeAccountPointerIsolation.end()
 		BeamioPwaWalletSync.restartForTests()
 		super.tearDown()
+	}
+
+	/// The start that the sync is given in these cases: it records the account (lower case), the reason and the write count, and builds no session.
+	private func recordStart(_ reason: String, _ account: String) -> Bool {
+		recorder.accounts.append(account.lowercased())
+		recorder.reasons.append(reason)
+		recorder.writesAtCall.append(store.mutationCount)
+		return true
 	}
 
 	/// A V4 envelope of `plain` under `passcode`, the same layout as the product writes (no account field, the V4 AAD).
@@ -60,7 +62,7 @@ final class PwaHeldKeyStartTests: XCTestCase {
 	private func sync(_ fields: [String: Any]) -> [String: Any] {
 		var body: [String: Any] = ["type": "pwaWalletSync", "reqId": 51, "trustedOrigin": true]
 		for (k, v) in fields { body[k] = v }
-		return BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false)
+		return BeamioPwaWalletSync.answer(body, snapshotKnown: true, storageLocked: false, openSession: self.recordStart)
 	}
 
 	private func derivedEoa() throws -> String {
@@ -125,5 +127,21 @@ final class PwaHeldKeyStartTests: XCTestCase {
 		XCTAssertTrue(recorder.accounts.isEmpty, "no start for a refused envelope")
 		let eoa = try derivedEoa()
 		XCTAssertFalse(BeamioCipherUnlock.isUnlocked(eoa: eoa), "no key is held for a refused envelope")
+	}
+
+	/// The default start: a sync that is given no start takes the production one, which sets the signer of the account and makes the account's session.
+	/// The signer and the session are cleared at the end of the case.
+	func testADefaultSyncWithoutAnInjectedStartMakesTheAccountSession() throws {
+		let eoa = try derivedEoa()
+		defer {
+			BeamioConetChatSignBroker.clearSigner()
+			BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
+		}
+		let answer = BeamioPwaWalletSync.answer(["type": "pwaWalletSync", "reqId": 52, "trustedOrigin": true, "phrase": phrase],
+		                                        snapshotKnown: true, storageLocked: false)
+		XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
+		XCTAssertEqual(BeamioConetChatSignBroker.currentSignerEoa(), eoa.lowercased(), "the production start sets the signer of the account")
+		XCTAssertEqual(BeamioConetChatModule.currentSessionForTests()?.eoa.lowercased(), eoa.lowercased(), "the production start makes the session of the account")
+		XCTAssertTrue(BeamioCipherUnlock.isUnlocked(eoa: eoa), "the phrase's key is held for the session")
 	}
 }
