@@ -1,14 +1,14 @@
 import Foundation
 
-/// The PWA-to-native sync commands (25.52Y.163 r2.4 to r2.5.19): `pwaWalletSync`, `pwaEmptySignal` and `nativeMnemonicPreread`.
+/// The PWA-to-native sync commands: `pwaWalletSync`, `pwaEmptySignal` and `nativeMnemonicPreread`.
 ///
-/// Implemented: the trusted-origin gate (第 46(5)(6) 项, 第 46(7) 项, 第 59(1)(d) 项), the credential refusal for every field but `phrase`
-/// (第 59(1)(c) 项), the closed answer sets (第 49 项, 第 60 项), the shared transaction sequence (第 56 项, an in-process ledger that restarts at
-/// zero), the preread with its phrase and its seq rule (第 59(2) 项, 第 60 项), and the write of `pwaWalletSync` (第 59(3) 项): an absent
+/// Implemented: the trusted-origin gate, the credential refusal for every field but `phrase`
+/// the closed answer sets, the shared transaction sequence (an in-process ledger that restarts at
+/// zero), the preread with its phrase and its seq rule, and the write of `pwaWalletSync`: an absent
 /// record is created, the same phrase is idempotent, and a different record is overwritten with isolation (`BeamioPwaPhraseOverwrite`).
 ///
 /// The preread answers the published reading of the current epoch (`BeamioPwaPreread`): the start-up read of the shell, and a re-read after each
-/// write (第 42(2) 项, 第 49(2) 项, 第 59(3)(f) 项).
+/// write.
 ///
 /// `pwaEmptySignal`: the accepted signal, its `(seq, pwaState)`, is held in process memory with the same ledger as `pwaWalletSync` (第 58(4)(a) 项).
 /// It is not durable, and it is recorded whatever its state. What is durable is the narrow discard's intent and audit (`BeamioNarrowDiscardStore`).
@@ -118,27 +118,27 @@ enum BeamioPwaWalletSync {
 		// r2 (decision 3, 9): a missing or malformed seq is not refused. Such a command records no seq.
 		let seq = BeamioPwaSeq.parse(body["seq"])
 		if type == emptySignalCommand {
-			// 第 53(2) 项: `pwaState` is a closed set; any other value is `unknown` (第 53(3) 项).
+			// `pwaState` is a closed set; any other value is `unknown`.
 			let text = body["pwaState"] as? String ?? ""
 			let pwaState = ["valid", "explicit_empty", "unknown"].contains(text) ? text : "unknown"
-			// 第 49(1) 项: an internal state that is not ready is write_failed, with its reason; nothing is recorded. r2 (Q-SL): a storage lock does not refuse.
+			// An internal state that is not ready is write_failed, with its reason; nothing is recorded. r2 (Q-SL): a storage lock does not refuse.
 			guard snapshotKnown else { return writeFailed(reqId: echo, reason: "internal_state") }
 			let accepted = BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: ["code": "ok"], error: nil)
 			// r2 (decision 3, Q-E): an older seq is not stale (the ledger no longer refuses), and a signal with no seq records nothing.
 			guard let seq else { return accepted }
-			// 第 56(1) 项, 第 59(4)(a) 项: the accepted signal is recorded in process memory with its state. It is not durable.
+			// The accepted signal is recorded in process memory with its state. It is not durable.
 			recordAccepted(seq)
 			recordEmptySignal(seq: seq, state: pwaState)
-			// 第 46(6) 项, 第 59(4)(b) 项: the narrow discard needs the accepted signal `explicit_empty` and the native side explicitly empty (no valid
+			// The narrow discard needs the accepted signal `explicit_empty` and the native side explicitly empty (no valid
 			// mnemonic). Its durable part (intent and audit) is written by `BeamioNarrowDiscardStore`. Unknown is never a basis for a deletion.
 			guard pwaState == "explicit_empty" else { return accepted }
-			// 第 46(7) 项 (iOS review 2026-11-17): the native reading must carry this signal's own seq. nil (no reading seq, for example a reading that
+			// iOS review 2026-11-17: the native reading must carry this signal's own seq. nil (no reading seq, for example a reading that
 			// could not be taken) never discards. Production passes `snapshotReadSeq`, computed at the signal; a test passes the seq it models.
 			guard nativeReadSeq == seq else { return accepted }
 			// The reading is taken (as before) and not held: it is not used below. Its `phrase` is a String and cannot be zeroed; the Data copies
 			// behind it are wiped inside `reading`.
 			_ = Self.reading(snapshotKnown: snapshotKnown, storageLocked: storageLocked, store: BeamioNativeWallet.keyStore)
-			// 第 46(6) 项, 第 53(7) 项 (project ruling): the signal must still be the latest accepted seq; a later accepted sync or signal voids it.
+			// Project ruling: the signal must still be the latest accepted seq; a later accepted sync or signal voids it.
 			guard latestAcceptedSeq() == seq else { return accepted }
 			// 2026-11-17 (project constant): a signal never removes a record. The narrow discard (33(5)) is not run here: no intent, no copy,
 			// no removal. The signal is accepted and the store is left as it is.
@@ -152,7 +152,7 @@ enum BeamioPwaWalletSync {
 		if body["cipher"] != nil {
 			return cipherSync(body, echo: echo, seq: seq, snapshotKnown: snapshotKnown, storageLocked: storageLocked)
 		}
-		// 第 59(1)(a) 项, 第 59(3)(a) 项: the phrase must be a valid mnemonic. A request `eoa` is not read, whether it is absent, empty, not a string or another account.
+		// The phrase must be a valid mnemonic. A request `eoa` is not read, whether it is absent, empty, not a string or another account.
 		// r2 (decision 9): the phrase is not format-checked (the word count, the list, the checksum); the account is the one its seed derives.
  // The phrase is checked (word list, checksum, derivation); a phrase that fails is bad_request. The
  // plaintext storage itself is unchanged.
@@ -164,7 +164,7 @@ enum BeamioPwaWalletSync {
  // No snapshot pre-refusal, as on the cipher path. A current record that cannot be read, and a half-written storage, do not refuse the write.
 		// r1 (decision 1): the UI sends the plaintext once it holds no passcode, so the plaintext is saved and made current, beside any envelope version. r1 (decision 3):
 		// the sequence is information only and refuses nothing.
-		// 第 49(2) 项, 第 59(3)(f) 项: a preread still in flight from before the write is dropped, and after the write the store is read again and published.
+		// A preread still in flight from before the write is dropped, and after the write the store is read again and published.
  // The supersede mark lifts an injected lock for this write. It does not read, copy, or delete a Keychain passcode record.
 		BeamioPasscodeSession.shared.beginSupersede(eoa: derived.eoa)
 		BeamioPwaPreread.beforeWrite()

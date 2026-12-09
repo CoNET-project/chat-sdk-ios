@@ -1,6 +1,6 @@
 import Foundation
 
-/// The first-identity judgement (frozen protocol §13): a new chat key may be made only when this account has no old chat key on this
+/// The first-identity judgement: a new chat key may be made only when this account has no old chat key on this
 /// device (`legacy` ABSENT) and the chain has no registration (`chain` unregistered). Both are judged here, natively; the page's own signals do not
 /// count. Nothing is read from the page, nothing is written, and the answer is not kept: it is judged again at every use.
 ///

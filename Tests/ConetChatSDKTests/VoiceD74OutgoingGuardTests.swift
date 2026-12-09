@@ -123,7 +123,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	}
 
 	/// Finding (current behaviour, not changed here): shape 1 with envelope keys beside the type is refused before the outgoing guard on both paths.
-	/// `handleSend` runs `refusesChatText` first (BeamioConetChatModule.swift:3901, answers not_supported) and `handleSendGroup` runs it at :4024.
+	/// `handleSend` runs `refusesChatText` first (it answers not_supported) and `handleSendGroup` runs it as well.
 	/// The PWA sends shape 2 (nested), which passes both paths.
 	func testMailboxGuardRefusesTheTopLevelShapeWithEnvelopeKeysOnBothPaths() {
 		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(voiceBubbleTopLevelWithEnvelope))

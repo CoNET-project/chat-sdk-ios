@@ -44,7 +44,7 @@ struct BeamioChatPgpSecItemStore: BeamioChatPgpKeyStoring {
 public enum BeamioChatPgpKeychain {
 	private static let service = "com.beamio.beamio.chat-pgp"
 	/// Fields of one account's record. The keychain account name is `<accountKey>|<field>`. Before per-account storage the
-	/// same names were used without the prefix; that single record is never read, copied or deleted by account (per-account storage ignores it).
+	/// same names were used without the prefix; that single record is never deleted by a read. Its owner (`recipientEoa`) is read to see whether it names the account; clear removes it only when the owner matches, and per-account storage ignores it.
 	private static let fieldPrivate = "userPgpPrivateArmor"
 	private static let fieldPublic = "userPgpPublicArmor"
 	private static let fieldKeyId = "userPgpKeyId"
@@ -61,7 +61,7 @@ public enum BeamioChatPgpKeychain {
 	private static let accountSiNodes = "siNodesJson"
 	private static let accountMailboxIp = "mailboxIp"
 
-	/// The Keychain service of the K records (25.52Y.77 第 2 条). It differs from the L service above.
+	/// The Keychain service of the K records. It differs from the L service above.
 	private static let kService = "com.beamio.beamio.chat-pgp-k"
 	/// The account-name prefix of every K record: `K.v1|<eoa lower>|<workspace>`.
 	private static let kPrefix = "K.v1|"
@@ -217,7 +217,7 @@ public enum BeamioChatPgpKeychain {
 		var fields: [String: String] = ["privateKeyArmor": secrets.privateKeyArmor]
 		if !secrets.publicKeyArmor.isEmpty { fields["publicKeyArmor"] = secrets.publicKeyArmor }
 		if !secrets.pgpKeyId.isEmpty { fields["keyId"] = secrets.pgpKeyId }
-		// The key fields are one K item (25.52Y.77 第 2 条). Its scoped copies are removed only after it reads back.
+		// The key fields are one K item. Its scoped copies are removed only after it reads back.
 		var ok = writeK(eoa: eoa, fields: fields, replace: false)
 		if secrets.hasRoutePublic, !preservesVerifiedRoute(secrets.routePublicKeyArmor, eoa: eoa) {
 			ok = write(account: scoped(fieldRoute, eoa), value: secrets.routePublicKeyArmor) && ok
@@ -239,7 +239,7 @@ public enum BeamioChatPgpKeychain {
 		return ok
 	}
 
-	/// The private-material field refused in a bridge payload, as a one-element list (or empty). S-1 (spec): the
+	/// The private-material field refused in a bridge payload, as a one-element list (or empty). The
 	/// same rule as `provisionIdentity` and `init` (`BeamioConetChatModule.identityForbiddenField`), so one implementation
 	/// decides every bridge path. Names only, never values. A forbidden field is refused even when it is empty, as in the
 	/// identity vectors.
@@ -252,7 +252,7 @@ public enum BeamioChatPgpKeychain {
 	/// A payload that names another EOA is refused, so it cannot write into a different account.
 	@discardableResult
 	public static func upsert(eoa rawEoa: String, fromWeb body: [String: Any]) -> Bool {
-		// S-1: refuse before anything is read or written. Only field names are logged, never values.
+		// Refuse before anything is read or written. Only field names are logged, never values.
 		let refused = refusedPrivateFields(in: body)
 		guard refused.isEmpty else {
 			NSLog("[BeamioChatPgp] upsert refused: private material in fields %@", refused.joined(separator: ","))
@@ -950,7 +950,7 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	/// The unscoped, pre-item is relevant only when its stored owner names this EOA. An absent or unreadable owner
-	/// cannot assign its private key to any account; leave that item in place and do not read its private material here.
+	/// cannot assign its private key to any account; leave that item in place without reading its private material. Once the owner names this EOA, the private material is checked for a PGP private key.
 	static func plainLegacyRecordState(eoa rawEoa: String) -> RecordState {
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty,
@@ -983,9 +983,9 @@ public enum BeamioChatPgpKeychain {
 		}
 	}
 
-	/// kPresent (25.52Y.90, 25.52Y.107 第 4 項): whether this device holds any PGP or K record, of any account. Presence only; no key is read.
+	/// kPresent: whether this device holds any PGP or K record, of any account. Presence only; no key is read.
 	/// Three answers: true, false, or nil when the records cannot be enumerated or named. nil is not false: the caller omits the field,
-	/// which the page reads as unknown (25.52Y.108 第 2 項). Unlike `deviceHasPrivateRecord`, an enumeration failure is not reported as true.
+	/// which the page reads as unknown. Unlike `deviceHasPrivateRecord`, an enumeration failure is not reported as true.
 	static func devicePresenceState() -> Bool? {
 		guard let kAccounts = enumerateKAccounts() else { return nil }
 		if !kAccounts.isEmpty { return true }
@@ -1100,7 +1100,7 @@ public enum BeamioChatPgpKeychain {
 
 	/// Writes the K item of `eoa` in the default workspace. `replace` false merges `fields` into the key fields already read for the account;
 	/// `replace` true makes `fields` the whole key content. The item is read back and must match before the scoped copies of the key fields are
-	/// removed (25.52Y.80 第 3 项, 25.52Y.109 第 1 条: the old key is removed only after the new one is verified). An unreadable K item is not overwritten.
+	/// removed (the old key is removed only after the new one is verified). An unreadable K item is not overwritten.
 	@discardableResult
 	/// `retireScoped`: whether the scoped copies of the key fields are removed after the K item reads back. The migration writers remove them;
 	/// the upgrade from L keeps them (25.52Y.62 `upgraded_from_L`: L is kept).
@@ -1168,7 +1168,7 @@ public enum BeamioChatPgpKeychain {
 		return accounts
 	}
 
-	/// The state of the K records of `eoa` in workspaces other than the default one (25.52Z.3 第 7 项). `present` when one of them holds a PGP
+	/// The state of the K records of `eoa` in workspaces other than the default one. `present` when one of them holds a PGP
 	/// private key; `unreadable` when one does not open or the items cannot be enumerated; otherwise `absent`.
 	static func otherWorkspaceState(eoa rawEoa: String) -> RecordState {
 		let eoa = normalized(rawEoa)

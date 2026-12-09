@@ -111,7 +111,7 @@ final class ImportUpgradeVectorTestsIndependent: XCTestCase {
 		XCTAssertTrue(Set(Self.retiredCases.keys).isSubset(of: ids), "every retired id is a case of the vector file")
 	}
 
-	/// Every case not retired by answers the vector's code (the retired ones are listed in retiredCases).
+	/// Every case that is not retired answers the vector's code (the retired ones are listed in retiredCases).
 	func testTheCasesNotRetiredMatchTheVectors() throws {
 		for c in try cases() {
 			let id = c["id"] as? String ?? "?"

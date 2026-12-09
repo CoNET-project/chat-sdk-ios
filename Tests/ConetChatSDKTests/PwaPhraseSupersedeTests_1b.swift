@@ -94,7 +94,7 @@ final class PwaPhraseSupersedeTestsIndependent: SecurityFakeTestCase {
 	}
 
 	/// A copy-refusing adapter is not consulted. The sync succeeds and the old bytes stay.
-	func testFailedCopyWriteKeepsTheOldRecordAndRefusesTheSync() throws {
+	func testFailedCopyWriteKeepsTheOldRecordAndStillSyncs() throws {
 		let original = try passcodeBytes(0x65)
 		XCTAssertEqual(PasscodeLayerPreset.write(service: recordService, account: eoa, bytes: original), errSecSuccess, "test-only preset of the old item")
 		session.vault = nil

@@ -1668,7 +1668,7 @@ public enum BeamioConetChatModule {
 	}
 
 	#if BEAMIO_TEST_HOOKS
-	/// Test seam (I3): every call of the held-key start, with its account (lower case) and reason, before any check.
+	/// Test seam: every call of the held-key start, with its account (lower case) and reason, before any check.
 	static var heldKeyStartRecorderForTests: ((String, String) -> Void)?
 	/// Test seam: in a test build the held-key start stops after its checks and builds no session (no network, no history store), so a sync test stays local.
 	static var heldKeyStartSkipsSessionForTests = true

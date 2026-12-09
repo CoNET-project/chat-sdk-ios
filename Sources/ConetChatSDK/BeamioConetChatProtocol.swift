@@ -33,7 +33,7 @@ public enum BeamioConetChatProtocol {
 		"history.local.v1",
 		"history.page.v1",
 		"layout.cache.v1",
-		// 25.52Y.93 第 2 条, 25.52Y.121 第 1 条: the native key pair is declared together, kpresent first, in every build (Release included).
+		// The native key pair is declared together, kpresent first, in every build (Release included).
 		"identity.kpresent.v1",
 		"identity.native-keys.v1",
  // wallet.passcode.v1 retired: passcode set/unlock/change/disable/status run in PWA only;
@@ -56,11 +56,11 @@ public enum BeamioConetChatProtocol {
 	public static let deliveryReceiptCapability = "receipt.delivery.v1"
 
 	// The native key pair (`identity.kpresent.v1`, `identity.native-keys.v1`) is in `capabilities` above, in the shipped list. It is not a
-	// switch: a Release build declares it (project requirement; 25.52Y.119 to Y.121). Its prerequisites are in place: kPresent on the G0
-	// identityPublic answer (25.52Y.90), and the import page's nativeImportResult with the public eoa (25.52Y.95, Y.97).
+	// switch: a Release build declares it (project requirement). Its prerequisites are in place: kPresent on the G0
+	// identityPublic answer, and the import page's nativeImportResult with the public eoa.
 
 
-	/// The native app that is installed and running (project owner, 2026-11-21; interface spec v158 section 178, which replaces v157 section 177): `hello`
+	/// The native app that is installed and running (project owner, 2026-11-21): `hello`
 	/// reports `nativeApp: {platform: "ios", version, build}`, read at run time in the host process from the HOST app's main bundle
 	/// (`Bundle.main`: `CFBundleShortVersionString` and `CFBundleVersion`). Never the SDK's own bundle, never a compile-time constant, never the SDK
 	/// version. `version` must match `^\d+(\.\d+){1,3}\z` and `build` `^\d+\z` (`\z`: the end of the text, so a trailing newline does not pass); a missing key, a value that is not a string, an empty one or one of another form
