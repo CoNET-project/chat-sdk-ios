@@ -352,4 +352,50 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         XCTAssertTrue(BeamioVoiceV4.validRelay("EEE5F14679F8B461"))
         XCTAssertFalse(BeamioVoiceV4.validRelay("eee5f14679f8b461"))
     }
+
+    /// Signed ready/end frames reject missing or extra keys while a correctly signed ready remains admissible.
+    func testR7ReadyAndEndKeySetsAreClosed() throws {
+        let (offer, _) = try wireOfferAndAccept()
+        let vector = try fixture("wire/relay-announce.json")
+        let ready = try XCTUnwrap(vector["ready"] as? [String: Any])
+        let calleeReady = try XCTUnwrap(ready["callee"] as? [String: Any])
+        let template = try XCTUnwrap(calleeReady["body"] as? [String: Any])
+        let peer = try XCTUnwrap(calleeReady["recovered"] as? String)
+        let callId = try XCTUnwrap(offer["callId"] as? String)
+        let sessionId = try XCTUnwrap(offer["sessionId"] as? String)
+        let sid = "33333333333333333333333333333333"
+        let at = try XCTUnwrap((template["at"] as? NSNumber)?.int64Value)
+
+        func signed(_ unsignedBody: [String: Any]) throws -> [String: Any] {
+            var body = unsignedBody
+            body["sig"] = nil
+            let canonical = try XCTUnwrap(BeamioVoiceV4.frameCanonical(body))
+            body["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(
+                privateKeyHex: String(repeating: "22", count: 32), message: canonical))
+            return body
+        }
+
+        func sequence() -> BeamioVoiceV4.FrameSequence {
+            BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer,
+                                        channelSid: sid, direction: "incoming")
+        }
+
+        var missingVoiceRelay = template
+        missingVoiceRelay.removeValue(forKey: "voiceRelay")
+        XCTAssertNil(sequence().admitControl(missingVoiceRelay, channelSid: sid, direction: "incoming", nowMs: at),
+                     "ready missing voiceRelay is refused by the closed key set")
+
+        var extraReadyKey = template
+        extraReadyKey["unknown"] = "x"
+        XCTAssertNil(sequence().admitControl(try signed(extraReadyKey), channelSid: sid, direction: "incoming", nowMs: at),
+                     "ready with an unknown key is refused by the closed key set")
+
+        var endWithRelayKeys = template
+        endWithRelayKeys["type"] = "voice_end_v1"
+        XCTAssertNil(sequence().admitControl(try signed(endWithRelayKeys), channelSid: sid, direction: "incoming", nowMs: at),
+                     "voice_end_v1 carrying voiceRelay and videoRelay is refused by the closed key set")
+
+        XCTAssertEqual(sequence().admitControl(try signed(template), channelSid: sid, direction: "incoming", nowMs: at), .ready,
+                       "the same correctly signed ready is accepted")
+    }
 }
