@@ -16,11 +16,15 @@ extension BeamioVoiceV4 {
         "voice_video_pli_v1",
     ]
     private static let unsignedMediaControlMaxBytes = 1024
+    /// Per-call PLI rate gates used only inside `admitUnsignedMediaControl` (≤1 / call / 1000 ms).
+    private static let pliAdmitLock = NSLock()
+    private static var pliGatesByCallId: [String: MediaControlPliGate] = [:]
 
     /// After the call is active, admit one unsigned media-control JSON body.
     /// Naming: mirrors `admitControl` / `admitDecodedControl` for signed kind=2 frames, with
     /// `UnsignedMediaControl` naming the four §3A.3 types that must not touch signed seq / active / relays / hangup.
     /// Hosts call this once per decrypted kind=2 JSON text and act on the returned admission.
+    /// PLI (`voice_video_pli_v1`) is rate-limited here: at most one accept per `callId` per 1000 ms.
     public static func admitUnsignedMediaControl(
         text: String,
         callId: String,
@@ -37,10 +41,26 @@ extension BeamioVoiceV4 {
             active: active,
             nowMs: nowMs
         )
-        if let type = validated.type {
-            return .accepted(type: type)
+        guard let type = validated.type else {
+            return .rejected(reason: validated.reason ?? "unknown_type")
         }
-        return .rejected(reason: validated.reason ?? "unknown_type")
+        if type == "voice_video_pli_v1" {
+            pliAdmitLock.lock()
+            defer { pliAdmitLock.unlock() }
+            let gate = pliGatesByCallId[callId] ?? MediaControlPliGate()
+            pliGatesByCallId[callId] = gate
+            if gate.admit(role: .recv, atMs: nowMs) == .ignore {
+                return .rejected(reason: "pli_rate_limited")
+            }
+        }
+        return .accepted(type: type)
+    }
+
+    /// Clears per-call PLI admit state (used by unit tests between cases).
+    static func resetUnsignedMediaControlPliGates() {
+        pliAdmitLock.lock()
+        defer { pliAdmitLock.unlock() }
+        pliGatesByCallId.removeAll(keepingCapacity: false)
     }
 
     /// Pure validator aligned with `validateMediaControl` in media-codec-vectors.mjs.
@@ -171,26 +191,27 @@ extension BeamioVoiceV4 {
         return raw
     }
 
-    /// PLI rate gate (§3A.3): at most one accept / force_keyframe per role per 1000 ms.
-    /// Visibility remains public pending product confirmation (needs approval).
-    public final class MediaControlPliGate {
-        public enum Role: String {
+    /// Internal PLI rate gate (§3A.3 / 守则 §0A #17): at most one accept / force_keyframe
+    /// per role per 1000 ms. Hosts must not hold this type; rate limiting for unsigned PLI
+    /// runs inside `admitUnsignedMediaControl` (per callId, recv role).
+    final class MediaControlPliGate {
+        enum Role: String {
             case recv
             case send
         }
-        public enum Action: String, Equatable {
+        enum Action: String, Equatable {
             case accept
             case ignore
             case forceKeyframe = "force_keyframe"
         }
-        public static let minIntervalMs: Int64 = 1_000
+        static let minIntervalMs: Int64 = 1_000
         private let lock = NSLock()
         private var lastByRole: [String: Int64] = [:]
 
-        public init() {}
+        init() {}
 
         /// Admit one PLI event for `role` at `atMs`. Returns accept/force_keyframe or ignore.
-        public func admit(role: Role, atMs: Int64) -> Action {
+        func admit(role: Role, atMs: Int64) -> Action {
             lock.lock(); defer { lock.unlock() }
             let key = role.rawValue
             if let last = lastByRole[key], atMs - last < Self.minIntervalMs {

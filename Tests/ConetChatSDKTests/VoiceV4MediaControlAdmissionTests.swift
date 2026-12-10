@@ -2,8 +2,13 @@ import XCTest
 @testable import ConetChatSDK
 
 /// Cross-language replay of vectors/media/media-control.json through
-/// `BeamioVoiceV4.admitUnsignedMediaControl` and `MediaControlPliGate`.
+/// `BeamioVoiceV4.admitUnsignedMediaControl` and internal `MediaControlPliGate` (@testable).
 final class VoiceV4MediaControlAdmissionTests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        BeamioVoiceV4.resetUnsignedMediaControlPliGates()
+    }
+
     private func loadRoot() throws -> [String: Any] {
         let url = try XCTUnwrap(
             Bundle.module.url(
@@ -243,6 +248,55 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
                 XCTAssertEqual(got, expected, "\(id) at=\(at)")
             }
         }
+    }
+
+    func testAdmitUnsignedMediaControlPliRateLimitedPerCall() throws {
+        let root = try loadRoot()
+        let callId = try string(root, "callId")
+        let sessionId = try string(root, "sessionId")
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let text = try string(pli, "text")
+        let first = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now
+        )
+        guard case .accepted(let type) = first else {
+            return XCTFail("first PLI must accept, got \(first)")
+        }
+        XCTAssertEqual(type, "voice_video_pli_v1")
+        let second = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 500
+        )
+        guard case .rejected(let reason) = second else {
+            return XCTFail("second PLI within 1000ms must reject, got \(second)")
+        }
+        XCTAssertEqual(reason, "pli_rate_limited")
+        let third = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 1_000
+        )
+        guard case .accepted(let type3) = third else {
+            return XCTFail("PLI at +1000ms must accept again, got \(third)")
+        }
+        XCTAssertEqual(type3, "voice_video_pli_v1")
     }
 
     func testIosSdkPublicGateMetadataPresent() throws {
