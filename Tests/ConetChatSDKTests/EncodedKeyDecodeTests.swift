@@ -15,12 +15,13 @@ final class EncodedKeyDecodeTests: XCTestCase {
 
 	func testLiveBb64Mod4Equals1DecodesAfterDroppingLast() throws {
 		let live = try liveEncodedKey()
+		let watch = VoiceV4R7RelayFixture.install([])
 		XCTAssertEqual(live.encoded.count % 4, 1)
 		let armor = BeamioGuardianNodeWatch.decodeEncodedKey(live.encoded)
 		XCTAssertFalse(armor.isEmpty, "strict Foundation base64 would nil on mod4=1; A3-15 must drop the last char")
 		XCTAssertTrue(armor.contains("BEGIN PGP PUBLIC KEY"))
-		XCTAssertEqual(BeamioGuardianNodeWatch.keyIDHex(armor: armor)?.uppercased(), live.domain.uppercased())
-		XCTAssertTrue(BeamioGuardianNodeWatch.rowQualifies(domain: live.domain, armor: armor))
+		XCTAssertEqual(watch.keyIDHex(armor: armor)?.uppercased(), live.domain.uppercased())
+		XCTAssertTrue(watch.rowQualifies(domain: live.domain, armor: armor))
 	}
 
 	func testIllegalMidCharacterRejectsRowOnly() throws {

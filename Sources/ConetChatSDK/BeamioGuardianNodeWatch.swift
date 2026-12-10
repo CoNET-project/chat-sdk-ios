@@ -215,8 +215,6 @@ public final class BeamioGuardianNodeWatch {
 		return qualifiedRowExists(keyID)
 	}
 
-	static func relayKeyPasses(armor: String) -> Bool { shared.relayKeyPasses(armor: armor) }
-
 	/// The stored table holds a row whose domain is `keyID` and that still passes the row check.
 	private func qualifiedRowExists(_ keyID: String) -> Bool {
 		dependencies.tableLoad().contains { $0.domain.lowercased() == keyID && rowQualifies(domain: $0.domain, armor: $0.armoredPublicKey) }
@@ -228,8 +226,6 @@ public final class BeamioGuardianNodeWatch {
 		return String(fp.suffix(16))
 	}
 
-	static func keyIDHex(armor: String) -> String? { shared.keyIDHex(armor: armor) }
-
 	/// A chain row is kept only when its domain is a host label, the armor passes the five-item relay format check,
 	/// and its PGP key has one usable encryption subkey whose keyID is the domain.
 	func rowQualifies(domain: String, armor: String) -> Bool {
@@ -237,8 +233,6 @@ public final class BeamioGuardianNodeWatch {
 		guard Self.isHostLabel(d), BeamioVoiceV4.relayArmorFormatOK(armor, now: dependencies.clock()), let id = keyIDHex(armor: armor) else { return false }
 		return id == d
 	}
-
-	static func rowQualifies(domain: String, armor: String) -> Bool { shared.rowQualifies(domain: domain, armor: armor) }
 
 	/// A DNS-style label: letters and digits, hyphens inside, 1 to 63 characters.
 	static func isHostLabel(_ s: String) -> Bool {
