@@ -2,6 +2,16 @@ import XCTest
 @testable import ConetChatSDK
 
 final class VoiceV4ContractTests: XCTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        VoiceV4R7RelayFixture.install(try VoiceV4R7RelayFixture.infrastructureNodes())
+    }
+
+    override func tearDown() {
+        VoiceV4R7RelayFixture.uninstall()
+        super.tearDown()
+    }
+
     private func bytes(_ hex: String) -> Data? {
         guard hex.count.isMultiple(of: 2) else { return nil }
         var result = Data()
@@ -13,12 +23,14 @@ final class VoiceV4ContractTests: XCTestCase {
         return result
     }
     private func fixture(_ name: String) throws -> [String: Any] {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("Resources/voice-v4/vectors/").appendingPathComponent(name)
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: root)) as? [String: Any])
+        // Bundle.module — sim host cannot read #filePath under Downloads (sandbox Code=257).
+        let parts = name.split(separator: "/").map(String.init)
+        let url = try XCTUnwrap(Bundle.module.url(forResource: (parts.last! as NSString).deletingPathExtension,
+            withExtension: "json", subdirectory: "voice-v4/vectors/" + parts.dropLast().joined(separator: "/")))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
     }
 
-    func testR4BuildsAndReverifiesCompleteAcceptAndPay() throws {
+    func testR4BuildsAndReverifiesCompleteAccept() throws {
         let wire = try fixture("wire/offer-accept.json")
         let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
         let frozen = try XCTUnwrap(wire["accept"] as? [String: Any])
@@ -36,10 +48,11 @@ final class VoiceV4ContractTests: XCTestCase {
         let accept = try XCTUnwrap(try made.get())
         XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer,
             recipient: offer["from"] as! String, nowMs: now))
-        for role in ["cv", "cV", "ev", "eV"] {
-            let pay = try XCTUnwrap(accept[role + "_pay"] as? [String: Any])
-            XCTAssertEqual(Set(pay.keys), ["role", "temp", "notAfter", "maxBytes", "maxSeconds", "sig"])
-            XCTAssertEqual(pay["role"] as? String, role)
+        for role in ["ev", "eV"] {
+            let channel = try XCTUnwrap(accept[role] as? [String: Any])
+            XCTAssertEqual(Set(channel.keys).subtracting(["auth"]),
+                           Set(["sid", "key", "temp", "tempPgpArmor", "tempPgpFpr", "wk", "relayArmor"]))
+            XCTAssertNotNil(channel["relayArmor"] as? String)
         }
         XCTAssertEqual(BeamioVoiceV4.acceptCanonical(accept, offer: offer),
                        BeamioVoiceV4.acceptCanonical(frozen, offer: offer))
@@ -92,12 +105,10 @@ final class VoiceV4ContractTests: XCTestCase {
         XCTAssertFalse(check(changed, accept, generation))
         XCTAssertFalse(check(original, accept, String(repeating: "f", count: 32)))
         changed = accept
-        changed.removeValue(forKey: "eV_pay")
+        changed.removeValue(forKey: "eV")
         XCTAssertFalse(check(original, changed, generation))
         changed = accept
-        var pay = try XCTUnwrap(changed["cv_pay"] as? [String: Any])
-        pay["sig"] = "0x" + String(repeating: "0", count: 130)
-        changed["cv_pay"] = pay
+        changed["sig"] = "0x" + String(repeating: "0", count: 130)
         XCTAssertFalse(check(original, changed, generation))
     }
 
@@ -154,7 +165,8 @@ final class VoiceV4ContractTests: XCTestCase {
             }
             var body: [String: Any] = ["type": "voice_channel_ready_v3", "callId": call,
                                        "sessionId": session, "from": peer,
-                                       "at": 1_796_256_002_000, "seq": 1]
+                                       "at": 1_796_256_002_000, "seq": 1,
+                                       "voiceRelay": "EEE5F14679F8B461", "videoRelay": "B9E7CF24948FDA17"]
             body["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(
                 privateKeyHex: String(repeating: "11", count: 32),
                 message: try XCTUnwrap(BeamioVoiceV4.frameCanonical(body))))
@@ -220,7 +232,10 @@ final class VoiceV4ContractTests: XCTestCase {
         rejected { var c = $0["cv"] as! [String: Any]; var a = c["auth"] as! [String: Any]; a["tempPgpFpr"] = "x"; c["auth"] = a; $0["cv"] = c }
         var wrong = accept; wrong["payer"] = recipient
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
-        wrong = accept; var pay = wrong["cv_pay"] as! [String: Any]; pay["notAfter"] = offer["expiresAt"]; wrong["cv_pay"] = pay
+        wrong = accept
+        var eV = wrong["eV"] as! [String: Any]
+        eV["sid"] = (wrong["ev"] as! [String: Any])["sid"]
+        wrong["eV"] = eV
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
     }
 
@@ -310,6 +325,10 @@ final class VoiceV4ContractTests: XCTestCase {
         func signedFrame(_ type: String, _ seq: Int) throws -> [String: Any] {
             var frame: [String: Any] = ["type": type, "callId": call, "sessionId": session,
                                          "from": peer, "at": 1_796_256_002_000, "seq": seq]
+            if type == "voice_channel_ready_v3" {
+                frame["voiceRelay"] = "EEE5F14679F8B461"
+                frame["videoRelay"] = "B9E7CF24948FDA17"
+            }
             frame["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(
                 privateKeyHex: String(repeating: "11", count: 32), message: try XCTUnwrap(BeamioVoiceV4.frameCanonical(frame))))
             return frame
@@ -333,6 +352,10 @@ final class VoiceV4ContractTests: XCTestCase {
         func packet(_ type: String, controlSeq: Int, headerSeq: UInt32, validSignature: Bool) throws -> BeamioVoiceV4.DecodedCVC2 {
             var body: [String: Any] = ["type": type, "callId": call, "sessionId": session,
                                        "from": peer, "at": 1_796_256_002_000, "seq": controlSeq]
+            if type == "voice_channel_ready_v3" {
+                body["voiceRelay"] = "EEE5F14679F8B461"
+                body["videoRelay"] = "B9E7CF24948FDA17"
+            }
             body["sig"] = validSignature ? try XCTUnwrap(BeamioNativeEthSigner.signEip191(
                 privateKeyHex: String(repeating: "11", count: 32), message: try XCTUnwrap(BeamioVoiceV4.frameCanonical(body)))) :
                 "0x" + String(repeating: "0", count: 130)
@@ -462,7 +485,10 @@ final class VoiceV4ContractTests: XCTestCase {
         badOffer { var cv = $0["cv"] as! [String: Any]; cv["tempPgpArmor"] = ($0["cV"] as! [String: Any])["tempPgpArmor"]; $0["cv"] = cv }
         badOffer { var cv = $0["cv"] as! [String: Any]; cv["key"] = ($0["cV"] as! [String: Any])["key"]; $0["cv"] = cv }
         badOffer { $0["to"] = $0["from"] }
-        var bad = accept; var pay = bad["cv_pay"] as! [String: Any]; pay["maxBytes"] = 1; bad["cv_pay"] = pay
+        var bad = accept
+        var eV = bad["eV"] as! [String: Any]
+        eV.removeValue(forKey: "relayArmor")
+        bad["eV"] = eV
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(bad, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
     }
 
@@ -503,16 +529,31 @@ final class VoiceV4ContractTests: XCTestCase {
     func testHelloUsesRunningHostVersionAndFailsClosedWhenMalformed() throws {
         let vector = try fixture("hello/capability.json")
         let cases = try XCTUnwrap(vector["cases"] as? [[String: Any]])
-        defer { BeamioConetChatProtocol.hostInfoOverride = nil }
+        let caps = try XCTUnwrap(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String])
+        XCTAssertTrue(caps.contains("voiceCallV4"))
+        // Fail-closed nativeApp parsing (Bundle.main is read only through nativeApp(info:); no hostInfoOverride seam).
         for item in cases where (item["nativeApp"] as? [String: String])?["platform"] == "ios" {
             let app = item["nativeApp"] as! [String: String]
-            BeamioConetChatProtocol.hostInfoOverride = { ["CFBundleShortVersionString": app["version"] ?? "", "CFBundleVersion": app["build"] ?? ""] }
-            let installed = BeamioConetChatProtocol.helloResult()["nativeApp"] as? [String: String]
-            if (app["version"] ?? "").hasPrefix("v") { XCTAssertNil(installed) }
-            else { XCTAssertEqual(installed, app) }
+            let version = app["version"] ?? ""
+            let build = app["build"] ?? ""
+            let parsed = BeamioConetChatProtocol.nativeApp(info: [
+                "CFBundleShortVersionString": version,
+                "CFBundleVersion": build,
+            ])
+            if version.hasPrefix("v") {
+                XCTAssertNil(parsed, version)
+            } else {
+                XCTAssertEqual(parsed, ["platform": "ios", "version": version, "build": build])
+            }
         }
-        BeamioConetChatProtocol.hostInfoOverride = nil
-        XCTAssertNil(BeamioConetChatProtocol.helloResult()["nativeApp"])
+        XCTAssertNil(BeamioConetChatProtocol.nativeApp(info: [
+            "CFBundleShortVersionString": "v1.0.0",
+            "CFBundleVersion": "1",
+        ]))
+        XCTAssertNil(BeamioConetChatProtocol.nativeApp(info: [
+            "CFBundleShortVersionString": "1.0.0",
+            "CFBundleVersion": "build-1",
+        ]))
     }
 
     func testFourPreparedChannelSecretsAreIndependent() throws {

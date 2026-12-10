@@ -249,7 +249,6 @@ let package = Package(
 			"VoiceEphemeralWipeTests.swift",
 			"VoiceFrameNoMailboxTests.swift",
 			"VoiceMailboxGuardTests.swift",
-			"VoiceV4ContractTests.swift",
 			"W7VoiceListenPurposeTests.swift",
 			"WalletCredentialTests.swift",
 			"WalletLayerGateTests.swift",
