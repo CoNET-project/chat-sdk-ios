@@ -29,6 +29,7 @@ final class CallKeyListenGateTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		NativeAccountPointerIsolation.begin()   // in-memory pointer defaults: no persistent account leaks in from an earlier run
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		savedTransport = AddressPGPChain.transport
 		chain.install()
 		chain.readable = true
@@ -59,6 +60,7 @@ final class CallKeyListenGateTests: XCTestCase {
 		_ = BeamioConetChatInboxStore.clear()
 		BeamioVoiceV4CallStage.clear()
 		BeamioConetChatCallLedger.clear()
+		VoiceV4R7RelayFixture.uninstall()
 		NativeAccountPointerIsolation.end()
 		super.tearDown()
 	}

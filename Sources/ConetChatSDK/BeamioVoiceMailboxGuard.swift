@@ -55,23 +55,52 @@ enum BeamioVoiceMailboxGuard {
 		return String(data: data, encoding: .utf8)
 	}
 
-	/// The JSON value of `text` (an object or an array), or nil.
-	private static func jsonValue(_ text: String) -> Any? {
-		guard let data = text.data(using: .utf8) else { return nil }
-		return try? JSONSerialization.jsonObject(with: data)
+	/// Private-use sentinel: Foundation `JSONSerialization` strips U+FEFF from string values (Android `org.json` keeps it).
+	/// Protect before parse, restore after, so a BOM before standard base64 still fails the alphabet check.
+	private static let bomSentinel = "\u{E000}"
+
+	private static func protectBOM(_ text: String) -> String {
+		text.replacingOccurrences(of: "\u{FEFF}", with: bomSentinel)
 	}
+
+	private static func restoreBOMInTree(_ value: Any) -> Any {
+		if let text = value as? String {
+			return text.replacingOccurrences(of: bomSentinel, with: "\u{FEFF}")
+		}
+		if let array = value as? [Any] {
+			return array.map { restoreBOMInTree($0) }
+		}
+		if let object = value as? [String: Any] {
+			return Dictionary(uniqueKeysWithValues: object.map { ($0.key, restoreBOMInTree($0.value)) })
+		}
+		return value
+	}
+
+	/// The JSON value of `text` (an object or an array), or nil. Preserves U+FEFF inside string values.
+	private static func jsonValue(_ text: String) -> Any? {
+		guard let data = protectBOM(text).data(using: .utf8) else { return nil }
+		guard let parsed = try? JSONSerialization.jsonObject(with: data) else { return nil }
+		return restoreBOMInTree(parsed)
+	}
+
+	/// ASCII space / tab / CR / LF only. Foundation's `.whitespacesAndNewlines` also strips U+FEFF, which must stay for the
+	/// base64 alphabet test (Android keeps the BOM so `eyJ…` is not decoded).
+	private static let asciiWhitespace = CharacterSet(charactersIn: " \t\r\n")
 
 	private static func refuses(value: Any, allowChatTypes: Bool, depth: Int) -> Bool {
 		let limit = allowChatTypes ? chatHardCap : commandMaxDepth
 		guard depth < limit else { return true }
 		if let text = value as? String {
-			let trimmed = stripLeadingBOM(text).trimmingCharacters(in: .whitespacesAndNewlines)
-			if let parsed = jsonValue(trimmed) {
+			// ASCII whitespace only for the first cut. A leading BOM is skipped for JSON (Android parseJson),
+			// but kept for the base64 alphabet test — BOM is outside A–Za–z0–9+/=, so the text is not decoded.
+			let trimmed = text.trimmingCharacters(in: asciiWhitespace)
+			if let parsed = jsonValue(stripLeadingBOM(trimmed)) {
 				if let object = parsed as? [String: Any], let name = object["type"] as? String,
-				   isVoiceName(name), trimmed.utf8.count > BeamioVoiceV4.maxChatBytes { return true }
+				   isVoiceName(name), stripLeadingBOM(trimmed).utf8.count > BeamioVoiceV4.maxChatBytes { return true }
 				return refuses(value: parsed, allowChatTypes: allowChatTypes, depth: depth + 1)
 			}
-			if let decoded = strictBase64Utf8(trimmed), let parsed = jsonValue(stripLeadingBOM(decoded).trimmingCharacters(in: .whitespacesAndNewlines)) {
+			if let decoded = strictBase64Utf8(trimmed),
+			   let parsed = jsonValue(stripLeadingBOM(decoded).trimmingCharacters(in: asciiWhitespace)) {
 				return refuses(value: parsed, allowChatTypes: allowChatTypes, depth: depth + 1)
 			}
 			return false
@@ -113,8 +142,8 @@ enum BeamioVoiceMailboxGuard {
 				continue
 			}
 			voiceNamed = true
+			// Name membership only (Android BeamioVoiceInboundGuard). Shape is checked by admission / verifyOffer, not here.
 			if !(allowChatTypes && allowedChatTypes.contains(name)) { return true }
-			if key == "type" && !BeamioVoiceV4.validChatShape(object) { return true }
 		}
 		// an allowed control message carries no media: nothing named payload or sid beside it
 		if voiceNamed, object["payload"] != nil || object["sid"] != nil { return true }

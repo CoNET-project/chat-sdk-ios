@@ -163,10 +163,9 @@ final class VoiceMailboxDepthTests: XCTestCase {
 		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(inserted(longBase64Fixture(), "\u{1C}")), "U+001C is not whitespace: not base64, kept")
 	}
 
-	/// A leading BOM before the base64 text is removed before the base64 test (SDK). Android keeps it and does not decode; this divergence is
-	/// reported separately and not aligned here (aligning would stop refusing these lines).
-	func testBOMBeforeBase64OfAnUnknownVoiceTypeIsRefused() {
-		XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText("\u{FEFF}" + longBase64Fixture()))
+	/// A leading BOM before the base64 text is outside the strict alphabet, so the text is not decoded and the line is kept (Android BeamioVoiceInboundGuard).
+	func testBOMBeforeBase64OfAnUnknownVoiceTypeIsKept() {
+		XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText("\u{FEFF}" + longBase64Fixture()))
 	}
 
 	/// A string that is neither JSON nor strict base64 is plain text: nothing is drilled into and the whole line is kept.

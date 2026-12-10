@@ -4,11 +4,22 @@ import XCTest
 @testable import ConetChatSDK
 
 /// Shared offer-admission vectors from Android (`offer-admission-shared.json`).
-/// Bytes must stay identical (sha256 `89ddd4cb…d28263`). Assert accept/reject, and when
+/// Bytes must stay identical (sha256 `a31a96a0…26bf985`). Assert accept/reject, and when
 /// `failureCode` is present assert the same early code as Android (/).
 final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 	static let expectedSHA256 =
-		"89ddd4cbacdd65d1f1a0cf4e752c0b8854062d48de653ddf9bf9445d22d28263"
+		"a31a96a0692434dd02d9731ebbf2efbeaa2243be96a88b13c4d1379aa26bf985"
+
+	override func setUp() {
+		super.setUp()
+		// Shared positive offers carry cv/cV.relayArmor; seed the infra table like Android VoiceV4RelayTestFixtures.
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+	}
+
+	override func tearDown() {
+		VoiceV4R7RelayFixture.uninstall()
+		super.tearDown()
+	}
 
 	private func sharedRoot() throws -> (url: URL, data: Data, json: [String: Any]) {
 		// Load from the SPM test-bundle copy (sim host cannot read ~/Downloads via #filePath).
@@ -27,7 +38,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 
 	func testSharedVectorBytesMatchAndroid() throws {
 		let (_, data, _) = try sharedRoot()
-		XCTAssertEqual(data.count, 23_410)
+		XCTAssertEqual(data.count, 33_699)
 		let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
 		XCTAssertEqual(digest, Self.expectedSHA256)
 	}

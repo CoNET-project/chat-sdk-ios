@@ -46,6 +46,7 @@ final class BusyFirstTests: XCTestCase {
 		_ = BeamioConetChatInboxStore.clear()
 		BeamioVoiceV4CallStage.clear()
 		_ = BeamioConetChatCallLedger.clear()
+		if routing { VoiceV4R7RelayFixture.uninstall() }
 		routing = false
 		super.tearDown()
 	}
@@ -463,6 +464,7 @@ final class BusyFirstTests: XCTestCase {
 	/// Installs the chain mock and the verdict recorder, as the listen-path tests do, and loads the shared positive offer.
 	private func prepareRouting() throws {
 		routing = true
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		chain.install()
 		chain.readable = true
 		chain.exists = false

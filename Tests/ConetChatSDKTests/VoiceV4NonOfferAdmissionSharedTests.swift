@@ -3,26 +3,16 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// (item 1): the shared non-offer admission vector (Android main, commits 2bf4041 and aed64ca, byte copy under Resources/voice-v4/vectors/wire), read case by case
+/// (item 1): the shared non-offer admission vector (Android active-end-20261210, byte copy under Resources/voice-v4/vectors/wire), read case by case
 /// against the iOS gates. The bytes and the sha256 are not changed here.
 ///
-/// The known differences are listed exactly. Each listed case must still disagree, with the listed iOS result, and no other case may disagree:
-/// a listed case that agrees with the vector turns this test red (the list is stale), and an unlisted disagreement turns it red too.
+/// Disagreements must be empty (Android-aligned discard: BOM kept for base64 alphabet; allowed chat types by name only).
 /// The host_accept layer compares the verdict only: `BeamioVoiceV4.verifyAccept` returns Bool, so the vector's failureCode is not compared.
 final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
-	static let expectedSHA256 = "642ab5175b27fdcaaa8b360a97acd4c4fc6c2a98bbf769692a58493f743b5536"
+	static let expectedSHA256 = "6da48773d9fc8a8a13667a90a70d5c4e450c163cc3b3322d323b09f8f377e153"
 
-	/// The exact list of known differences: case id → the iOS result (as this test prints it) and one reason line.
-	static let knownDifferences: [String: (ios: String, reason: String)] = [
-		"accept_bom_before_std_b64_text_not_decoded": (
-			ios: "discard=true",
-			reason: "iOS strips a leading BOM before the base64 decode and drops the decoded unknown voice name (BeamioVoiceMailboxGuard.swift:68, :74); Android keeps the BOM and does not decode. iOS is stricter; the next version aligns Android and PWA."
-		),
-		"accept_bom_known_signal_control": (
-			ios: "discard=true",
-			reason: "the iOS guard applies validChatShape to the minimal voice_call_offer_v1 object (BeamioVoiceMailboxGuard.swift:117); Android keeps it. Compliant signals are not affected."
-		),
-	]
+	/// No temporary difference rows (D554d): the walk must agree case by case.
+	static let knownDifferences: [String: (ios: String, reason: String)] = [:]
 
 	override func setUp() {
 		super.setUp()
@@ -56,7 +46,7 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 		let (data, root) = try load()
 		XCTAssertEqual(digest(data), Self.expectedSHA256, "the bundled copy is the Android main file (2bf4041, aed64ca), byte for byte")
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
-		XCTAssertEqual(cases.count, 32)
+		XCTAssertEqual(cases.count, 44)
 	}
 
 	/// The whole layer walk. Disagreements are collected by case id; the set must equal the listed differences exactly.
@@ -94,6 +84,9 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				XCTAssertFalse(inner.isEmpty, "\(id): an accept or a signal body")
 				let offer = row["offer"] as? [String: Any]
 				let outerFrom = (row["outerFrom"] as? String) ?? (inner["from"] as? String) ?? ""
+				// Per-case clock / owner (Android `case.optLong("nowMs", nowMs)` / `optString("localEoa", localEoa)`).
+				let caseNowMs = int64Value(row["nowMs"]) ?? nowMs
+				let caseLocalEoa = (row["localEoa"] as? String) ?? localEoa
 				BeamioVoiceV4CallStage.clear()
 				let innerType = inner["type"] as? String ?? ""
 				if let offer, !innerType.hasPrefix("voice_call_accept"),
@@ -101,14 +94,18 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				   let expiresAt = int64Value(offer["expiresAt"]) {
 					// the other party of the call: the offer's sender when this account is the callee, else its recipient (F7 sender check)
 					let offerFrom = (offer["from"] as? String) ?? ""
-					let peer = offerFrom.lowercased() == localEoa.lowercased() ? ((offer["to"] as? String) ?? "") : offerFrom
-					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa, peer: peer)
+					let peer = offerFrom.lowercased() == caseLocalEoa.lowercased() ? ((offer["to"] as? String) ?? "") : offerFrom
+					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: caseLocalEoa, peer: peer)
 				}
 				if (row["callStageActive"] as? NSNumber)?.boolValue == true, let offer,
 				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String {
 					BeamioVoiceV4CallStage.markActive(callId: callId, sessionId: sessionId)
 				}
-				let code = BeamioVoiceV4InboundAdmission.admit(inner, outerFrom: outerFrom, localEoa: localEoa, nowMs: nowMs)
+				if (row["callStageEnded"] as? NSNumber)?.boolValue == true, let offer,
+				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String {
+					BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+				}
+				let code = BeamioVoiceV4InboundAdmission.admit(inner, outerFrom: outerFrom, localEoa: caseLocalEoa, nowMs: caseNowMs)
 				let iosText = code.map { "reject(\($0))" } ?? "accept"
 				let vectorText = expect == "accept" ? "accept" : "reject(\(row["failureCode"] as? String ?? "?"))"
 				if iosText != vectorText {
@@ -137,6 +134,6 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 			XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(text), "\(id): a compliant signal is kept by the discard guard")
 			checked += 1
 		}
-		XCTAssertEqual(checked, 6, "the six accepted sdk_inbound cases of the vector")
+		XCTAssertEqual(checked, 8, "the eight accepted sdk_inbound cases of the vector")
 	}
 }

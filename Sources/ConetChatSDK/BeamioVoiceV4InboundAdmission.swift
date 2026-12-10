@@ -81,19 +81,9 @@ public enum BeamioVoiceV4InboundAdmission {
 		if !BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: localEoa) {
 			return "session"
 		}
-		// After connect (media authenticated, the call is active): only the F7 voice_end_v1 of the other party is handed over (protocol 5A).
-		// Ringing, reject and timeout stay refused, and so does a voice_end that fails any of the four conditions.
-		if BeamioVoiceV4CallStage.isActive(callId: callId, sessionId: sessionId) {
-			let peer = BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId) ?? ""
-			if BeamioVoiceV4.afterConnectEndValid(
-				signal, authenticatedFrom: outerFrom, peer: peer, localEoa: localEoa, nowMs: nowMs
-			) {
-				return nil
-			}
-			return "not_preconnect"
-		}
+		// Android VoiceV4InboundAdmission: once not preconnect (answered / active), only F7 answered-end codes apply.
 		if !BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId) {
-			return "not_preconnect"
+			return admitAnsweredEnd(signal, outerFrom: outerFrom, localEoa: localEoa, callId: callId, sessionId: sessionId, nowMs: nowMs)
 		}
 		if BeamioVoiceV4.preconnectControlValid(
 			signal, authenticatedFrom: outerFrom, localEoa: localEoa, nowMs: nowMs
@@ -103,6 +93,30 @@ public enum BeamioVoiceV4InboundAdmission {
 		if (signal["to"] as? String) != localEoa { return "recipient" }
 		if let expires = int64(signal["expiresAt"]), nowMs > expires { return "time" }
 		return "shape"
+	}
+
+	/// Protocol 5A F7 (Android `admitAnsweredEnd`): after answer, only `voice_end_v1` from the peer in window, with closed-set shape.
+	/// Named failure codes match the shared vectors (`recipient` / `time` / `shape` / `not_preconnect`).
+	private static func admitAnsweredEnd(
+		_ signal: [String: Any],
+		outerFrom: String,
+		localEoa: String,
+		callId: String,
+		sessionId: String,
+		nowMs: Int64
+	) -> String? {
+		guard (signal["type"] as? String) == "voice_end_v1" else { return "not_preconnect" }
+		let peer = BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId) ?? ""
+		guard !peer.isEmpty, peer.caseInsensitiveCompare(outerFrom) == .orderedSame else { return "not_preconnect" }
+		if BeamioVoiceV4.afterConnectEndValid(
+			signal, authenticatedFrom: outerFrom, peer: peer, localEoa: localEoa, nowMs: nowMs
+		) {
+			return nil
+		}
+		// Same order as Android admitAnsweredEnd: shape → recipient → time (after type/peer).
+		if !BeamioVoiceV4.afterConnectEndShapeOK(signal) { return "shape" }
+		if (signal["to"] as? String) != localEoa { return "recipient" }
+		return "time"
 	}
 
 	private static func int64(_ value: Any?) -> Int64? {
