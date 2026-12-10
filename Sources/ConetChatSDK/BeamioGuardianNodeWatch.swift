@@ -26,7 +26,6 @@ public final class BeamioGuardianNodeWatch {
 	static let rpcs = ["https://publicrpc.conet.network", "https://rpc1.conet.network"]
 	static let confirmations = 2
 	static let pollInterval: TimeInterval = 30
-	static let pageSize = 100
 	static let maxTxScanBlocks = 30
 	static let logsChunk = 4_000
 	static let minFullReadInterval: TimeInterval = 60
@@ -34,6 +33,18 @@ public final class BeamioGuardianNodeWatch {
 	static let failBackoffBase: TimeInterval = 30
 	static let failBackoffMax: TimeInterval = 15 * 60
 	static let shrinkConfirm: TimeInterval = 20 * 60
+
+	// Test seams: production values are the defaults. Internal only; tests replace them.
+	static var clock: () -> Date = { Date() }
+	static var pageSize = 100
+	static var retryPause: (Int) -> Void = { Thread.sleep(forTimeInterval: Double($0)) }
+	static var rpcTransport: ((_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult)?
+	static var tableLoad: () -> [BeamioChatPgpKeychain.SiNode] = { BeamioChatPgpKeychain.loadSiNodes() }
+	static var tableStore: (_ nodes: [BeamioChatPgpKeychain.SiNode], _ mailboxIp: String?) -> Bool = {
+		BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1)
+	}
+	static var onRosterArrived: () -> Void = { BeamioConetChatModule.rosterArrived() }
+	static var onNodesChanged: (Set<String>) -> Void = { BeamioEntryPool.shared.nodesChanged(removed: $0) }
 
 	private let queue = DispatchQueue(label: "beamio.guardian.watch")
 	private let defaults = BeamioDefaults.standard
@@ -57,7 +68,7 @@ public final class BeamioGuardianNodeWatch {
 	func tick() {
 		queue.async { [weak self] in
 			guard let self else { return }
-			if Date().timeIntervalSince(self.lastPoll) >= Self.pollInterval { self.poll(reason: "poll") }
+			if Self.clock().timeIntervalSince(self.lastPoll) >= Self.pollInterval { self.poll(reason: "poll") }
 		}
 	}
 
@@ -68,14 +79,14 @@ public final class BeamioGuardianNodeWatch {
 
 	/// On `queue`.
 	private func poll(reason: String) {
-		guard !running, Date() >= notBefore else { return }
+		guard !running, Self.clock() >= notBefore else { return }
 		running = true
-		lastPoll = Date()
+		lastPoll = Self.clock()
 		defer { running = false }
 
 		guard let head = blockNumber() else { return fail("blockNumber") }
 		let target = max(0, head - Self.confirmations)
-		let cached = BeamioChatPgpKeychain.loadSiNodes()
+		let cached = Self.tableLoad()
 		let builtRoot = defaults.string(forKey: keyRoot) ?? ""
 		let builtBlock = defaults.integer(forKey: keyBlock)
 		let builtAt = Date(timeIntervalSince1970: defaults.double(forKey: keyBuiltAt))
@@ -109,7 +120,7 @@ public final class BeamioGuardianNodeWatch {
 				return fail("logs")
 			}
 		}
-		if !changed, Date().timeIntervalSince(builtAt) > Self.forceFullReadInterval {
+		if !changed, Self.clock().timeIntervalSince(builtAt) > Self.forceFullReadInterval {
 			changed = true
 			why = "daily read"
 			}
@@ -124,9 +135,9 @@ public final class BeamioGuardianNodeWatch {
 			if proofUnsupported { defaults.set(target, forKey: keyBlock) }
 			return
 		}
-		if Date().timeIntervalSince(lastFullRead) < Self.minFullReadInterval, !cached.isEmpty { return }
+		if Self.clock().timeIntervalSince(lastFullRead) < Self.minFullReadInterval, !cached.isEmpty { return }
 
-		lastFullRead = Date()
+		lastFullRead = Self.clock()
 		guard let rows = readAll(at: target) else { return fail("getAllNodes") }
 		if let refusal = shrinkRefusal(before: cached.count, after: rows.count) {
 			NSLog("[BeamioGuardian] table refused: %@", refusal)
@@ -134,14 +145,14 @@ public final class BeamioGuardianNodeWatch {
 		}
 		let nodes = rows.map(\.node)
 		let mailbox = matchMailbox(rows)
-		guard BeamioChatPgpKeychain.storeChainRoster(nodes: nodes, mailboxIp: mailbox) else { return fail("store") }
+		guard Self.tableStore(nodes, mailbox) else { return fail("store") }
  // A listen that waits for a roster (addendum-4, roster hold) starts now, and a session without nodes takes them.
-		BeamioConetChatModule.rosterArrived()
+		Self.onRosterArrived()
 		defaults.set(true, forKey: keyNodeKeys)
 		if root.isEmpty, !proofUnsupported, case .value(let r) = storageRoot(at: target) { root = r }
 		defaults.set(root, forKey: keyRoot)
 		defaults.set(target, forKey: keyBlock)
-		defaults.set(Date().timeIntervalSince1970, forKey: keyBuiltAt)
+		defaults.set(Self.clock().timeIntervalSince1970, forKey: keyBuiltAt)
 		failures = 0
 		let before = Set(cached.map(\.ip))
 		let after = Set(nodes.map(\.ip))
@@ -151,15 +162,36 @@ public final class BeamioGuardianNodeWatch {
 			reason, why, target, nodes.count, after.subtracting(before).count, removed.count,
 			mailbox == nil ? "unchanged" : "matched"
 		)
-		BeamioEntryPool.shared.nodesChanged(removed: removed)
+		Self.onNodesChanged(removed)
 	}
 
 	private func fail(_ what: String) {
 		failures += 1
 		let backoff = min(Self.failBackoffMax, Self.failBackoffBase * pow(2, Double(failures - 1)))
-		notBefore = Date().addingTimeInterval(backoff)
+		notBefore = Self.clock().addingTimeInterval(backoff)
 		NSLog("[BeamioGuardian] %@ failed; retry in %.0fs", what, backoff)
 	}
+
+	/// Clears the check state, in memory and the stored marks. Tests start each case from here.
+	func resetState() {
+		queue.sync {
+			lastPoll = .distantPast
+			lastFullRead = .distantPast
+			failures = 0
+			notBefore = .distantPast
+			proofUnsupported = false
+			pendingShrink = nil
+		}
+		for key in [keyRoot, keyBlock, keyBuiltAt, keyNodeKeys] { defaults.removeObject(forKey: key) }
+	}
+
+	/// One poll, run to its end on the queue before returning. Tests drive the reader with it.
+	func pollNow(reason: String) {
+		queue.sync { poll(reason: reason) }
+	}
+
+	/// Relay-key check (internal). Placeholder in this step: always false. The real check follows in the next commit.
+	static func relayKeyPasses(armor: String) -> Bool { false }
 
 	/// Empty is always refused. A drop below half of a 20+ table needs the same
 	/// count again 20 minutes later.
@@ -170,13 +202,13 @@ public final class BeamioGuardianNodeWatch {
 			return nil
 		}
 		if let p = pendingShrink, p.count == after {
-			if Date().timeIntervalSince(p.firstSeen) >= Self.shrinkConfirm {
+			if Self.clock().timeIntervalSince(p.firstSeen) >= Self.shrinkConfirm {
 				pendingShrink = nil
 				return nil
 			}
 			return "shrink \(before)→\(after) awaiting confirmation"
 		}
-		pendingShrink = (after, Date())
+		pendingShrink = (after, Self.clock())
 		return "shrink \(before)→\(after); needs a second read in 20 min"
 	}
 
@@ -258,7 +290,7 @@ public final class BeamioGuardianNodeWatch {
 					page = rows
 					break
 				}
-				Thread.sleep(forTimeInterval: Double(attempt))
+				Self.retryPause(attempt)
 			}
 			guard let rows = page else { return nil }
 			if rows.isEmpty { return all }
@@ -269,44 +301,49 @@ public final class BeamioGuardianNodeWatch {
 		return nil
 	}
 
-	private enum RpcResult {
+	enum RpcResult {
 		case ok(Any)
 		case unsupported
 		case failed
 	}
 
 	private func rpc(_ method: String, _ params: [Any]) -> RpcResult {
-		let payload: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
-		guard let body = try? JSONSerialization.data(withJSONObject: payload) else { return .failed }
 		for endpoint in Self.rpcs {
-			guard let url = BeamioConetOrigin.httpsURL(endpoint) else { continue }
-			var req = URLRequest(url: url, timeoutInterval: 20)
-			req.httpMethod = "POST"
-			req.setValue("application/json", forHTTPHeaderField: "content-type")
-			req.httpBody = body
-			let sem = DispatchSemaphore(value: 0)
-			var out: RpcResult = .failed
-			let task = BeamioConetOrigin.dataTask(with: req) { data, response, error in
-				defer { sem.signal() }
-				guard error == nil, let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
-				      let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-				if let err = obj["error"] as? [String: Any] {
-					let code = err["code"] as? Int ?? 0
-					let msg = (err["message"] as? String ?? "").lowercased()
-					if code == -32601 || msg.contains("not found") || msg.contains("not supported") || msg.contains("does not exist") {
-						out = .unsupported
-					}
-					return
-				}
-				if let result = obj["result"], !(result is NSNull) { out = .ok(result) }
-			}
-			guard let task else { continue }
-			task.resume()
-			if sem.wait(timeout: .now() + 22) == .timedOut { task.cancel() }
+			let out = Self.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
 			if case .failed = out { continue }
 			return out
 		}
 		return .failed
+	}
+
+	/// One JSON-RPC call to one endpoint. Tests replace the whole transport (`rpcTransport`), so this runs only in production.
+	private func networkRpc(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
+		let payload: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
+		guard let body = try? JSONSerialization.data(withJSONObject: payload),
+		      let url = BeamioConetOrigin.httpsURL(endpoint) else { return .failed }
+		var req = URLRequest(url: url, timeoutInterval: 20)
+		req.httpMethod = "POST"
+		req.setValue("application/json", forHTTPHeaderField: "content-type")
+		req.httpBody = body
+		let sem = DispatchSemaphore(value: 0)
+		var out: RpcResult = .failed
+		guard let task = BeamioConetOrigin.dataTask(with: req, completionHandler: { data, response, error in
+			defer { sem.signal() }
+			guard error == nil, let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
+			      let data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+			if let err = obj["error"] as? [String: Any] {
+				let code = err["code"] as? Int ?? 0
+				let msg = (err["message"] as? String ?? "").lowercased()
+				if code == -32601 || msg.contains("not found") || msg.contains("not supported") || msg.contains("does not exist") {
+					out = .unsupported
+				}
+				return
+			}
+			if let result = obj["result"], !(result is NSNull) { out = .ok(result) }
+		}) else { return .failed }
+		task.resume()
+		if sem.wait(timeout: .now() + 22) == .timedOut { task.cancel() }
+		return out
 	}
 
 	// MARK: - ABI
