@@ -135,6 +135,11 @@ public final class BeamioGuardianNodeWatch {
 			if proofUnsupported { defaults.set(target, forKey: keyBlock) }
 			return
 		}
+		// Without eth_getProof the storage root cannot cross-check a new table: nothing is written and the local table is kept.
+		if proofUnsupported {
+			NSLog("[BeamioGuardian] table refused: eth_getProof unavailable")
+			return
+		}
 		if Self.clock().timeIntervalSince(lastFullRead) < Self.minFullReadInterval, !cached.isEmpty { return }
 
 		lastFullRead = Self.clock()

@@ -163,6 +163,27 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		XCTAssertLessThan(waited, 8.9, "the check does not wait past 8 seconds")
 	}
 
+	// MARK: - Without eth_getProof
+
+	func testWithoutGetProofTheLocalTableIsKeptAndNothingIsWritten() throws {
+		let a = try keys(2)
+		table = [node(a[0], ip(1))]
+		chain.rows = [row(a[0], ip(1)), row(a[1], ip(2))]
+		chain.proofUnsupported = true
+		watch.pollNow(reason: "test")
+		XCTAssertEqual(table.map(\.ip), [ip(1)], "a chain table is not written when eth_getProof is unavailable")
+		XCTAssertTrue(storeCalls.isEmpty)
+	}
+
+	func testWithoutGetProofAColdStartWritesNoTable() throws {
+		let a = try keys(1)
+		chain.rows = [row(a[0], ip(1))]
+		chain.proofUnsupported = true
+		watch.pollNow(reason: "test")
+		XCTAssertTrue(table.isEmpty)
+		XCTAssertTrue(storeCalls.isEmpty)
+	}
+
 	// MARK: - Helpers
 
 	private static var cachedArmors: [String] = []
@@ -201,6 +222,7 @@ private final class GuardianChainStub {
 	var rows: [(domain: String, armor: String, ip: String)] = []
 	var failPageAt: Set<Int> = []
 	var proofFails = false
+	var proofUnsupported = false
 	var hangBlockNumber: TimeInterval?
 	private(set) var blockNumberCalls = 0
 	private(set) var blockTags: [String] = []
@@ -212,6 +234,7 @@ private final class GuardianChainStub {
 			if let hang = hangBlockNumber { Thread.sleep(forTimeInterval: hang) }
 			return .ok("0x" + String(head, radix: 16))
 		case "eth_getProof":
+			if proofUnsupported { return .unsupported }
 			if proofFails { return .failed }
 			let second = endpoint == BeamioGuardianNodeWatch.rpcs[1]
 			return .ok(["storageHash": second ? (secondRoot ?? primaryRoot) : primaryRoot])
