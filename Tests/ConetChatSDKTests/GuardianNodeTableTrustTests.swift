@@ -8,7 +8,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 	private typealias Node = BeamioChatPgpKeychain.SiNode
 	private typealias Row = (domain: String, armor: String, ip: String)
 
-	private var watch: BeamioGuardianNodeWatch { BeamioGuardianNodeWatch.shared }
+	private var watch: BeamioGuardianNodeWatch!
 	private var table: [Node] = []
 	private var storeCalls: [[Node]] = []
 	private var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -20,34 +20,34 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		storeCalls = []
 		now = Date(timeIntervalSince1970: 1_800_000_000)
 		chain = GuardianChainStub()
-		watch.resetState()
-		BeamioGuardianNodeWatch.clock = { [unowned self] in self.now }
-		BeamioGuardianNodeWatch.pageSize = 2
-		BeamioGuardianNodeWatch.retryPause = { _ in }
 		let stub = chain
-		BeamioGuardianNodeWatch.rpcTransport = { endpoint, method, params in stub.answer(endpoint, method, params) }
-		BeamioGuardianNodeWatch.tableLoad = { [unowned self] in self.table }
-		BeamioGuardianNodeWatch.tableStore = { [unowned self] nodes, _ in
-			self.storeCalls.append(nodes)
-			self.table = nodes
-			return true
-		}
-		BeamioGuardianNodeWatch.onRosterArrived = {}
-		BeamioGuardianNodeWatch.onNodesChanged = { _ in }
+		watch = BeamioGuardianNodeWatch(dependencies: .init(
+			clock: { [unowned self] in self.now },
+			defaults: BeamioMemoryDefaults(),
+			pageSize: 2,
+			retryPause: { _ in },
+			rpcTransport: { endpoint, method, params in stub.answer(endpoint, method, params) },
+			tableLoad: { [unowned self] in self.table },
+			tableStore: { [unowned self] nodes, _ in
+				self.storeCalls.append(nodes)
+				self.table = nodes
+				return true
+			},
+			onRosterArrived: {},
+			onNodesChanged: { _ in }
+		))
 	}
 
 	override func tearDown() {
 		chain.hangBlockNumber = nil
-		watch.resetState()
-		BeamioGuardianNodeWatch.clock = { Date() }
-		BeamioGuardianNodeWatch.pageSize = 100
-		BeamioGuardianNodeWatch.retryPause = { Thread.sleep(forTimeInterval: Double($0)) }
-		BeamioGuardianNodeWatch.rpcTransport = nil
-		BeamioGuardianNodeWatch.tableLoad = { BeamioChatPgpKeychain.loadSiNodes() }
-		BeamioGuardianNodeWatch.tableStore = { BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1) }
-		BeamioGuardianNodeWatch.onRosterArrived = { BeamioConetChatModule.rosterArrived() }
-		BeamioGuardianNodeWatch.onNodesChanged = { BeamioEntryPool.shared.nodesChanged(removed: $0) }
+		watch = nil
 		super.tearDown()
+	}
+
+	private func poll() {
+		let finished = expectation(description: "node table poll finished")
+		watch.kick { finished.fulfill() }
+		wait(for: [finished], timeout: 3)
 	}
 
 	// MARK: - Per-row checks
@@ -56,14 +56,14 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let keys = try keys(2)
 		let (a, b) = (keys[0], keys[1])
 		chain.rows = [row(a, ip(1)), (domain: keyID(a), armor: b, ip: ip(2))]
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.map(\.ip), [ip(1)], "a row whose key's keyID is not its domain must be dropped")
 	}
 
 	func testRowWithAnUnparseableArmorIsDropped() throws {
 		let a = try keys(1)[0]
 		chain.rows = [row(a, ip(1)), (domain: "0000000000000000", armor: "not a pgp key", ip: ip(2))]
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.map(\.ip), [ip(1)], "a row whose PGP field is not a key must be dropped")
 	}
 
@@ -73,7 +73,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let a = try keys(1)[0]
 		table = [node(a, ip(1)), node(a, ip(2)), node(a, ip(3))]
 		chain.rows = []
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.map(\.ip), [ip(1), ip(2), ip(3)], "an empty read must not replace the local table")
 		XCTAssertTrue(storeCalls.isEmpty, "an empty read must not reach the store")
 	}
@@ -82,10 +82,10 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let a = try keys(1)[0]
 		table = (1 ... 20).map { node(a, ip($0)) }
 		chain.rows = (101 ... 109).map { row(a, ip($0)) }
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.count, 20, "a drop below half of a 20+ table waits for a second read")
 		now = now.addingTimeInterval(21 * 60)
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.count, 9, "the same count again 20 minutes later is accepted")
 	}
 
@@ -94,7 +94,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		table = [node(a, ip(1)), node(a, ip(2)), node(a, ip(3))]
 		chain.rows = (11 ... 15).map { row(a, ip($0)) }
 		chain.failPageAt = [2]
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.map(\.ip), [ip(1), ip(2), ip(3)], "a page that fails voids the whole read")
 		XCTAssertTrue(storeCalls.isEmpty)
 	}
@@ -102,7 +102,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 	func testEveryPageIsReadAtTheSameBlock() throws {
 		let a = try keys(1)[0]
 		chain.rows = (11 ... 15).map { row(a, ip($0)) }
-		watch.pollNow(reason: "test")
+		poll()
 		let pinned = "0x" + String(chain.head - 2, radix: 16)
 		XCTAssertFalse(chain.blockTags.isEmpty)
 		XCTAssertTrue(chain.blockTags.allSatisfy { $0 == pinned }, "every page must be pinned to the same block (head - 2)")
@@ -113,7 +113,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let a = try keys(1)[0]
 		chain.rows = [row(a, ip(1)), row(a, ip(2))]
 		chain.secondRoot = "0x" + String(repeating: "2", count: 64)
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertTrue(table.isEmpty, "a storage root the second RPC does not confirm must not be stored")
 		XCTAssertTrue(storeCalls.isEmpty)
 	}
@@ -123,14 +123,14 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 	func testARelayKeyInTheTableIsPassedWithoutARefresh() throws {
 		let a = try keys(1)[0]
 		table = [node(a, ip(1))]
-		XCTAssertTrue(BeamioGuardianNodeWatch.relayKeyPasses(armor: a))
+		XCTAssertTrue(watch.relayKeyPasses(armor: a))
 		XCTAssertEqual(chain.blockNumberCalls, 0, "a hit must not refresh the table")
 	}
 
 	func testARelayKeyMissRefreshesOnceAndPassesAfterTheRefresh() throws {
 		let a = try keys(1)[0]
 		chain.rows = [row(a, ip(1))]
-		XCTAssertTrue(BeamioGuardianNodeWatch.relayKeyPasses(armor: a))
+		XCTAssertTrue(watch.relayKeyPasses(armor: a))
 		XCTAssertEqual(chain.blockNumberCalls, 1, "a miss refreshes the table once")
 		XCTAssertEqual(table.map(\.ip), [ip(1)])
 	}
@@ -139,7 +139,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let a = try keys(1)[0]
 		chain.rows = [row(a, ip(1))]
 		chain.proofFails = true
-		XCTAssertFalse(BeamioGuardianNodeWatch.relayKeyPasses(armor: a), "no table and a failed refresh is not a pass")
+		XCTAssertFalse(watch.relayKeyPasses(armor: a), "no table and a failed refresh is not a pass")
 		XCTAssertTrue(table.isEmpty)
 	}
 
@@ -148,7 +148,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let (a, b) = (keys[0], keys[1])
 		table = [node(a, ip(1))]
 		chain.rows = [row(a, ip(1))]
-		XCTAssertFalse(BeamioGuardianNodeWatch.relayKeyPasses(armor: b))
+		XCTAssertFalse(watch.relayKeyPasses(armor: b))
 		XCTAssertEqual(chain.blockNumberCalls, 1, "the miss is refreshed once before the answer")
 	}
 
@@ -157,7 +157,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		chain.rows = [row(a, ip(1))]
 		chain.hangBlockNumber = 9
 		let started = Date()
-		XCTAssertFalse(BeamioGuardianNodeWatch.relayKeyPasses(armor: a))
+		XCTAssertFalse(watch.relayKeyPasses(armor: a))
 		let waited = Date().timeIntervalSince(started)
 		XCTAssertGreaterThanOrEqual(waited, 7.5, "the check waits for the refresh up to 8 seconds")
 		XCTAssertLessThan(waited, 8.9, "the check does not wait past 8 seconds")
@@ -170,7 +170,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		table = [node(a[0], ip(1))]
 		chain.rows = [row(a[0], ip(1)), row(a[1], ip(2))]
 		chain.proofUnsupported = true
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertEqual(table.map(\.ip), [ip(1)], "a chain table is not written when eth_getProof is unavailable")
 		XCTAssertTrue(storeCalls.isEmpty)
 	}
@@ -179,7 +179,7 @@ final class GuardianNodeTableTrustTests: XCTestCase {
 		let a = try keys(1)
 		chain.rows = [row(a[0], ip(1))]
 		chain.proofUnsupported = true
-		watch.pollNow(reason: "test")
+		poll()
 		XCTAssertTrue(table.isEmpty)
 		XCTAssertTrue(storeCalls.isEmpty)
 	}

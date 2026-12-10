@@ -11,16 +11,17 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	private let callId = String(repeating: "a", count: 32)
 	private let sessionId = String(repeating: "b", count: 32)
 	private let now: Int64 = 1_796_256_001_000
+	private var nodeWatch: BeamioGuardianNodeWatch!
 
 	override func setUp() {
 		super.setUp()
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		BeamioVoiceV4CallStage.clear()
 	}
 
 	override func tearDown() {
 		BeamioVoiceV4CallStage.clear()
-		VoiceV4R7RelayFixture.uninstall()
+		nodeWatch = nil
 		super.tearDown()
 	}
 
@@ -69,7 +70,8 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	}
 
 	private func check(_ payload: String, from: String? = nil, to: String? = nil) -> String? {
-		BeamioVoiceV4OutgoingGuard.check(payload: payload, localEoa: from ?? local, targetEoa: to ?? target, nowMs: now)
+		BeamioVoiceV4OutgoingGuard.check(payload: payload, localEoa: from ?? local, targetEoa: to ?? target, nowMs: now,
+			guardianNodeWatch: nodeWatch)
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
@@ -182,7 +184,8 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 		let oid = try XCTUnwrap(offer["callId"] as? String)
 		let osid = try XCTUnwrap(offer["sessionId"] as? String)
 		let mid = created + 1_000
-		XCTAssertNil(BeamioVoiceV4OutgoingGuard.check(payload: json(offer), localEoa: dialer, targetEoa: callee, nowMs: mid))
+		XCTAssertNil(BeamioVoiceV4OutgoingGuard.check(payload: json(offer), localEoa: dialer, targetEoa: callee, nowMs: mid,
+			guardianNodeWatch: nodeWatch))
 		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: oid, sessionId: osid, nowMs: mid))
 	}
 

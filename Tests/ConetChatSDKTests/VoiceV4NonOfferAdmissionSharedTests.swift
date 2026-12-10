@@ -10,17 +10,20 @@ import XCTest
 /// The host_accept layer compares the verdict only: `BeamioVoiceV4.verifyAccept` returns Bool, so the vector's failureCode is not compared.
 final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 	static let expectedSHA256 = "6da48773d9fc8a8a13667a90a70d5c4e450c163cc3b3322d323b09f8f377e153"
+	private var nodeWatch: BeamioGuardianNodeWatch!
 
 	/// No temporary difference rows (D554d): the walk must agree case by case.
 	static let knownDifferences: [String: (ios: String, reason: String)] = [:]
 
 	override func setUp() {
 		super.setUp()
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		BeamioVoiceV4CallStage.clear()
 	}
 
 	override func tearDown() {
 		BeamioVoiceV4CallStage.clear()
+		nodeWatch = nil
 		super.tearDown()
 	}
 
@@ -73,7 +76,7 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				let expect = try XCTUnwrap(row["expect"] as? String, id)
 				let offer = try XCTUnwrap(row["offer"] as? [String: Any], id)
 				let accept = try XCTUnwrap(row["accept"] as? [String: Any], id)
-				let accepted = BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: localEoa, nowMs: nowMs)
+				let accepted = BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch)
 				if accepted != (expect == "accept") {
 					disagreeing[id] = accepted ? "accept" : "reject"
 				}

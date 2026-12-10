@@ -13,13 +13,11 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 
 	override func setUp() {
 		super.setUp()
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		BeamioVoiceV4CallStage.clear()
 	}
 
 	override func tearDown() {
 		BeamioVoiceV4CallStage.clear()
-		VoiceV4R7RelayFixture.uninstall()
 		super.tearDown()
 	}
 

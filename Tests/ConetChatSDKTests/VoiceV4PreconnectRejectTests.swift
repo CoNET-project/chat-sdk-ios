@@ -15,10 +15,11 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 	private let chain = CallKeyChainMock()
 	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
 	private var callerKey = CallKeySynthetic.singleSubkeyKey()
+	private var nodeWatch: BeamioGuardianNodeWatch!
 
 	override func setUp() {
 		super.setUp()
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		savedTransport = AddressPGPChain.transport
 		BeamioCallerKeyJudge.forgetVerdicts()
 		_ = BeamioCallKeyStore.remove(eoa: local)
@@ -38,7 +39,7 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		_ = BeamioCallKeyStore.remove(eoa: caller)
 		BeamioNativeAccountPointer.clear()
-		VoiceV4R7RelayFixture.uninstall()
+		nodeWatch = nil
 		super.tearDown()
 	}
 
@@ -83,7 +84,8 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 	) -> VoiceV4PreparedReject? {
 		let done = expectation(description: "prepared")
 		var result: VoiceV4PreparedReject?
-		BeamioConetChatModule.preparePreconnectReject(offer: offer, reason: reason, local: account ?? local, now: now ?? fixedNow) { value in
+		BeamioConetChatModule.preparePreconnectReject(offer: offer, reason: reason, local: account ?? local, now: now ?? fixedNow,
+			guardianNodeWatch: nodeWatch) { value in
 			XCTAssertTrue(Thread.isMainThread, "the completion must run on the main queue")
 			result = value
 			done.fulfill()
@@ -192,17 +194,17 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 	/// F-1: an offer that fails only the relay-key check still prepares declined / busy (A1-1).
 	/// An empty Guardian table makes the shared wire offer's relayArmor fail the check while the wire signature stays valid.
 	func testRelayKeyCheckFailureStillPreparesDeclinedAndBusy() throws {
-		VoiceV4R7RelayFixture.install([])
+		nodeWatch = VoiceV4R7RelayFixture.install([])
 		let offer = try sharedOffer()
 		let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
 		XCTAssertEqual(
-			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: local, nowMs: nowMs),
+			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: local, nowMs: nowMs, watcher: nodeWatch),
 			BeamioVoiceV4.relayKeyCheckFailed
 		)
 		XCTAssertNotNil(prepare(offer: offer, reason: "declined"), "relay_key_check_failed still seals declined")
 		XCTAssertNotNil(prepare(offer: offer, reason: "busy"), "relay_key_check_failed still seals busy")
 		// Restore the infrastructure table for any later assertions in this test method.
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 	}
 
 	func testAReasonOutsideTheClosedSetPreparesNothing() throws {

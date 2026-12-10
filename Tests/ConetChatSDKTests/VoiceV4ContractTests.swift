@@ -2,13 +2,15 @@ import XCTest
 @testable import ConetChatSDK
 
 final class VoiceV4ContractTests: XCTestCase {
+    private var nodeWatch: BeamioGuardianNodeWatch!
+
     override func setUpWithError() throws {
         try super.setUpWithError()
-        VoiceV4R7RelayFixture.install(try VoiceV4R7RelayFixture.infrastructureNodes())
+        nodeWatch = VoiceV4R7RelayFixture.install(try VoiceV4R7RelayFixture.infrastructureNodes())
     }
 
     override func tearDown() {
-        VoiceV4R7RelayFixture.uninstall()
+        nodeWatch = nil
         super.tearDown()
     }
 
@@ -44,10 +46,10 @@ final class VoiceV4ContractTests: XCTestCase {
         }
         let made = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { generation },
-            createdAt: now, nowMs: now, sign: sign)
+            createdAt: now, nowMs: now, sign: sign, watcher: nodeWatch)
         let accept = try XCTUnwrap(try made.get())
         XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer,
-            recipient: offer["from"] as! String, nowMs: now))
+            recipient: offer["from"] as! String, nowMs: now, watcher: nodeWatch))
         for role in ["ev", "eV"] {
             let channel = try XCTUnwrap(accept[role] as? [String: Any])
             XCTAssertEqual(Set(channel.keys).subtracting(["auth"]),
@@ -61,18 +63,18 @@ final class VoiceV4ContractTests: XCTestCase {
         duplicateSid["sid"] = ev["sid"]
         let collision = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: duplicateSid,
             callee: callee, generation: generation, currentGeneration: { generation },
-            createdAt: now, nowMs: now, sign: sign)
+            createdAt: now, nowMs: now, sign: sign, watcher: nodeWatch)
         if case .failure(.invalidChannels) = collision {} else { XCTFail("duplicate sid accepted") }
 
         var stale = generation
         let rejected = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
-            createdAt: now, nowMs: now, sign: sign)
+            createdAt: now, nowMs: now, sign: sign, watcher: nodeWatch)
         XCTAssertNoThrow(try rejected.get())
         stale = String(repeating: "b", count: 32)
         let old = BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
-            createdAt: now, nowMs: now, sign: sign)
+            createdAt: now, nowMs: now, sign: sign, watcher: nodeWatch)
         if case .failure(.staleGeneration) = old {} else { XCTFail("old generation accepted") }
         stale = generation
         var signCount = 0
@@ -80,7 +82,7 @@ final class VoiceV4ContractTests: XCTestCase {
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now, sign: { message in
                 signCount += 1; stale = String(repeating: "c", count: 32); return sign(message)
-            })
+            }, watcher: nodeWatch)
         if case .failure(.staleGeneration) = late {} else { XCTFail("generation changed during signing") }
         XCTAssertEqual(signCount, 1)
     }
@@ -97,7 +99,7 @@ final class VoiceV4ContractTests: XCTestCase {
         func check(_ bridged: [String: Any], _ accepted: [String: Any], _ active: String) -> Bool {
             BeamioVoiceV4.verifyReceivedAccept(originalOffer: original, bridgedOffer: bridged,
                 accept: accepted, localEoa: local, generation: generation,
-                currentGeneration: { active }, nowMs: 1_796_256_001_000)
+                currentGeneration: { active }, nowMs: 1_796_256_001_000, watcher: nodeWatch)
         }
         XCTAssertTrue(check(original, accept, generation))
         var changed = original
@@ -207,8 +209,8 @@ final class VoiceV4ContractTests: XCTestCase {
         }
         XCTAssertEqual(BeamioVoiceV4.offerCanonical(offer), (crypto["offer"] as? [String: Any])?["canonical"] as? String)
         XCTAssertEqual(BeamioVoiceV4.acceptCanonical(accept, offer: offer), (crypto["accept"] as? [String: Any])?["canonical"] as? String)
-        XCTAssertTrue(BeamioVoiceV4.verifyOffer(offer, recipient: offer["to"] as! String, nowMs: 1_796_256_000_000))
-        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
+        XCTAssertTrue(BeamioVoiceV4.verifyOffer(offer, recipient: offer["to"] as! String, nowMs: 1_796_256_000_000, watcher: nodeWatch))
+        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000, watcher: nodeWatch))
     }
 
     func testWireMutationsFailClosed() throws {
@@ -218,7 +220,7 @@ final class VoiceV4ContractTests: XCTestCase {
         let recipient = offer["to"] as! String
         func rejected(_ mutate: (inout [String: Any]) -> Void) {
             var candidate = offer; mutate(&candidate)
-            XCTAssertFalse(BeamioVoiceV4.verifyOffer(candidate, recipient: recipient, nowMs: 1_796_256_000_000))
+            XCTAssertFalse(BeamioVoiceV4.verifyOffer(candidate, recipient: recipient, nowMs: 1_796_256_000_000, watcher: nodeWatch))
         }
         rejected { $0.removeValue(forKey: "proto") }
         rejected { $0["proto"] = 3 }
@@ -231,12 +233,12 @@ final class VoiceV4ContractTests: XCTestCase {
         rejected { var c = $0["cv"] as! [String: Any]; c["tempPgpFpr"] = String(repeating: "0", count: 40); $0["cv"] = c }
         rejected { var c = $0["cv"] as! [String: Any]; var a = c["auth"] as! [String: Any]; a["tempPgpFpr"] = "x"; c["auth"] = a; $0["cv"] = c }
         var wrong = accept; wrong["payer"] = recipient
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000, watcher: nodeWatch))
         wrong = accept
         var eV = wrong["eV"] as! [String: Any]
         eV["sid"] = (wrong["ev"] as! [String: Any])["sid"]
         wrong["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(wrong, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000, watcher: nodeWatch))
     }
 
     func testMailboxGuardUsesV4SchemaAndLimit() throws {
@@ -248,7 +250,7 @@ final class VoiceV4ContractTests: XCTestCase {
         var old = offer; old["proto"] = 3
         let oldText = String(data: try JSONSerialization.data(withJSONObject: old), encoding: .utf8)!
         XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(oldText))
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(old, recipient: offer["to"] as! String, nowMs: 1_796_256_001_000))
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(old, recipient: offer["to"] as! String, nowMs: 1_796_256_001_000, watcher: nodeWatch))
         var oversized = offer; oversized["codec"] = String(repeating: "a", count: 16_385)
         XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(String(data: try JSONSerialization.data(withJSONObject: oversized), encoding: .utf8)!))
     }
@@ -479,11 +481,11 @@ final class VoiceV4ContractTests: XCTestCase {
         let recipient = offer["to"] as! String
         func badOffer(_ mutate: (inout [String: Any]) -> Void, now: Int64 = 1_796_256_000_000) {
             var candidate = offer; mutate(&candidate)
-            XCTAssertFalse(BeamioVoiceV4.verifyOffer(candidate, recipient: recipient, nowMs: now))
+            XCTAssertFalse(BeamioVoiceV4.verifyOffer(candidate, recipient: recipient, nowMs: now, watcher: nodeWatch))
         }
         badOffer { var cv = $0["cv"] as! [String: Any]; cv["auth"] = ($0["cV"] as! [String: Any])["auth"]; $0["cv"] = cv }
         badOffer { var cv = $0["cv"] as! [String: Any]; var auth = cv["auth"] as! [String: Any]; auth["from"] = recipient; cv["auth"] = auth; $0["cv"] = cv }
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: recipient, nowMs: 1_796_256_900_001))
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: recipient, nowMs: 1_796_256_900_001, watcher: nodeWatch))
         badOffer { var cv = $0["cv"] as! [String: Any]; var auth = cv["auth"] as! [String: Any]; auth["validUntil"] = 1_796_256_900_001; cv["auth"] = auth; $0["cv"] = cv }
         badOffer { var cv = $0["cv"] as! [String: Any]; cv["tempPgpArmor"] = ($0["cV"] as! [String: Any])["tempPgpArmor"]; $0["cv"] = cv }
         badOffer { var cv = $0["cv"] as! [String: Any]; cv["key"] = ($0["cV"] as! [String: Any])["key"]; $0["cv"] = cv }
@@ -492,7 +494,7 @@ final class VoiceV4ContractTests: XCTestCase {
         var eV = bad["eV"] as! [String: Any]
         eV.removeValue(forKey: "relayArmor")
         bad["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(bad, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(bad, offer: offer, recipient: offer["from"] as! String, nowMs: 1_796_256_001_000, watcher: nodeWatch))
     }
 
     func testPgpCrossLanguagePublicVectorsAndMediaHeader() throws {

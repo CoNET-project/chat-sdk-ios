@@ -10,10 +10,11 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
     private var caller: String { BeamioNativeEthSigner.address(privateKey: callerKey)!.lowercased() }
     private var callee: String { BeamioNativeEthSigner.address(privateKey: calleeKey)!.lowercased() }
     private var defaultStore: BeamioChatPgpKeyStoring!
+    private var nodeWatch: BeamioGuardianNodeWatch!
 
     override func setUp() {
         super.setUp()
-        VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+        nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
         defaultStore = BeamioChatPgpKeychain.keyStore
         BeamioChatPgpKeychain.keyStore = MemoryBeamioChatPgpKeyStore()
     }
@@ -22,7 +23,7 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
         BeamioChatPgpKeychain.keyStore = defaultStore
         BeamioVoiceV4CallStage.clear()
-        VoiceV4R7RelayFixture.uninstall()
+        nodeWatch = nil
         super.tearDown()
     }
 
@@ -119,15 +120,15 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
 
     func testOfferRelayInTheTableIsAccepted() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
-        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs))
-        XCTAssertTrue(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs))
+        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch))
+        XCTAssertTrue(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testOfferRelayOutsideTheTableIsRefusedWithTheCheckValue() throws {
         let outside = try outsideArmor("relay check outside table").publicArmor
         let offer = try offer(cvArmor: outside, cVArmor: try tableArmor(1))
-        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed")
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs))
+        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed")
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testOfferRelayEqualToTheCalleesOwnMailboxIsRefused() throws {
@@ -138,7 +139,7 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
                                                     routePublicKeyArmor: mailbox, entryDomains: [], siNodes: [], mailboxIp: "", eoa: callee)
         XCTAssertTrue(BeamioChatPgpKeychain.save(secrets))
         let offer = try offer(cvArmor: mailbox, cVArmor: try tableArmor(1))
-        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed")
+        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed")
     }
 
     func testOfferRelayEqualToPeersMailboxFromSetRoutesIsRefused() throws {
@@ -147,8 +148,8 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
         try installPeerRoute(eoa: caller, routerArmor: peerMailbox)
         let offer = try offer(cvArmor: peerMailbox, cVArmor: try tableArmor(1))
-        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed")
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs))
+        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed")
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testOfferWithoutPeerRouteKeepsTableRelayAccepted() throws {
@@ -156,7 +157,7 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
         BeamioConetChatModule.currentSessionForTests()?.routes = []
         let offer = try offer(cvArmor: try tableArmor(0), cVArmor: try tableArmor(1))
-        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs))
+        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testOfferRelayFormatFailuresAreCheckFailures() throws {
@@ -173,7 +174,7 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         ]
         for (label, armor) in cases {
             let offer = try offer(cvArmor: armor, cVArmor: try tableArmor(1))
-            XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed", label)
+            XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed", label)
         }
     }
 
@@ -198,14 +199,14 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
     func testAcceptRelayInTheTableIsAccepted() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let accept = try accept(for: offer, evArmor: tableArmor(2), eVArmor: tableArmor(3))
-        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testAcceptRelayOutsideTheTableIsRefused() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let outside = try outsideArmor("accept relay outside table").publicArmor
         let accept = try accept(for: offer, evArmor: outside, eVArmor: try tableArmor(3))
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testAcceptRelayEqualToPeersMailboxFromSetRoutesIsRefused() throws {
@@ -215,14 +216,14 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         try installPeerRoute(eoa: callee, routerArmor: peerMailbox)
         let offer = try offer(cvArmor: try tableArmor(0), cVArmor: try tableArmor(1))
         let accept = try accept(for: offer, evArmor: peerMailbox, eVArmor: try tableArmor(3))
-        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs), "relay_key_check_failed")
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed")
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testAcceptRelayFormatFailureIsRefused() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let accept = try accept(for: offer, evArmor: "not a key", eVArmor: try tableArmor(3))
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
     }
 
     // MARK: - Failure values (A1-2)
@@ -231,20 +232,20 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let outside = try outsideArmor("accept value outside table").publicArmor
         let accept = try accept(for: offer, evArmor: outside, eVArmor: try tableArmor(3))
-        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs), "relay_key_check_failed")
+        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch), "relay_key_check_failed")
     }
 
     func testAcceptWithRelaysInTheTableHasNoFailureCode() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let accept = try accept(for: offer, evArmor: tableArmor(2), eVArmor: tableArmor(3))
-        XCTAssertNil(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs))
+        XCTAssertNil(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
     }
 
     func testAForgedAcceptSignatureIsNotARelayCheckFailure() throws {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         var accept = try accept(for: offer, evArmor: try outsideArmor("forged accept").publicArmor, eVArmor: try tableArmor(3))
         accept["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(privateKey: callerKey, message: "forged"))
-        let code = BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs)
+        let code = BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch)
         XCTAssertNotNil(code, "a refused accept carries a value")
         XCTAssertNotEqual(code, "relay_key_check_failed", "a signature failure is a silent drop, not the check value")
     }

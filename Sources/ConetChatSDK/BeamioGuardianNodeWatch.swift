@@ -19,7 +19,31 @@ import Foundation
 /// Polls only while the SDK is active (driven by `BeamioEntryPool`'s refresh).
 /// Public RPC only: no wallet, no signature.
 public final class BeamioGuardianNodeWatch {
-	public static let shared = BeamioGuardianNodeWatch()
+	public static let shared = BeamioGuardianNodeWatch(dependencies: .live)
+
+	struct Dependencies {
+		let clock: () -> Date
+		let defaults: BeamioDefaultsStoring
+		let pageSize: Int
+		let retryPause: (Int) -> Void
+		let rpcTransport: ((_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult)?
+		let tableLoad: () -> [BeamioChatPgpKeychain.SiNode]
+		let tableStore: (_ nodes: [BeamioChatPgpKeychain.SiNode], _ mailboxIp: String?) -> Bool
+		let onRosterArrived: () -> Void
+		let onNodesChanged: (Set<String>) -> Void
+
+		static let live = Dependencies(
+			clock: { Date() },
+			defaults: BeamioDefaults.standard,
+			pageSize: 100,
+			retryPause: { Thread.sleep(forTimeInterval: Double($0)) },
+			rpcTransport: nil,
+			tableLoad: { BeamioChatPgpKeychain.loadSiNodes() },
+			tableStore: { BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1) },
+			onRosterArrived: { BeamioConetChatModule.rosterArrived() },
+			onNodesChanged: { BeamioEntryPool.shared.nodesChanged(removed: $0) }
+		)
+	}
 
 	static let contract = "0xBC6b53065b5647261396d002bDBA0d3396E0722f"
 	static let getAllNodesSelector = "4272c81e"  // getAllNodes(uint256,uint256)
@@ -34,20 +58,10 @@ public final class BeamioGuardianNodeWatch {
 	static let failBackoffMax: TimeInterval = 15 * 60
 	static let shrinkConfirm: TimeInterval = 20 * 60
 
-	// Test seams: production values are the defaults. Internal only; tests replace them.
-	static var clock: () -> Date = { Date() }
-	static var pageSize = 100
-	static var retryPause: (Int) -> Void = { Thread.sleep(forTimeInterval: Double($0)) }
-	static var rpcTransport: ((_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult)?
-	static var tableLoad: () -> [BeamioChatPgpKeychain.SiNode] = { BeamioChatPgpKeychain.loadSiNodes() }
-	static var tableStore: (_ nodes: [BeamioChatPgpKeychain.SiNode], _ mailboxIp: String?) -> Bool = {
-		BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1)
-	}
-	static var onRosterArrived: () -> Void = { BeamioConetChatModule.rosterArrived() }
-	static var onNodesChanged: (Set<String>) -> Void = { BeamioEntryPool.shared.nodesChanged(removed: $0) }
+	private let dependencies: Dependencies
 
 	private let queue = DispatchQueue(label: "beamio.guardian.watch")
-	private let defaults = BeamioDefaults.standard
+	private var defaults: BeamioDefaultsStoring { dependencies.defaults }
 	private let keyRoot = "beamio.guardian.storageRoot"
 	private let keyBlock = "beamio.guardian.block"
 	private let keyBuiltAt = "beamio.guardian.builtAt"
@@ -62,31 +76,42 @@ public final class BeamioGuardianNodeWatch {
 	private var proofUnsupported = false
 	private var pendingShrink: (count: Int, firstSeen: Date)?
 
-	private init() {}
+	init(dependencies: Dependencies) {
+		self.dependencies = dependencies
+	}
+
+	func now() -> Date { dependencies.clock() }
 
 	/// Called from the entry pool's refresh while the SDK is active.
 	func tick() {
 		queue.async { [weak self] in
 			guard let self else { return }
-			if Self.clock().timeIntervalSince(self.lastPoll) >= Self.pollInterval { self.poll(reason: "poll") }
+			if self.dependencies.clock().timeIntervalSince(self.lastPoll) >= Self.pollInterval { self.poll(reason: "poll") }
 		}
 	}
 
 	/// Launch, foreground, push wake: check now (full read at once when no table is cached).
 	public func kick() {
-		queue.async { [weak self] in self?.poll(reason: "kick") }
+		kick(completion: {})
+	}
+
+	func kick(completion: @escaping () -> Void) {
+		queue.async { [weak self] in
+			self?.poll(reason: "kick")
+			completion()
+		}
 	}
 
 	/// On `queue`.
 	private func poll(reason: String) {
-		guard !running, Self.clock() >= notBefore else { return }
+		guard !running, dependencies.clock() >= notBefore else { return }
 		running = true
-		lastPoll = Self.clock()
+		lastPoll = dependencies.clock()
 		defer { running = false }
 
 		guard let head = blockNumber() else { return fail("blockNumber") }
 		let target = max(0, head - Self.confirmations)
-		let cached = Self.tableLoad()
+		let cached = dependencies.tableLoad()
 		let builtRoot = defaults.string(forKey: keyRoot) ?? ""
 		let builtBlock = defaults.integer(forKey: keyBlock)
 		let builtAt = Date(timeIntervalSince1970: defaults.double(forKey: keyBuiltAt))
@@ -120,7 +145,7 @@ public final class BeamioGuardianNodeWatch {
 				return fail("logs")
 			}
 		}
-		if !changed, Self.clock().timeIntervalSince(builtAt) > Self.forceFullReadInterval {
+		if !changed, dependencies.clock().timeIntervalSince(builtAt) > Self.forceFullReadInterval {
 			changed = true
 			why = "daily read"
 			}
@@ -140,9 +165,9 @@ public final class BeamioGuardianNodeWatch {
 			NSLog("[BeamioGuardian] table refused: eth_getProof unavailable")
 			return
 		}
-		if Self.clock().timeIntervalSince(lastFullRead) < Self.minFullReadInterval, !cached.isEmpty { return }
+		if dependencies.clock().timeIntervalSince(lastFullRead) < Self.minFullReadInterval, !cached.isEmpty { return }
 
-		lastFullRead = Self.clock()
+		lastFullRead = dependencies.clock()
 		guard let rows = readAll(at: target) else { return fail("getAllNodes") }
 		if let refusal = shrinkRefusal(before: cached.count, after: rows.count) {
 			NSLog("[BeamioGuardian] table refused: %@", refusal)
@@ -152,14 +177,14 @@ public final class BeamioGuardianNodeWatch {
 		if !root.isEmpty, crossCheckedRoot(at: target) != root { return fail("cross-check") }
 		let nodes = rows.map(\.node)
 		let mailbox = matchMailbox(rows)
-		guard Self.tableStore(nodes, mailbox) else { return fail("store") }
+		guard dependencies.tableStore(nodes, mailbox) else { return fail("store") }
  // A listen that waits for a roster (addendum-4, roster hold) starts now, and a session without nodes takes them.
-		Self.onRosterArrived()
+		dependencies.onRosterArrived()
 		defaults.set(true, forKey: keyNodeKeys)
 		if root.isEmpty, !proofUnsupported, case .value(let r) = storageRoot(at: target) { root = r }
 		defaults.set(root, forKey: keyRoot)
 		defaults.set(target, forKey: keyBlock)
-		defaults.set(Self.clock().timeIntervalSince1970, forKey: keyBuiltAt)
+		defaults.set(dependencies.clock().timeIntervalSince1970, forKey: keyBuiltAt)
 		failures = 0
 		let before = Set(cached.map(\.ip))
 		let after = Set(nodes.map(\.ip))
@@ -169,67 +194,51 @@ public final class BeamioGuardianNodeWatch {
 			reason, why, target, nodes.count, after.subtracting(before).count, removed.count,
 			mailbox == nil ? "unchanged" : "matched"
 		)
-		Self.onNodesChanged(removed)
+		dependencies.onNodesChanged(removed)
 	}
 
 	private func fail(_ what: String) {
 		failures += 1
 		let backoff = min(Self.failBackoffMax, Self.failBackoffBase * pow(2, Double(failures - 1)))
-		notBefore = Self.clock().addingTimeInterval(backoff)
+		notBefore = dependencies.clock().addingTimeInterval(backoff)
 		NSLog("[BeamioGuardian] %@ failed; retry in %.0fs", what, backoff)
-	}
-
-	/// Clears the check state, in memory and the stored marks.
-	/// Test-only seam kept intentionally: production never calls this; unit tests reset
-	/// the singleton between cases without a second public API.
-	func resetState() {
-		queue.sync {
-			lastPoll = .distantPast
-			lastFullRead = .distantPast
-			failures = 0
-			notBefore = .distantPast
-			proofUnsupported = false
-			pendingShrink = nil
-		}
-		for key in [keyRoot, keyBlock, keyBuiltAt, keyNodeKeys] { defaults.removeObject(forKey: key) }
-	}
-
-	/// One poll, run to its end on the queue before returning.
-	/// Test-only seam kept intentionally: production never calls this; unit tests drive
-	/// a synchronous refresh without exposing a host-facing API.
-	func pollNow(reason: String) {
-		queue.sync { poll(reason: reason) }
 	}
 
 	/// Relay-key check (internal). Is the armor's encryption-subkey keyID a qualified row of the current node table?
 	/// A miss refreshes the table once and waits at most 8 seconds for that refresh, then judges again. The call blocks, so it must
 	/// not run on the watcher's queue. Offer/accept verification routes through `BeamioVoiceV4.offerRelayKeyCheckPasses` /
 	/// `acceptRelayKeyCheckPasses`, which call this after the format gate.
-	static func relayKeyPasses(armor: String) -> Bool {
+	func relayKeyPasses(armor: String) -> Bool {
 		guard let keyID = keyIDHex(armor: armor) else { return false }
 		if qualifiedRowExists(keyID) { return true }
-		shared.refreshOnDemand(timeout: 8)
+		refreshOnDemand(timeout: 8)
 		return qualifiedRowExists(keyID)
 	}
 
+	static func relayKeyPasses(armor: String) -> Bool { shared.relayKeyPasses(armor: armor) }
+
 	/// The stored table holds a row whose domain is `keyID` and that still passes the row check.
-	private static func qualifiedRowExists(_ keyID: String) -> Bool {
-		tableLoad().contains { $0.domain.lowercased() == keyID && rowQualifies(domain: $0.domain, armor: $0.armoredPublicKey) }
+	private func qualifiedRowExists(_ keyID: String) -> Bool {
+		dependencies.tableLoad().contains { $0.domain.lowercased() == keyID && rowQualifies(domain: $0.domain, armor: $0.armoredPublicKey) }
 	}
 
 	/// The key ID of an armor: the last 16 hex digits of its one encryption subkey's v4 fingerprint (the chain writes it as `domain`).
-	static func keyIDHex(armor: String) -> String? {
-		guard let fp = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor, now: Self.clock()), fp.count == 40 else { return nil }
+	func keyIDHex(armor: String) -> String? {
+		guard let fp = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor, now: dependencies.clock()), fp.count == 40 else { return nil }
 		return String(fp.suffix(16))
 	}
 
+	static func keyIDHex(armor: String) -> String? { shared.keyIDHex(armor: armor) }
+
 	/// A chain row is kept only when its domain is a host label, the armor passes the five-item relay format check,
 	/// and its PGP key has one usable encryption subkey whose keyID is the domain.
-	static func rowQualifies(domain: String, armor: String) -> Bool {
+	func rowQualifies(domain: String, armor: String) -> Bool {
 		let d = domain.lowercased()
-		guard isHostLabel(d), BeamioVoiceV4.relayArmorFormatOK(armor), let id = keyIDHex(armor: armor) else { return false }
+		guard Self.isHostLabel(d), BeamioVoiceV4.relayArmorFormatOK(armor, now: dependencies.clock()), let id = keyIDHex(armor: armor) else { return false }
 		return id == d
 	}
+
+	static func rowQualifies(domain: String, armor: String) -> Bool { shared.rowQualifies(domain: domain, armor: armor) }
 
 	/// A DNS-style label: letters and digits, hyphens inside, 1 to 63 characters.
 	static func isHostLabel(_ s: String) -> Bool {
@@ -258,13 +267,13 @@ public final class BeamioGuardianNodeWatch {
 			return nil
 		}
 		if let p = pendingShrink, p.count == after {
-			if Self.clock().timeIntervalSince(p.firstSeen) >= Self.shrinkConfirm {
+			if dependencies.clock().timeIntervalSince(p.firstSeen) >= Self.shrinkConfirm {
 				pendingShrink = nil
 				return nil
 			}
 			return "shrink \(before)→\(after) awaiting confirmation"
 		}
-		pendingShrink = (after, Self.clock())
+		pendingShrink = (after, dependencies.clock())
 		return "shrink \(before)→\(after); needs a second read in 20 min"
 	}
 
@@ -311,7 +320,7 @@ public final class BeamioGuardianNodeWatch {
 
 	/// One call to one endpoint: the test transport when one is installed, else the network.
 	private func rpcOn(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
-		Self.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
+		dependencies.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
 	}
 
 	/// Fallback detector: any contract log, or (short ranges) any tx to the contract.
@@ -356,7 +365,7 @@ public final class BeamioGuardianNodeWatch {
 		for _ in 0 ..< 100 {
 			var page: (count: Int, rows: [Row])?
 			for attempt in 1 ... 3 {
-				let data = "0x" + Self.getAllNodesSelector + hex256(start) + hex256(Self.pageSize)
+				let data = "0x" + Self.getAllNodesSelector + hex256(start) + hex256(dependencies.pageSize)
 				if case .ok(let any) = rpc("eth_call", [["to": Self.contract, "data": data], hexQuantity(block)]),
 				   let hex = any as? String,
 				   let blob = Data(hexString: String(hex.dropFirst(2))),
@@ -364,12 +373,12 @@ public final class BeamioGuardianNodeWatch {
 					page = decoded
 					break
 				}
-				Self.retryPause(attempt)
+				dependencies.retryPause(attempt)
 			}
 			guard let decoded = page else { return nil }
 			if decoded.count == 0 { return all }
 			for r in decoded.rows where seen.insert(r.node.ip).inserted { all.append(r) }
-			if decoded.count < Self.pageSize { return all }
+			if decoded.count < dependencies.pageSize { return all }
 			start += decoded.count
 		}
 		return nil
@@ -444,7 +453,7 @@ public final class BeamioGuardianNodeWatch {
 			let domain = String(pgpKey.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
 			// The row's PGP key is the entry key: it stays with the node, or the senders have nothing to wrap to.
 			let nodeArmor = armorFromBase64(pgp)
-			guard Self.rowQualifies(domain: domain, armor: nodeArmor) else { continue }
+			guard rowQualifies(domain: domain, armor: nodeArmor) else { continue }
 			guard let ip = BeamioSiCipherPost.normalizeIp(ipRaw) else { continue }
 			let regionTrim = String(region.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
 			out.append(Row(node: .init(ip: ip, domain: domain, region: regionTrim, armoredPublicKey: nodeArmor), armor: nodeArmor))

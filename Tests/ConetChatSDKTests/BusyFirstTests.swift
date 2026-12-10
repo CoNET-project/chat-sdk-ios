@@ -24,6 +24,7 @@ final class BusyFirstTests: XCTestCase {
 	private var verdicts: [String] = []
 	private var offerTemplate: [String: Any] = [:]
 	private var hashCount = 0
+	private var nodeWatch: BeamioGuardianNodeWatch!
 
 	override func setUp() {
 		super.setUp()
@@ -46,7 +47,7 @@ final class BusyFirstTests: XCTestCase {
 		_ = BeamioConetChatInboxStore.clear()
 		BeamioVoiceV4CallStage.clear()
 		_ = BeamioConetChatCallLedger.clear()
-		if routing { VoiceV4R7RelayFixture.uninstall() }
+		if routing { nodeWatch = nil }
 		routing = false
 		super.tearDown()
 	}
@@ -464,7 +465,7 @@ final class BusyFirstTests: XCTestCase {
 	/// Installs the chain mock and the verdict recorder, as the listen-path tests do, and loads the shared positive offer.
 	private func prepareRouting() throws {
 		routing = true
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		chain.install()
 		chain.readable = true
 		chain.exists = false
@@ -513,7 +514,7 @@ final class BusyFirstTests: XCTestCase {
 		BeamioConetChatModule.routeVerifiedFrame(
 			session: s, plaintext: plaintext, from: sender, armorHash: hash,
 			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\(hashCount)\n-----END PGP MESSAGE-----", viaDomain: "d",
-			generation: BeamioInboxIO.generation, nowMs: nowMs
+			generation: BeamioInboxIO.generation, nowMs: nowMs, guardianNodeWatch: nodeWatch
 		)
 		return hash
 	}

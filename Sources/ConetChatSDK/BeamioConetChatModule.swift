@@ -5416,7 +5416,7 @@ public enum BeamioConetChatModule {
 	/// The routing of a verified frame after the outer signature: the whole-line guard, the admission, then the accept path. Internal for the tests.
 	static func routeVerifiedFrame(
 		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String,
-		generation gen: Int, nowMs: Int64
+		generation gen: Int, nowMs: Int64, guardianNodeWatch: BeamioGuardianNodeWatch = .shared
 	) {
 		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
 		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
@@ -5427,7 +5427,8 @@ public enum BeamioConetChatModule {
 			// Any other admitted offer is judged before the page sees it: only a passing verdict is handed over.
 			guard let callId = hit.object["callId"] as? String, let sessionId = hit.object["sessionId"] as? String else {
 				judgeAdmittedOffer(
-					session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+					session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit,
+					guardianNodeWatch: guardianNodeWatch
 				)
 				return
 			}
@@ -5445,7 +5446,8 @@ public enum BeamioConetChatModule {
 				},
 				judge: {
 					judgeAdmittedOffer(
-						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit,
+						guardianNodeWatch: guardianNodeWatch
 					)
 				}
 			)
@@ -5461,7 +5463,7 @@ public enum BeamioConetChatModule {
 	/// delivers the offer as silentBusy so the host can run A1-1 declined. A frame that is not handed over is neither stored nor acked here.
 	private static func judgeAdmittedOffer(
 		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String, generation gen: Int,
-		hit: BeamioConetChatCallSignal.Hit
+		hit: BeamioConetChatCallSignal.Hit, guardianNodeWatch: BeamioGuardianNodeWatch
 	) {
 		guard let callId = hit.object["callId"] as? String, let sessionId = hit.object["sessionId"] as? String else { return }
 		let expiresAt = (hit.object["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
@@ -5474,7 +5476,7 @@ public enum BeamioConetChatModule {
 			announceCallKeyVerdict(verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: createdAt)
 			guard verdict.passes else { return }
 			DispatchQueue.global(qos: .userInitiated).async {
-				let relayOk = BeamioVoiceV4.offerRelayKeyCheckPasses(hit.object, recipient: s.eoa)
+				let relayOk = BeamioVoiceV4.offerRelayKeyCheckPasses(hit.object, recipient: s.eoa, watcher: guardianNodeWatch)
 				DispatchQueue.main.async {
 					guard gen == BeamioInboxIO.generation else { return }
 					guard relayOk else {

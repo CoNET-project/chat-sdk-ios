@@ -2,9 +2,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// Shared stub for the r7 relay checks: the infrastructure node table is the vector rows of wire/infra-node-table.json,
-/// loaded through the table seam, and the chain transport answers nothing, so an on-demand refresh cannot reach a network.
-/// Callers install it in setUp and call `uninstall` in tearDown.
+/// Constructor-injected test watcher for r7 relay checks. No shared product state is changed.
 enum VoiceV4R7RelayFixture {
     typealias Node = BeamioChatPgpKeychain.SiNode
 
@@ -25,21 +23,17 @@ enum VoiceV4R7RelayFixture {
         }
     }
 
-    static func install(_ nodes: [Node]) {
-        BeamioGuardianNodeWatch.shared.resetState()
-        BeamioGuardianNodeWatch.tableLoad = { nodes }
-        BeamioGuardianNodeWatch.tableStore = { _, _ in true }
-        BeamioGuardianNodeWatch.rpcTransport = { _, _, _ in .failed }
-        BeamioGuardianNodeWatch.onRosterArrived = {}
-        BeamioGuardianNodeWatch.onNodesChanged = { _ in }
-    }
-
-    static func uninstall() {
-        BeamioGuardianNodeWatch.shared.resetState()
-        BeamioGuardianNodeWatch.rpcTransport = nil
-        BeamioGuardianNodeWatch.tableLoad = { BeamioChatPgpKeychain.loadSiNodes() }
-        BeamioGuardianNodeWatch.tableStore = { BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1) }
-        BeamioGuardianNodeWatch.onRosterArrived = { BeamioConetChatModule.rosterArrived() }
-        BeamioGuardianNodeWatch.onNodesChanged = { BeamioEntryPool.shared.nodesChanged(removed: $0) }
+    static func install(_ nodes: [Node]) -> BeamioGuardianNodeWatch {
+        BeamioGuardianNodeWatch(dependencies: .init(
+            clock: { Date() },
+            defaults: BeamioMemoryDefaults(),
+            pageSize: 100,
+            retryPause: { _ in },
+            rpcTransport: { _, _, _ in .failed },
+            tableLoad: { nodes },
+            tableStore: { _, _ in true },
+            onRosterArrived: {},
+            onNodesChanged: { _ in }
+        ))
     }
 }

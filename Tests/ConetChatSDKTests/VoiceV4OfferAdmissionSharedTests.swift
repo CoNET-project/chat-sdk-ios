@@ -7,17 +7,18 @@ import XCTest
 /// Bytes must stay identical (sha256 `a31a96a0…26bf985`). Assert accept/reject, and when
 /// `failureCode` is present assert the same early code as Android (/).
 final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
+	private var nodeWatch: BeamioGuardianNodeWatch!
 	static let expectedSHA256 =
 		"a31a96a0692434dd02d9731ebbf2efbeaa2243be96a88b13c4d1379aa26bf985"
 
 	override func setUp() {
 		super.setUp()
 		// Shared positive offers carry cv/cV.relayArmor; seed the infra table like Android VoiceV4RelayTestFixtures.
-		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 	}
 
 	override func tearDown() {
-		VoiceV4R7RelayFixture.uninstall()
+		nodeWatch = nil
 		super.tearDown()
 	}
 
@@ -60,7 +61,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 			let id = try XCTUnwrap(caseRow["id"] as? String)
 			let expect = try XCTUnwrap(caseRow["expect"] as? String)
 			let offer = try XCTUnwrap(caseRow["offer"] as? [String: Any])
-			let code = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs)
+			let code = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch)
 			let ok = code == nil
 			switch expect {
 			case "accept":
@@ -84,11 +85,11 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		offer["codec"] = "opus\n"
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "codec")
+		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "codec")
 		offer["codec"] = "opus\r"
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "codec")
+		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "codec")
 		offer["codec"] = "opus"
-		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs))
+		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch))
 	}
 
 	/// Envelope wrapper around an offer body so `admitsVerifiedVoiceInbound` / CallSignal can classify it.
@@ -113,7 +114,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		let claimedFrom = try XCTUnwrap(offer["from"] as? String)
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "signature")
+		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "signature")
 		let line = try envelopePlaintext(offer: offer, recoveredFrom: claimedFrom)
 		XCTAssertFalse(
 			BeamioConetChatModule.admitsVerifiedVoiceInbound(
@@ -131,7 +132,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		let claimedFrom = try XCTUnwrap(offer["from"] as? String)
-		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs))
+		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch))
 		let line = try envelopePlaintext(offer: offer, recoveredFrom: claimedFrom)
 		XCTAssertTrue(
 			BeamioConetChatModule.admitsVerifiedVoiceInbound(
@@ -150,7 +151,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		XCTAssertEqual(offer["callId"] as? String, offer["sessionId"] as? String)
 		// Must fail as identity *before* signature — shared vector keeps a positive sig.
 		XCTAssertEqual(
-			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs),
+			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch),
 			"identity"
 		)
 	}
