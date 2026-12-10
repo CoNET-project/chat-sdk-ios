@@ -452,14 +452,29 @@ public final class BeamioGuardianNodeWatch {
 		return rows.first { normalizeArmor($0.armor) == route }?.node.ip
 	}
 
-	private func armorFromBase64(_ raw: String) -> String {
-		var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-			.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-		while s.count % 4 != 0 { s += "=" }
-		guard let data = Data(base64Encoded: s, options: [.ignoreUnknownCharacters]),
+	/// Decodes one GuardianNodesInfoV6 `PGP` / encodedKey field to OpenPGP armor text
+	/// (CONTRACT-V4 encodedKeyDecode / B6 §3 rule 15 / A3-15). Empty means this row alone is dropped.
+	/// ① strip whitespace ② if length mod 4 equals 1, drop the last character ③ RFC 4648 standard alphabet
+	/// strict decode (trailing `=` pad allowed; non-canonical rejected) ④ reject URL-safe `-`/`_` and other illegal cases.
+	static func decodeEncodedKey(_ raw: String) -> String {
+		var s = raw.components(separatedBy: .whitespacesAndNewlines).joined()
+		if s.contains("-") || s.contains("_") { return "" }
+		if s.count % 4 == 1 { s = String(s.dropLast()) }
+		guard !s.isEmpty else { return "" }
+		switch s.count % 4 {
+		case 0: break
+		case 2: s += "=="
+		case 3: s += "="
+		default: return ""
+		}
+		guard let data = Data(base64Encoded: s),
 		      let text = String(data: data, encoding: .utf8)
 		else { return "" }
 		return text
+	}
+
+	private func armorFromBase64(_ raw: String) -> String {
+		Self.decodeEncodedKey(raw)
 	}
 
 	private func normalizeArmor(_ raw: String) -> String {
