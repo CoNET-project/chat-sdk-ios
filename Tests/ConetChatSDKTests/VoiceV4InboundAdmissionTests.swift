@@ -58,9 +58,10 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 	}
 
 	/// Retains the call for `owner`: the account that the control frames are admitted to (the recipient). Default: `to`.
-	private func retainFixture(expiresAt: Int64? = nil, owner: String? = nil) {
+	/// `peer` is the other party of the call (F7 sender check). Default: `from`, the caller of the fixture.
+	private func retainFixture(expiresAt: Int64? = nil, owner: String? = nil, peer: String? = nil) {
 		BeamioVoiceV4CallStage.retain(
-			callId: callId, sessionId: sessionId, expiresAt: expiresAt ?? (now + 60_000), owner: owner ?? to
+			callId: callId, sessionId: sessionId, expiresAt: expiresAt ?? (now + 60_000), owner: owner ?? to, peer: peer ?? from
 		)
 	}
 
@@ -177,20 +178,21 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 		)
 	}
 
-	func testChatEndAfterActiveIsNotPreconnect() throws {
-		retainFixture(owner: from)
+	/// Protocol 5A F7: after connect, a voice_end_v1 from the other party (here `to`, the peer of this account `from`) is admitted.
+	func testChatEndAfterActiveFromThePeerIsAdmitted() throws {
+		retainFixture(owner: from, peer: to)
 		BeamioConetChatModule.voiceV4MarkActive(callId: callId, sessionId: sessionId)
 		let end = control(type: "voice_end_v1", from: to, to: from)
-		XCTAssertEqual(admitCode(end, recoveredFrom: to, recipient: from), "not_preconnect")
-		XCTAssertFalse(try admits(end, recoveredFrom: to, recipient: from))
+		XCTAssertNil(admitCode(end, recoveredFrom: to, recipient: from))
+		XCTAssertTrue(try admits(end, recoveredFrom: to, recipient: from))
 	}
 
-	func testPostConnectEndIsDropped() throws {
+	func testPostConnectEndIsDroppedAfterEnded() throws {
 		retainFixture()
 		let end = control(type: "voice_end_v1")
 		XCTAssertTrue(try admits(end, recoveredFrom: from, recipient: to))
 		BeamioConetChatModule.voiceV4MarkActive(callId: callId, sessionId: sessionId)
-		XCTAssertFalse(try admits(end, recoveredFrom: from, recipient: to), "active → drop end")
+		XCTAssertTrue(try admits(end, recoveredFrom: from, recipient: to), "active → the F7 end of the peer is admitted")
 		BeamioVoiceV4CallStage.clear()
 		retainFixture()
 		XCTAssertTrue(try admits(end, recoveredFrom: from, recipient: to))
@@ -286,6 +288,136 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 		let osid = try XCTUnwrap(offer["sessionId"] as? String)
 		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: oid, sessionId: osid, nowMs: mid))
 		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: oid, sessionId: osid, nowMs: mid))
+	}
+
+	// MARK: - F7 after connect (protocol 5A, Peter 2026-12-09)
+
+	private let stranger = "0x" + String(repeating: "3", count: 40)
+
+	/// A `voice_end_v1` frame of this call: nine keys, proto 4, the window around `at` (created 1 s before, expires 1 s after).
+	private func endFrame(
+		from sender: String? = nil, to recipient: String? = nil, at nowMs: Int64? = nil,
+		extra: [String: Any] = [:], drop: [String] = []
+	) -> [String: Any] {
+		let t = nowMs ?? now
+		var body = control(type: "voice_end_v1", from: sender, to: recipient, extra: [
+			"createdAt": t - 1_000, "expiresAt": t + 1_000, "timestamp": t,
+		])
+		for (key, value) in extra { body[key] = value }
+		for key in drop { body.removeValue(forKey: key) }
+		return body
+	}
+
+	/// The admission code judged at `nowMs` for the account `recipient`, from the authenticated `sender`.
+	private func admitAt(_ body: [String: Any], sender: String, recipient: String, nowMs: Int64) -> String? {
+		BeamioVoiceV4InboundAdmission.admit(body, outerFrom: sender, localEoa: recipient, nowMs: nowMs)
+	}
+
+	/// The call is retained (owner `to`, peer `from`) and marked active.
+	private func activeFixture(expiresAt: Int64? = nil) {
+		retainFixture(expiresAt: expiresAt, owner: to, peer: from)
+		BeamioVoiceV4CallStage.markActive(callId: callId, sessionId: sessionId)
+	}
+
+	func testF7EndFromThePeerIsHandedOverAfterActive() throws {
+		activeFixture()
+		XCTAssertNil(admitCode(endFrame(), recoveredFrom: from, recipient: to))
+		XCTAssertTrue(try admits(endFrame(), recoveredFrom: from, recipient: to))
+	}
+
+	func testF7EndFromAStrangerIsRefusedAfterActive() {
+		activeFixture()
+		XCTAssertEqual(admitCode(endFrame(from: stranger), recoveredFrom: stranger, recipient: to), "not_preconnect")
+	}
+
+	func testF7EndToAnotherAccountIsRefusedAfterActive() {
+		activeFixture()
+		XCTAssertEqual(admitCode(endFrame(to: stranger), recoveredFrom: from, recipient: to), "not_preconnect")
+	}
+
+	func testF7OutsideTheWindowIsRefusedAfterActive() {
+		activeFixture()
+		XCTAssertEqual(
+			admitCode(endFrame(at: now + 400_000), recoveredFrom: from, recipient: to), "not_preconnect", "created more than 300 s ahead"
+		)
+		XCTAssertEqual(
+			admitCode(endFrame(extra: ["expiresAt": now - 1]), recoveredFrom: from, recipient: to), "not_preconnect", "expired"
+		)
+	}
+
+	func testF7KeepsTheClosedShapeAfterActive() {
+		activeFixture()
+		let refused: [(String, [String: Any])] = [
+			("proto 3", endFrame(extra: ["proto": 3])),
+			("reason key", endFrame(extra: ["reason": "declined"])),
+			("extra key", endFrame(extra: ["payer": from])),
+			("no proto", endFrame(drop: ["proto"])),
+			("no expiresAt", endFrame(drop: ["expiresAt"])),
+		]
+		for (label, body) in refused {
+			XCTAssertEqual(admitCode(body, recoveredFrom: from, recipient: to), "not_preconnect", label)
+		}
+		XCTAssertNil(admitCode(endFrame(), recoveredFrom: from, recipient: to), "the nine-key frame of the peer is admitted")
+	}
+
+	func testF7RingingRejectAndTimeoutStayRefusedAfterActive() {
+		activeFixture()
+		XCTAssertEqual(admitCode(control(type: "voice_call_ringing_v1"), recoveredFrom: from, recipient: to), "not_preconnect")
+		XCTAssertEqual(
+			admitCode(control(type: "voice_call_reject_v1", reason: "declined"), recoveredFrom: from, recipient: to), "not_preconnect"
+		)
+		XCTAssertEqual(
+			admitCode(control(type: "voice_call_timeout_v1", reason: "timeout"), recoveredFrom: from, recipient: to), "not_preconnect"
+		)
+	}
+
+	/// The retained row of an active call outlives the offer expiresAt (the 15-minute bound no longer ends it).
+	func testActiveRowOutlivesTheOfferExpiry() {
+		activeFixture(expiresAt: now + 1_000)
+		let later = now + 20 * 60_000
+		XCTAssertNil(admitAt(endFrame(at: later), sender: from, recipient: to, nowMs: later))
+		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: later))
+	}
+
+	/// Before connect the row still expires with the offer.
+	func testPreconnectRowStillExpiresWithTheOffer() {
+		retainFixture(expiresAt: now + 1_000, owner: to, peer: from)
+		let later = now + 20 * 60_000
+		XCTAssertEqual(admitAt(endFrame(at: later), sender: from, recipient: to, nowMs: later), "session")
+	}
+
+	func testF7AfterEndedIsRefused() {
+		activeFixture()
+		BeamioConetChatModule.voiceV4MarkEnded(callId: callId, sessionId: sessionId)
+		XCTAssertEqual(admitCode(endFrame(), recoveredFrom: from, recipient: to), "session")
+	}
+
+	/// No peer recorded (a retain without the other party) refuses F7 for that call: fail closed.
+	func testF7IsRefusedWhenNoPeerWasRecorded() {
+		BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: now + 60_000, owner: to)
+		BeamioVoiceV4CallStage.markActive(callId: callId, sessionId: sessionId)
+		XCTAssertEqual(admitCode(endFrame(), recoveredFrom: from, recipient: to), "not_preconnect")
+	}
+
+	/// The inbound offer records its sender as the peer when it is admitted, so the callee's F7 check uses the offer's caller.
+	func testInboundOfferRecordsTheCallerAsPeerForF7() throws {
+		let offer = try loadOffer()
+		let callee = try XCTUnwrap(offer["to"] as? String)
+		let dialer = try XCTUnwrap(offer["from"] as? String)
+		let created = try XCTUnwrap((offer["createdAt"] as? NSNumber)?.int64Value)
+		let mid = created + 1000
+		XCTAssertNil(BeamioVoiceV4InboundAdmission.admit(offer, outerFrom: dialer, localEoa: callee, nowMs: mid))
+		let oid = try XCTUnwrap(offer["callId"] as? String)
+		let osid = try XCTUnwrap(offer["sessionId"] as? String)
+		BeamioVoiceV4CallStage.markActive(callId: oid, sessionId: osid)
+		var frame = endFrame(from: dialer, to: callee, at: mid)
+		frame["callId"] = oid
+		frame["sessionId"] = osid
+		XCTAssertNil(admitAt(frame, sender: dialer, recipient: callee, nowMs: mid))
+		var other = endFrame(from: stranger, to: callee, at: mid)
+		other["callId"] = oid
+		other["sessionId"] = osid
+		XCTAssertEqual(admitAt(other, sender: stranger, recipient: callee, nowMs: mid), "not_preconnect")
 	}
 
 	// MARK: - Accept shape (no recover)

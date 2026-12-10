@@ -15,6 +15,8 @@ public enum BeamioVoiceV4CallStage {
 	private static var retained: [String: Int64] = [:]
 	/// callId:sessionId → lowercased account (EOA) the entry belongs to.
 	private static var owners: [String: String] = [:]
+	/// callId:sessionId → lowercased other party of the call (protocol 5A F7 sender check).
+	private static var peers: [String: String] = [:]
 	private static var retainedOrder = [String]()
 	private static let sid = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
 	private static let maxRetained = 1000
@@ -40,6 +42,7 @@ public enum BeamioVoiceV4CallStage {
 	private static func dropRetainedLocked(_ k: String) {
 		retained.removeValue(forKey: k)
 		owners.removeValue(forKey: k)
+		peers.removeValue(forKey: k)
 		acceptRelays.removeValue(forKey: k)
 		if let idx = retainedOrder.firstIndex(of: k) {
 			retainedOrder.remove(at: idx)
@@ -48,6 +51,12 @@ public enum BeamioVoiceV4CallStage {
 
 	/// Record a verified offer (outbound or inbound). Expiry follows offer `expiresAt`. `owner` is the account the call belongs to.
 	public static func retain(callId: String, sessionId: String, expiresAt: Int64, owner: String = "") {
+		retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: owner, peer: "")
+	}
+
+	/// The same record, with the other party of the call. Internal: the product call sites pass `peer`, so F7 (protocol 5A) can
+	/// check the sender. A retain without a peer refuses F7 for that call (fail closed).
+	static func retain(callId: String, sessionId: String, expiresAt: Int64, owner: String, peer: String) {
 		lock.lock()
 		defer { lock.unlock() }
 		guard let k = key(callId: callId, sessionId: sessionId), !ended.contains(k) else { return }
@@ -56,11 +65,13 @@ public enum BeamioVoiceV4CallStage {
 		}
 		retained[k] = expiresAt
 		owners[k] = owner.lowercased()
+		peers[k] = peer.lowercased()
 		retainedOrder.append(k)
 		while retainedOrder.count > maxRetained {
 			let first = retainedOrder.removeFirst()
 			retained.removeValue(forKey: first)
 			owners.removeValue(forKey: first)
+			peers.removeValue(forKey: first)
 		}
 	}
 
@@ -94,11 +105,28 @@ public enum BeamioVoiceV4CallStage {
 		guard let k = key(callId: callId, sessionId: sessionId),
 		      let expiresAt = retained[k]
 		else { return false }
-		if nowMs > expiresAt {
+		// An active call keeps its entry until markEnded or clear: the offer expiresAt bounds only the preconnect window (protocol 5A F7).
+		if nowMs > expiresAt, !active.contains(k) {
 			dropRetainedLocked(k)
 			return false
 		}
 		return true
+	}
+
+	/// True when the call is marked active (media authenticated) and not ended.
+	static func isActive(callId: String, sessionId: String) -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId) else { return false }
+		return active.contains(k) && !ended.contains(k)
+	}
+
+	/// The other party recorded for this call (lowercased), nil when the call is not retained.
+	static func peer(callId: String, sessionId: String) -> String? {
+		lock.lock()
+		defer { lock.unlock() }
+		guard let k = key(callId: callId, sessionId: sessionId), retained[k] != nil else { return nil }
+		return peers[k]
 	}
 
 	public static func markActive(callId: String, sessionId: String) {
@@ -158,6 +186,7 @@ public enum BeamioVoiceV4CallStage {
 		ended.removeAll()
 		retained.removeAll()
 		owners.removeAll()
+		peers.removeAll()
 		retainedOrder.removeAll()
 		acceptRelays.removeAll()
 	}

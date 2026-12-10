@@ -447,6 +447,26 @@ public enum BeamioVoiceV4 {
         }
     }
 
+    /// After-connect `voice_end_v1` gate (protocol 5A F7, 2026-12-09 Peter). Handed over only when the authenticated sender is the other
+    /// party of this call (`peer`), `to` is this account, and the window holds, with the pre-connect closed set (nine keys, proto 4, no reason).
+    /// The call ids are matched by the caller through the retained row. Ringing, reject and timeout are never admitted here.
+    static func afterConnectEndValid(
+        _ signal: [String: Any], authenticatedFrom: String, peer: String, localEoa: String, nowMs: Int64
+    ) -> Bool {
+        guard !peer.isEmpty, string(signal, "type") == endType, keys(signal, controlKeys), number(signal, "proto") == 4,
+              let call = string(signal, "callId"), hex(call, count: 32),
+              let session = string(signal, "sessionId"), hex(session, count: 32),
+              let from = string(signal, "from")?.lowercased(), address(from),
+              from == authenticatedFrom.lowercased(), authenticatedFrom.lowercased() == peer.lowercased(),
+              string(signal, "to") == localEoa, address(localEoa),
+              let created = number(signal, "createdAt"),
+              let expires = number(signal, "expiresAt"),
+              number(signal, "timestamp") != nil,
+              created <= nowMs + 300_000, expires >= created, nowMs <= expires
+        else { return false }
+        return true
+    }
+
     private static func structuralChannels(_ object: [String: Any], _ roles: [String]) -> Bool {
         roles.allSatisfy { role in
             guard let channel = object[role] as? [String: Any], let sid = string(channel,"sid"),

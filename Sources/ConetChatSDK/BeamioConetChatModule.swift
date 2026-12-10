@@ -5331,7 +5331,9 @@ public enum BeamioConetChatModule {
 		   BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)),
 		   let expiresAt = (offer["expiresAt"] as? NSNumber)?.int64Value
 		{
-			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: eoa)
+			BeamioVoiceV4CallStage.retain(
+				callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: eoa, peer: offer["from"] as? String ?? ""
+			)
 		}
 		guard let s = currentSession(), s.eoa == eoa,
 		      BeamioNativeAccountPointer.read() == .value(eoa),

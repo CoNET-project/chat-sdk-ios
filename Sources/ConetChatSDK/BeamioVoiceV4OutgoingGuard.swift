@@ -41,7 +41,7 @@ enum BeamioVoiceV4OutgoingGuard {
 			let ok = BeamioVoiceV4.verifyOffer(obj, recipient: targetEoa, nowMs: nowMs)
 			if ok, let expiresAt = int64(obj["expiresAt"]) {
 				BeamioVoiceV4CallStage.retain(
-					callId: signal.callId, sessionId: signal.sessionId, expiresAt: expiresAt, owner: localEoa
+					callId: signal.callId, sessionId: signal.sessionId, expiresAt: expiresAt, owner: localEoa, peer: targetEoa
 				)
 			}
 			valid = ok

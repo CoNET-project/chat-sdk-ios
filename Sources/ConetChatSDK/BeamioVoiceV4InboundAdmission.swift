@@ -49,7 +49,9 @@ public enum BeamioVoiceV4InboundAdmission {
 		   let sessionId = offer["sessionId"] as? String,
 		   let expiresAt = int64(offer["expiresAt"])
 		{
-			BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa)
+			BeamioVoiceV4CallStage.retain(
+				callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa, peer: outerFrom
+			)
 		}
 		return nil
 	}
@@ -78,6 +80,17 @@ public enum BeamioVoiceV4InboundAdmission {
 		// The retained call belongs to one account: another account's entry is not handed to this one.
 		if !BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: localEoa) {
 			return "session"
+		}
+		// After connect (media authenticated, the call is active): only the F7 voice_end_v1 of the other party is handed over (protocol 5A).
+		// Ringing, reject and timeout stay refused, and so does a voice_end that fails any of the four conditions.
+		if BeamioVoiceV4CallStage.isActive(callId: callId, sessionId: sessionId) {
+			let peer = BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId) ?? ""
+			if BeamioVoiceV4.afterConnectEndValid(
+				signal, authenticatedFrom: outerFrom, peer: peer, localEoa: localEoa, nowMs: nowMs
+			) {
+				return nil
+			}
+			return "not_preconnect"
 		}
 		if !BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId) {
 			return "not_preconnect"

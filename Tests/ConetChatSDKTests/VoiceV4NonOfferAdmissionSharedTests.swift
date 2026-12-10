@@ -22,6 +22,10 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 			ios: "discard=true",
 			reason: "the iOS guard applies validChatShape to the minimal voice_call_offer_v1 object (BeamioVoiceMailboxGuard.swift:117); Android keeps it. Compliant signals are not affected."
 		),
+		"reject_chat_end_after_active": (
+			ios: "accept",
+			reason: "stale row, pending the r3 vector split: since Peter 2026-12-09 (protocol 5A F7) a voice_end_v1 of an active call is handed over when the sender is the other party, the ids match, to is this account and the window holds. This row meets all four, so iOS accepts it. Remove this line when the row is split."
+		),
 	]
 
 	override func setUp() {
@@ -99,7 +103,10 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				if let offer, !innerType.hasPrefix("voice_call_accept"),
 				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String,
 				   let expiresAt = int64Value(offer["expiresAt"]) {
-					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa)
+					// the other party of the call: the offer's sender when this account is the callee, else its recipient (F7 sender check)
+					let offerFrom = (offer["from"] as? String) ?? ""
+					let peer = offerFrom.lowercased() == localEoa.lowercased() ? ((offer["to"] as? String) ?? "") : offerFrom
+					BeamioVoiceV4CallStage.retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: localEoa, peer: peer)
 				}
 				if (row["callStageActive"] as? NSNumber)?.boolValue == true, let offer,
 				   let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String {
