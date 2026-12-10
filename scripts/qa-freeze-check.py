@@ -1,438 +1,504 @@
 #!/usr/bin/env python3
-"""Freeze-source gate for chat-sdk-ios (stdlib only, no network).
+"""Fail-closed frozen-source gate for chat-sdk-ios (Python standard library only).
 
-Reads a git commit (or a directory) and checks it against the identifier list in
-scripts/qa-identifier-list.json.
-
-  qa-freeze-check.py --rev <commit> [--config formal|qa] [--list <file>] [--out <json>]
-  qa-freeze-check.py --root <dir>   [--config formal|qa] [--list <file>] [--out <json>]
-
-Gate rule: the count of gated hits in the formal configuration must be 0, and the
-defines proof must hold. Otherwise the verdict is FAIL and the exit code is 1.
-
-Swift conditional blocks are evaluated for the chosen configuration. A condition
-that cannot be evaluated is kept (both branches are scanned), so the gate fails closed.
-Report-only paths (tests, QA project, documents) are counted but do not gate.
+Usage: qa-freeze-check.py --root DIRECTORY
+All policy inputs are read only from scripts/ in the checked tree.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
-from subprocess import PIPE
 
-HERE_REL = "scripts/qa-freeze-check.py"
-LIST_REL = "scripts/qa-identifier-list.json"
+EXPECTED_PINS_SHA256 = None  # Set only by scripts/gen-freeze-pins.py --mode repin.
+POLICY_FILES = {
+    "scripts/qa-identifier-list.json": "qa_identifier_list_sha256",
+    "scripts/qa-freeze-baseline.json": "baseline_sha256",
+    "scripts/public-api-allowlist.json": "public_api_allowlist_sha256",
+}
+APPROVAL_FIELDS = ("decision_id", "approver", "approved_at", "quote", "source_doc",
+                   "source_doc_sha256", "proposal_ref", "proposal_sha256")
+CUSTOM_HOOKS = (
+    "VoiceEntryPool.Snapshot", "VoiceEntryPool.snapshot", "VoiceEntryPool.transportFails",
+    "VoiceEntryPool.isCooling", "VoiceEntryPool.isFallbackRandom", "BeamioVoiceV4CallStage.isActive",
+    "BeamioVoiceV4.resetUnsignedMediaControlPliGates", "BeamioVoiceV4.endUnsignedMediaControlCall",
+    "BeamioGuardianNodeWatch.resetState", "BeamioGuardianNodeWatch.pollNow",
+)
+BUILTIN_CONDITION = re.compile(r"^(?:os|arch|canImport|swift|compiler)\([^()]*\)$")
+COMMENT_PHRASES = (
+    re.compile(r"\bused by (?:the )?(?:unit )?tests?(?: only)?\b", re.I),
+    re.compile(r"\bfor (?:the )?(?:unit )?tests?(?: only)?\b", re.I),
+    re.compile(r"\bfor testing\b", re.I),
+    re.compile(r"\btests?[\s-]+only\b", re.I),
+    re.compile(r"\btest[\s-]+(?:hooks?|seams?|helpers?|doubles?|convenience)\b", re.I),
+    re.compile(r"\b(?:only )?(?:set|called|replaced|injected) (?:by|in) (?:the )?(?:unit )?tests?\b", re.I),
+    re.compile(r"\b(?:unit )?tests? (?:replace|inject|override|set|shorten|reset|drive|move)\b", re.I),
+    re.compile(r"\bnot called on the product path\b", re.I),
+    re.compile(r"\bproduction(?: code)? never (?:calls|sets) (?:this|it)\b", re.I),
+    re.compile(r"\bexists only in a test build\b", re.I),
+    re.compile(r"\(\s*tests?\s*(?:/\s*diagnostics)?\s*\)", re.I),
+    re.compile(r"\bdiagnostics\s*/\s*tests?\b", re.I),
+    re.compile(r"\btests?\s*/\s*diagnostics\b", re.I),
+    re.compile(r"\b(?:internal|public|kept|exposed|added)\s+(?:so\s+(?:that\s+)?(?:a\s+)?tests?|for\s+(?:the\s+)?tests?|read\s+for\s+tests?)\b", re.I),
+    re.compile(r"\btest builds? may (?:set|change)\b", re.I),
+)
+NEGATIVE_COMMENT = re.compile(r"\b(?:no\s+(?:test\s+seam|test\s+hook)|without\s+test\s+hooks?)\b", re.I)
+REFLECTION = re.compile(r"\b(?:Mirror\s*\(|Mirror\s*\.|value\s*\(\s*forKey\s*:|NSClassFromString\s*\(|class_copyIvarList\s*\(|ivar_get\w*\s*\()")
+DECL = re.compile(r"^(?P<mods>(?:(?:public|open|internal|private|fileprivate|static|class|final|override|mutating|nonmutating|async|throws|rethrows|@\w+(?:\([^)]*\))?)\s+)*)?(?P<kind>func|var|let|init|subscript|struct|class|enum|actor|protocol|typealias)\b\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*|\([^)]*\))")
+STRING_START = re.compile(r"(#+)?\"{1,3}")
+RAW_STRING_START = re.compile(r"#+\"")
 
 
-def sha256_hex(data):
+def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
 def git(*args):
-    return subprocess.run(["git"] + list(args), stdout=PIPE, stderr=PIPE, check=True).stdout.decode().strip()
+    return subprocess.run(["git"] + list(args), check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE).stdout
 
 
-def files_from_rev(rev):
-    commit = git("rev-parse", "--verify", rev + "^{commit}")
-    tree = git("rev-parse", commit + "^{tree}")
-    ls = subprocess.run(["git", "ls-tree", "-r", "-z", "--full-tree", commit], stdout=PIPE, check=True).stdout
-    entries = []
-    for rec in ls.split(b"\0"):
-        if not rec:
-            continue
-        meta, path = rec.split(b"\t", 1)
-        _mode, typ, sha = meta.decode().split()
-        if typ != "blob":
-            continue
-        entries.append((path.decode("utf-8", "surrogateescape"), sha))
-    batch_in = "".join(sha + "\n" for _p, sha in entries).encode()
-    out = subprocess.run(["git", "cat-file", "--batch"], input=batch_in, stdout=PIPE, check=True).stdout
+def source_files(rev=None, root=None):
+    if rev:
+        commit = git("rev-parse", "--verify", rev + "^{commit}").decode().strip()
+        tree = git("rev-parse", commit + "^{tree}").decode().strip()
+        records = git("ls-tree", "-r", "-z", "--full-tree", commit).split(b"\0")
+        entries = []
+        for rec in records:
+            if not rec:
+                continue
+            meta, path = rec.split(b"\t", 1)
+            mode, typ, blob = meta.decode().split()
+            if typ == "blob":
+                entries.append((path.decode("utf-8", "surrogateescape"), blob))
+        batch = git("cat-file", "--batch") if not entries else subprocess.run(
+            ["git", "cat-file", "--batch"], input="".join(b + "\n" for _, b in entries).encode(),
+            check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
+        files, pos = {}, 0
+        for path, blob in entries:
+            end = batch.index(b"\n", pos)
+            size = int(batch[pos:end].split()[2])
+            data = batch[end + 1:end + 1 + size]
+            pos = end + 1 + size + 1
+            files[path] = data
+        return commit, tree, files
     files = {}
-    pos = 0
-    for path, sha in entries:
-        nl = out.index(b"\n", pos)
-        header = out[pos:nl].split()
-        size = int(header[2])
-        data = out[nl + 1:nl + 1 + size]
-        pos = nl + 1 + size + 1
-        files[path] = (sha, data)
-    return commit, tree, files
-
-
-def files_from_root(root):
-    files = {}
-    for dp, dns, fns in os.walk(root):
-        dns[:] = [d for d in dns if d not in (".git", ".build", ".swiftpm", "DerivedData")]
-        for fn in fns:
-            full = os.path.join(dp, fn)
-            rel = os.path.relpath(full, root).replace(os.sep, "/")
-            with open(full, "rb") as h:
-                data = h.read()
-            sha = sha1_hex(b"blob %d\0" % len(data) + data)
-            files[rel] = (sha, data)
+    for base, dirs, names in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in (".git", ".build", ".swiftpm", "DerivedData")]
+        for name in names:
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, root).replace(os.sep, "/")
+            with open(path, "rb") as stream:
+                files[rel] = stream.read()
     return None, None, files
 
 
-def sha1_hex(data):
-    return hashlib.sha1(data).hexdigest()
-
-
-FUNC_RE = re.compile(r"\b[A-Za-z_]\w*\s*\([^()]*\)")
-DIR_RE = re.compile(r"^\s*#\s*(if|elseif|else|endif)\b(.*)$")
-
-
-def k_and(a, b):
-    if a is False or b is False:
-        return False
-    if a is True and b is True:
-        return True
-    return None
-
-
-def k_or(a, b):
-    if a is True or b is True:
-        return True
-    if a is False and b is False:
-        return False
-    return None
-
-
-def k_not(a):
-    return None if a is None else (not a)
-
-
-def eval_cond(expr, cfg):
-    """Three-valued evaluation of a Swift #if condition. None means unknown."""
-    calls = {}
-
-    def repl(m):
-        name = "F%d" % len(calls)
-        calls[name] = re.sub(r"\s+", "", m.group(0))
-        return name
-
-    e = FUNC_RE.sub(repl, expr)
-    toks = re.findall(r"&&|\|\||!|\(|\)|[A-Za-z_][A-Za-z0-9_]*|\S", e)
-    pos = [0]
-
-    def peek():
-        return toks[pos[0]] if pos[0] < len(toks) else None
-
-    def take():
-        t = toks[pos[0]]
-        pos[0] += 1
-        return t
-
-    def p_or():
-        v = p_and()
-        while peek() == "||":
-            take()
-            v = k_or(v, p_and())
-        return v
-
-    def p_and():
-        v = p_not()
-        while peek() == "&&":
-            take()
-            v = k_and(v, p_not())
-        return v
-
-    def p_not():
-        if peek() == "!":
-            take()
-            return k_not(p_not())
-        return p_atom()
-
-    def p_atom():
-        t = peek()
-        if t is None:
-            return None
-        if t == "(":
-            take()
-            v = p_or()
-            if peek() == ")":
-                take()
-            return v
-        take()
-        if t in calls:
-            return cfg["funcs"].get(calls[t])
-        if t == "true":
-            return True
-        if t == "false":
-            return False
-        if re.match(r"[A-Za-z_]\w*$", t):
-            return cfg["macros"].get(t)
-        return None
-
-    try:
-        v = p_or()
-        if pos[0] != len(toks):
-            return None
-        return v
-    except Exception:
-        return None
-
-
-def preprocess_swift(lines, cfg):
-    """Return one record per line: text, branch activity, and directive info."""
-    out = []
-    stack = []
-    active = True
-    for i, line in enumerate(lines, 1):
-        m = DIR_RE.match(line)
-        if not m:
-            out.append({"no": i, "text": line, "active": active, "directive": None})
-            continue
-        kw = m.group(1)
-        rest = m.group(2).strip()
-        val = None
-        if kw == "if":
-            parent = active
-            val = eval_cond(rest, cfg)
-            cur = parent and val is not False
-            stack.append({"parent": parent, "taken": val is True, "cur": cur})
-            active = cur
-        elif kw == "elseif":
-            top = stack[-1]
-            val = eval_cond(rest, cfg)
-            cur = top["parent"] and (not top["taken"]) and val is not False
-            if val is True:
-                top["taken"] = True
-            top["cur"] = cur
-            active = cur
-        elif kw == "else":
-            top = stack[-1]
-            cur = top["parent"] and (not top["taken"])
-            top["cur"] = cur
-            top["taken"] = True
-            active = cur
-        else:
-            top = stack.pop() if stack else {"parent": True}
-            active = top["parent"]
-        out.append({"no": i, "text": line, "active": active, "directive": kw, "cond": rest,
-                    "val": val, "branch_active": active})
-    return out
-
-
-def compile_patterns(lst):
-    pats = []
-    for p in lst["patterns"]:
-        pats.append({
-            "id": p["id"],
-            "category": p["category"],
-            "gate": bool(p["gate"]),
-            "target": p.get("target", "line"),
-            "paths": p.get("paths"),
-            "rx": re.compile(p["regex"]),
-            "desc": p.get("desc", ""),
-        })
-    return pats
-
-
-def run(args):
-    # 1. Load source and list
-    if args.rev:
-        commit, tree, files = files_from_rev(args.rev)
-    else:
-        commit, tree, files = files_from_root(args.root)
-    if args.list:
-        with open(args.list, "rb") as h:
-            list_bytes = h.read()
-        list_origin = "file:" + args.list
-    else:
-        if LIST_REL not in files:
-            print("FAIL: identifier list %s not in the source" % LIST_REL)
-            return 1
-        list_bytes = files[LIST_REL][1]
-        list_origin = LIST_REL
-    lst = json.loads(list_bytes.decode("utf-8"))
-    cfg = lst["formal_config"] if args.config == "formal" else lst["qa_config"]
-    pats = compile_patterns(lst)
-    gate_prefixes = lst["gate_prefixes"] + lst.get("gate_prefixes_extra", [])
-    gate_files = set(lst["gate_files"])
-    exempt = {e["path"]: e["reason"] for e in lst["exempt_files"]}
-    exempt_pin = {e["path"]: e["sha256"] for e in lst["exempt_files"] if "sha256" in e}
-    exempt_mismatch = []
-    defines = lst["defines_proof"]
-    forbidden_rx = re.compile(defines["forbidden_define_regex"])
-    gate_rx = re.compile(defines["gate_regex"])
-
-    # 2. Scan
-    hits = []
-    census = []
-    by_file = {}
-    exempt_report = []
-    forbidden_outside = []
-    gate_rx_count = 0
-    files_scanned = 0
-    scope_counts = {"gate": 0, "report": 0, "exempt": 0, "binary_skipped": 0}
-
-    for path in sorted(files):
-        sha, data = files[path]
-        if path in exempt:
-            scope_counts["exempt"] += 1
-            got = sha256_hex(data)
-            pinned = exempt_pin.get(path)
-            if pinned and pinned != got:
-                exempt_mismatch.append({"path": path, "pinned": pinned, "found": got})
-            exempt_report.append({"path": path, "blob_sha": sha, "sha256": got, "pinned_sha256": pinned,
-                                  "reason": exempt[path]})
-            continue
-        if b"\0" in data[:8000]:
-            scope_counts["binary_skipped"] += 1
-            continue
-        is_gate = (path in gate_files) or any(path.startswith(p) for p in gate_prefixes)
-        scope = "gate" if is_gate else "report"
-        scope_counts[scope] += 1
-        files_scanned += 1
-        text = data.decode("utf-8", "replace")
-
-        # defines proof
-        if path == defines["allowed_define_file"]:
-            gate_rx_count += len(gate_rx.findall(text))
-        else:
-            for m in forbidden_rx.finditer(text):
-                line_no = text.count("\n", 0, m.start()) + 1
-                forbidden_outside.append({"path": path, "line": line_no, "scope": scope,
-                                          "token": m.group(0)[:80]})
-
-        if path.endswith(".swift") or path == "Package.swift":
-            records = preprocess_swift(text.split("\n"), cfg)
-        else:
-            records = [{"no": i, "text": l, "active": True, "directive": None}
-                       for i, l in enumerate(text.split("\n"), 1)]
-        # A file counts as formal only if it has active code: a file wholly inside an inactive branch is not in the formal build.
-        file_formal = any(r["directive"] is None and r["active"] and r["text"].strip()
-                          and not r["text"].lstrip().startswith(("import ", "//"))
-                          for r in records)
-        base = path.rsplit("/", 1)[-1]
-        fstat = by_file.setdefault(path, {"scope": scope, "gate_formal": 0, "gate_tree": 0,
-                                          "report_tree": 0, "advisory_formal": 0, "advisory_tree": 0,
-                                          "by_cat": {}})
-        for p in pats:
-            if p["target"] == "basename":
-                if p["rx"].search(base):
-                    hits.append({"path": path, "line": 0, "active": file_formal, "pattern": p["id"],
-                                 "category": p["category"], "token": base, "gate": p["gate"], "scope": scope})
-                    if p["gate"] and scope == "gate":
-                        fstat["gate_tree"] += 1
-                        if file_formal:
-                            fstat["gate_formal"] += 1
-                            fstat["by_cat"][p["category"]] = fstat["by_cat"].get(p["category"], 0) + 1
-
-        for r in records:
-            if r["directive"] is not None:
-                if any(p["rx"].search(r["text"]) for p in pats if p["gate"]):
-                    census.append({"path": path, "line": r["no"], "directive": r["directive"],
-                                   "cond": r.get("cond", ""), "formal_value": r.get("val"),
-                                   "branch_active": r["branch_active"]})
+def strip_swift(text):
+    """Replace comments and strings with spaces while preserving newlines and offsets."""
+    out = list(text)
+    i, n, state, depth, raw_hashes = 0, len(text), "code", 0, 0
+    while i < n:
+        if state == "code":
+            if text.startswith("//", i):
+                state = "line"
+                out[i] = out[i + 1] = " "
+                i += 2
                 continue
-            for p in pats:
-                if p["target"] != "line":
-                    continue
-                if p["paths"] and not any(path == x or path.startswith(x) for x in p["paths"]):
-                    continue
-                for m in p["rx"].finditer(r["text"]):
-                    tok = m.group(0)
-                    hits.append({"path": path, "line": r["no"], "active": r["active"], "pattern": p["id"],
-                                 "category": p["category"], "token": tok, "gate": p["gate"], "scope": scope,
-                                 "text": r["text"].strip()[:160]})
-                    if p["gate"]:
-                        if scope == "gate":
-                            fstat["gate_tree"] += 1
-                            if r["active"]:
-                                fstat["gate_formal"] += 1
-                                fstat["by_cat"][p["category"]] = fstat["by_cat"].get(p["category"], 0) + 1
-                        else:
-                            fstat["report_tree"] += 1
-                    else:
-                        if r["active"]:
-                            fstat["advisory_formal"] += 1
-                        fstat["advisory_tree"] += 1
+            if text.startswith("/*", i):
+                state, depth = "block", 1
+                out[i] = out[i + 1] = " "
+                i += 2
+                continue
+            m = STRING_START.match(text, i)
+            if m:
+                raw_hashes = len(m.group(1) or "")
+                state = "string3" if m.group(0).endswith('"""') else "string"
+                for j in range(i, i + len(m.group(0))):
+                    if out[j] != "\n": out[j] = " "
+                i += len(m.group(0))
+                continue
+            i += 1
+        elif state == "line":
+            if text[i] == "\n": state = "code"
+            else: out[i] = " "
+            i += 1
+        elif state == "block":
+            if text.startswith("/*", i):
+                depth += 1
+                out[i] = out[i + 1] = " "
+                i += 2
+            elif text.startswith("*/", i):
+                depth -= 1
+                out[i] = out[i + 1] = " "
+                i += 2
+                if depth == 0: state = "code"
+            else:
+                if out[i] != "\n": out[i] = " "
+                i += 1
+        else:
+            terminator = ('"""' if state == "string3" else '"') + ("#" * raw_hashes)
+            if text.startswith(terminator, i):
+                for j in range(i, i + len(terminator)):
+                    if out[j] != "\n": out[j] = " "
+                i += len(terminator)
+                state = "code"
+            elif text[i] == "\\":
+                out[i] = " "
+                if i + 1 < n and out[i + 1] != "\n": out[i + 1] = " "
+                i += 2
+            else:
+                if out[i] != "\n": out[i] = " "
+                i += 1
+    return "".join(out)
 
-    # 3. Summaries
-    gate_formal = sum(1 for h in hits if h["gate"] and h["scope"] == "gate" and h["active"])
-    gate_tree = sum(1 for h in hits if h["gate"] and h["scope"] == "gate")
-    report_tree = sum(1 for h in hits if h["gate"] and h["scope"] == "report")
-    adv_formal = sum(1 for h in hits if not h["gate"] and h["scope"] == "gate" and h["active"])
-    adv_tree = sum(1 for h in hits if not h["gate"] and h["scope"] == "gate")
-    by_cat = {}
-    for h in hits:
-        if h["gate"] and h["scope"] == "gate" and h.get("active", True):
-            by_cat[h["category"]] = by_cat.get(h["category"], 0) + 1
-    forbidden_gate = [f for f in forbidden_outside if f["scope"] == "gate"]
-    # The only allowed definition is the environment gate in Package.swift (0 or 1 occurrences of the gate line).
-    # Any other definition of a BEAMIO_* test or QA macro in the gated scope fails the proof.
-    defines_ok = (len(forbidden_gate) == 0) and (gate_rx_count <= 1)
-    verdict = "PASS" if (gate_formal == 0 and defines_ok and not exempt_mismatch) else "FAIL"
 
-    report = {
-        "checker_sha256": sha256_hex(open(os.path.abspath(__file__), "rb").read()),
-        "list_origin": list_origin,
-        "list_sha256": sha256_hex(list_bytes),
-        "mode": "rev" if args.rev else "root",
-        "input": args.rev or args.root,
-        "commit": commit,
-        "tree": tree,
-        "config": args.config,
-        "verdict": verdict,
-        "counts": {
-            "gate_formal_hits": gate_formal,
-            "gate_tree_hits_including_inactive": gate_tree,
-            "report_tree_hits_not_gated": report_tree,
-            "advisory_formal_not_gated": adv_formal,
-            "advisory_tree_not_gated": adv_tree,
-            "files_scanned": files_scanned,
-            "scope_counts": scope_counts,
-        },
-        "gate_formal_by_category": by_cat,
-        "defines_proof": {
-            "gate_regex_count_in_package_swift": gate_rx_count,
-            "forbidden_outside_allowed_file": len(forbidden_outside),
-            "forbidden_in_gate_scope": len(forbidden_gate),
-            "forbidden_examples": forbidden_outside[:20],
-            "ok": defines_ok,
-        },
-        "exempt_files": exempt_report,
-        "exempt_sha_mismatch": exempt_mismatch,
-        "by_file": {k: v for k, v in by_file.items() if (v["gate_tree"] or v["report_tree"] or v["advisory_tree"])},
-        "census_directives_gated": census,
-        "hits": hits,
-    }
-    if args.out:
-        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-        with open(args.out, "w", encoding="utf-8") as h:
-            json.dump(report, h, ensure_ascii=False, indent=1)
-    print("checker_sha256=%s" % report["checker_sha256"])
-    print("list_sha256=%s (%s)" % (report["list_sha256"], list_origin))
-    if commit:
-        print("commit=%s tree=%s" % (commit, tree))
-    print("config=%s" % args.config)
-    print("gate_formal_hits=%d (must be 0)" % gate_formal)
-    print("gate_tree_hits_including_inactive=%d" % gate_tree)
-    print("report_tree_hits_not_gated=%d" % report_tree)
-    print("advisory_formal_not_gated=%d advisory_tree_not_gated=%d" % (adv_formal, adv_tree))
-    print("files_scanned=%d scope=%s" % (files_scanned, scope_counts))
-    print("gate_formal_by_category=%s" % json.dumps(by_cat, ensure_ascii=False))
-    print("defines_proof ok=%s gate_regex_in_package=%d forbidden_outside=%d" %
-          (defines_ok, gate_rx_count, len(forbidden_outside)))
-    print("gated_directives_in_census=%d" % len(census))
-    print("VERDICT=%s" % verdict)
+def comment_segments(text):
+    segs, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("//", i):
+            start = i + 2
+            end = text.find("\n", start)
+            if end < 0: end = n
+            segs.append((text[start:end], start))
+            i = end
+        elif text.startswith("/*", i):
+            start, i, depth = i + 2, i + 2, 1
+            while i < n and depth:
+                if text.startswith("/*", i): depth += 1; i += 2
+                elif text.startswith("*/", i): depth -= 1; i += 2
+                else: i += 1
+            segs.append((text[start:max(start, i - 2)], start))
+        elif text[i] == '"' or (text[i] == "#" and RAW_STRING_START.match(text, i)):
+            # Skip strings so comment markers in literals are ignored.
+            m = STRING_START.match(text, i)
+            if m:
+                hashes = len(m.group(1) or "")
+                ender = ('"""' if m.group(0).endswith('"""') else '"') + "#" * hashes
+                i += len(m.group(0))
+                end = text.find(ender, i)
+                i = n if end < 0 else end + len(ender)
+            else: i += 1
+        else: i += 1
+    return segs
+
+
+def norm(s):
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def split_condition(expr):
+    # Strip only balanced calls from the five explicitly allowed builtin forms.
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*\s*\([^()]*\)|&&|\|\||!|\(|\)|\S+", expr)
+    if not tokens:
+        return False
+    return all(t in ("&&", "||", "!", "(", ")") or BUILTIN_CONDITION.fullmatch(t.replace(" ", "")) for t in tokens)
+
+
+def parse_swift_decls(files):
+    decls, all_text, active_tests, excluded_tests = [], {}, [], []
+    package_text = files.get("Package.swift", b"").decode("utf-8", "replace")
+    exclude_matches = list(re.finditer(r"\bexclude\s*:", package_text))
+    exclude_at = exclude_matches[-1].start() if exclude_matches else -1
+    exclude_end = package_text.find("]", exclude_at) if exclude_at >= 0 else -1
+    exclude_text = package_text[exclude_at:exclude_end if exclude_end >= 0 else len(package_text)]
+    excluded = set(re.findall(r'"([^"/]+\.swift)"', exclude_text))
+    for path, raw in files.items():
+        if not path.endswith(".swift") or not (path.startswith("Sources/ConetChatSDK/") or path.startswith("Tests/")):
+            continue
+        text = raw.decode("utf-8", "replace")
+        code = strip_swift(text)
+        all_text[path] = (text, code)
+        if path.startswith("Tests/"):
+            (excluded_tests if os.path.basename(path) in excluded else active_tests).append(code)
+        if not path.startswith("Sources/"): continue
+        lines = code.splitlines()
+        owner_stack = []
+        public_extensions = []
+        depth = 0
+        for lineno, line in enumerate(lines, 1):
+            opens = line.count("{")
+            closes = line.count("}")
+            stripped = line.strip()
+            ext_match = re.match(r"(public|open|internal|private|fileprivate)?\s*extension\b", stripped)
+            m = DECL.match(stripped)
+            if m:
+                mods = set(re.findall(r"\b(public|open|internal|private|fileprivate|static|class)\b", m.group("mods") or ""))
+                kind, name = m.group("kind"), m.group("name")
+                if kind in ("init", "subscript"): name = kind
+                owner = ".".join(x[0] for x in owner_stack if x[1] in ("struct", "class", "enum", "actor", "protocol", "extension"))
+                if not owner: owner = ""
+                inherited_access = public_extensions[-1][1] if public_extensions else "internal"
+                if "public" in mods or "open" in mods or inherited_access in ("public", "open"):
+                    access = "public"
+                elif "private" in mods or "fileprivate" in mods or inherited_access in ("private", "fileprivate"):
+                    access = "private"
+                else:
+                    access = "internal"
+                sig = re.sub(r"\s+", "", stripped)
+                if kind == "func":
+                    labels = re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*:", stripped)
+                    sig_hint = name + "(" + ",".join((x or "_") for x in labels) + ")"
+                else: sig_hint = name
+                decls.append({"path": path, "owner": owner, "symbol": name, "kind": kind,
+                              "access": access, "static": "static" in mods or "class" in mods,
+                              "line": lineno, "sig": sig_hint, "source_line": stripped})
+            if ext_match and opens > closes:
+                public_extensions.append((depth + opens - closes, ext_match.group(1) or "internal"))
+            # Track nominal and extension owners by declaration line.
+            owner_decl = re.match(r"(?:public\s+|open\s+|internal\s+|private\s+|final\s+|indirect\s+)*(struct|class|enum|actor|protocol|extension)\s+([A-Za-z_][A-Za-z0-9_.]*)", stripped)
+            if owner_decl and opens > closes:
+                type_access = "public" if re.match(r"(?:public|open)\s+", stripped) else "internal"
+                owner_stack.append((owner_decl.group(2), owner_decl.group(1), depth + opens - closes, type_access))
+            if owner_stack and owner_stack[-1][1] == "enum":
+                case_match = re.match(r"case\s+(.+)$", stripped)
+                if case_match:
+                    case_names = re.findall(r"(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]*)", case_match.group(1))
+                    owner = ".".join(x[0] for x in owner_stack)
+                    for case_name in case_names:
+                        decls.append({"path": path, "owner": owner, "symbol": case_name, "kind": "case",
+                                      "access": owner_stack[-1][3], "static": False, "line": lineno,
+                                      "sig": case_name, "source_line": stripped})
+            depth += opens - closes
+            while owner_stack and owner_stack[-1][2] > depth:
+                owner_stack.pop()
+            public_extensions[:] = [(d, v) for d, v in public_extensions if d <= depth]
+    return decls, all_text, "\n".join(active_tests), "\n".join(excluded_tests)
+
+
+def scan(files):
+    policy = json.loads(files.get("scripts/qa-identifier-list.json", b"{}").decode("utf-8"))
+    old_patterns = [(p["category"], re.compile(p["regex"])) for p in policy.get("legacy_patterns", []) if p["category"] != "F"]
+    file_pattern = re.compile(next((p["regex"] for p in policy.get("legacy_patterns", []) if p["category"] == "F"), r"(?!)"))
+    build_rules = policy.get("build_mode_patterns", {})
+    env_rule = re.compile(build_rules.get("B1_package_environment", r"(?!)"))
+    second_chain_rule = re.compile(build_rules.get("B2_second_build_chain", r"(?!)"))
+    forbidden_define_rule = re.compile(build_rules.get("forbidden_define", r"(?!)"))
+    current_round_hooks = set(policy.get("excluded_current_round_hooks", []))
+    findings = {"rule_a_comments": [], "rule_b_internal_symbols": [], "rule_b_var_seams": [],
+                "rule_c_custom_conditionals": [], "rule_r_test_reflection": [], "legacy": [],
+                "public_symbols": [], "c_argon_files": [], "active_test_ref_tokens": 0,
+                "excluded_test_ref_tokens": 0, "build_mode": [], "excluded_current_round_hook_occurrences": []}
+    decls, code_by_path, test_code, excluded_test_code = parse_swift_decls(files)
+    source_code = "\n".join(code for path, (_txt, code) in code_by_path.items() if path.startswith("Sources/"))
+    source_counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", source_code))
+    test_counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", test_code))
+    excluded_counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", excluded_test_code))
+    findings["active_test_ref_tokens"] = sum(test_counts.values())
+    findings["excluded_test_ref_tokens"] = sum(excluded_counts.values())
+    declaration_counts = Counter(d["symbol"] for d in decls)
+    assignment = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:\+=|-=|\*=|/=|=(?!=))")
+    source_write_counts, test_write_counts = Counter(), Counter()
+    for path, (_text, code) in code_by_path.items():
+        counts = source_write_counts if path.startswith("Sources/") else test_write_counts
+        if not (path.startswith("Sources/") or path.startswith("Tests/")): continue
+        for line in code.splitlines():
+            # A property's declaration initializer is not a write seam.
+            if re.match(r"\s*(?:(?:public|open|internal|private|fileprivate|static|class|final|lazy|weak|unowned)\s+)*var\s+[A-Za-z_]", line):
+                continue
+            counts.update(m.group(1) for m in assignment.finditer(line))
+    for path, raw in sorted(files.items()):
+        if path.startswith("Sources/CArgon2/"):
+            findings["c_argon_files"].append({"path": path, "sha256": sha(raw)})
+        if path.startswith("Sources/ConetChatSDK/") and path.endswith(".swift"):
+            text = raw.decode("utf-8", "replace")
+            for comment, offset in comment_segments(text):
+                cleaned = re.sub(r"(?m)^\s*\*\s?", "", comment)
+                if NEGATIVE_COMMENT.search(cleaned): continue
+                for phrase in COMMENT_PHRASES:
+                    m = phrase.search(cleaned)
+                    if m:
+                        prefix = strip_swift(text[:offset + m.start()])
+                        line_end = text.find("\n", offset + len(comment))
+                        rest = strip_swift(text[offset + len(comment):])
+                        owner_match = re.search(r"\b(?:func|var|let|class|struct|enum|actor|protocol)\s+([A-Za-z_][A-Za-z0-9_]*)", rest)
+                        owner = owner_match.group(1) if owner_match else ""
+                        n = norm(cleaned)
+                        findings["rule_a_comments"].append({"path": path, "owner": owner,
+                            "matched_phrase": m.group(0).lower(), "norm_text_sha256": sha(n.encode()),
+                            "norm_excerpt": n[:120]})
+                        break
+        text = raw.decode("utf-8", "replace")
+        gate = path.startswith("Sources/") or path == "Package.swift" or path.startswith("scripts/")
+        if path.startswith("Sources/") or path == "Package.swift":
+            for category, rx in old_patterns:
+                for m in rx.finditer(text):
+                    findings["legacy"].append({"key": category + ":" + path + ":" + norm(m.group(0)),
+                                               "category": category, "path": path, "token": m.group(0)})
+            if path.startswith("Sources/") and os.path.basename(path) and file_pattern.search(os.path.basename(path)):
+                findings["legacy"].append({"key": "F:" + path, "category": "F", "path": path,
+                                           "token": os.path.basename(path)})
+            if path == "Package.swift":
+                findings["build_mode"].extend({"category": "B1", "path": path, "token": m.group(0)} for m in env_rule.finditer(text))
+            if path == "Package.swift" or (path.startswith("scripts/") and path != "scripts/qa-identifier-list.json"):
+                findings["build_mode"].extend({"category": "B2", "path": path, "token": m.group(0)} for m in second_chain_rule.finditer(text))
+            if path != "scripts/qa-identifier-list.json" and forbidden_define_rule.search(text):
+                findings["build_mode"].append({"category": "defines_proof", "path": path, "token": "forbidden definition"})
+        if path.startswith("Sources/ConetChatSDK/") and path.endswith(".swift"):
+            for lineno, line in enumerate(text.splitlines(), 1):
+                m = re.match(r"\s*#\s*(if|elseif)\s+(.+?)\s*$", line)
+                if m and not split_condition(m.group(2)):
+                    code = strip_swift(text)
+                    after = "\n".join(code.splitlines()[lineno:])
+                    owner_match = re.search(r"\b(?:func|var|let|class|struct|enum|actor|protocol)\s+([A-Za-z_][A-Za-z0-9_]*)", after)
+                    owner = owner_match.group(1) if owner_match else ""
+                    block_line = next((x.strip() for x in code.splitlines()[lineno:] if x.strip() and not x.strip().startswith("#")), "")
+                    findings["rule_c_custom_conditionals"].append({"path": path, "owner": owner,
+                        "directive": "#" + m.group(1) + " " + re.sub(r"\s+", " ", m.group(2).strip()),
+                        "enclosing_symbol": owner, "block_norm_sha256": sha(norm(block_line).encode())})
+    # Cross-reference rules. Count identifiers after removing their declaration line.
+    for d in decls:
+        declaration_key = (d["owner"] + "." + d["symbol"]) if d["owner"] else d["symbol"]
+        if declaration_key in current_round_hooks:
+            findings["excluded_current_round_hook_occurrences"].append({"path": d["path"], "symbol": declaration_key})
+        if d["access"] in ("public", "open"):
+            findings["public_symbols"].append({"symbol_key": d["owner"] + "." + d["sig"],
+                                               "path": d["path"], "kind": d["kind"]})
+            continue
+        if d["access"] != "internal": continue
+        name = d["symbol"]
+        src_count = source_counts[name] - declaration_counts[name]
+        src_writes = source_write_counts[name]
+        test_count = test_counts[name]
+        test_writes = test_write_counts[name]
+        key = {"path": d["path"], "owner": d["owner"], "symbol": name, "kind": d["kind"], "signature_hint": d["sig"]}
+        if src_count == 0 and test_count > 0:
+            findings["rule_b_internal_symbols"].append(key)
+        if d["kind"] == "var" and d["static"] and src_writes == 0 and test_writes > 0:
+            findings["rule_b_var_seams"].append(dict(key, kind="internal_static_var"))
+    for path, (text, code) in code_by_path.items():
+        if path.startswith("Tests/"):
+            for m in REFLECTION.finditer(code):
+                findings["rule_r_test_reflection"].append({"path": path, "api": m.group(0).split("(")[0].strip(),
+                                                              "target_member": "private"})
+    for key in ("rule_a_comments", "rule_b_internal_symbols", "rule_b_var_seams", "rule_c_custom_conditionals", "rule_r_test_reflection"):
+        findings[key].sort(key=lambda x: json.dumps(x, sort_keys=True))
+    return findings
+
+
+def identity(item, category):
+    if category == "rule_a_comments":
+        return (item["path"], item.get("owner", ""), item["norm_text_sha256"])
+    if category in ("rule_b_internal_symbols", "rule_b_var_seams"):
+        return (item["path"], item["owner"], item["symbol"], item["kind"], item.get("signature_hint", ""))
+    if category == "rule_c_custom_conditionals":
+        return (item["path"], item.get("owner", ""), item["directive"], item.get("enclosing_symbol", ""), item["block_norm_sha256"])
+    if category == "rule_r_test_reflection":
+        return (item["path"], item.get("target_member", ""), item.get("api", ""))
+    return tuple(item)
+
+
+def check(files, input_name):
+    findings = scan(files)
+    errors, retired = [], {}
+    policy_blobs = {}
+    for rel in list(POLICY_FILES) + ["scripts/qa-freeze-baseline.json", "scripts/public-api-allowlist.json", "scripts/qa-freeze-pins.json"]:
+        if rel in files: policy_blobs[rel] = files[rel]
+    pins_data = None
+    if "scripts/qa-freeze-pins.json" not in files:
+        errors.append({"category": "PIN_MISMATCH", "detail": "missing scripts/qa-freeze-pins.json"})
+    else:
+        pins_data = json.loads(files["scripts/qa-freeze-pins.json"].decode())
+        actual_pin_sha = sha(files["scripts/qa-freeze-pins.json"])
+        if not EXPECTED_PINS_SHA256 or actual_pin_sha != EXPECTED_PINS_SHA256:
+            errors.append({"category": "PIN_MISMATCH", "detail": "pins sha256 does not match checker anchor"})
+        for rel, field in POLICY_FILES.items():
+            if rel not in files or sha(files[rel]) != pins_data.get(field):
+                errors.append({"category": "PIN_MISMATCH", "detail": rel + " sha256 mismatch or missing"})
+    baseline = json.loads(files.get("scripts/qa-freeze-baseline.json", b"{}").decode())
+    allowlist = json.loads(files.get("scripts/public-api-allowlist.json", b"{}").decode())
+    excluded_hooks = set(json.loads(files.get("scripts/qa-identifier-list.json", b"{}").decode()).get("excluded_current_round_hooks", []))
+    if pins_data is not None:
+        if pins_data.get("baseline_counts") != {key: len(baseline.get(key, [])) for key in
+                ("rule_a_comments", "rule_b_internal_symbols", "rule_b_var_seams", "rule_c_custom_conditionals",
+                 "rule_r_test_reflection", "legacy", "c_argon_files")}:
+            errors.append({"category": "PIN_MISMATCH", "detail": "baseline section counts do not match pins"})
+        if pins_data.get("public_api_allowlist_count") != len(allowlist.get("entries", [])):
+            errors.append({"category": "PIN_MISMATCH", "detail": "public API entry count does not match pins"})
+    if baseline.get("schema_version") != 1 or baseline.get("repo") != "chat-sdk-ios":
+        errors.append({"category": "PIN_MISMATCH", "detail": "baseline schema/repo mismatch"})
+    if allowlist.get("schema_version") != 1 or allowlist.get("repo") != "chat-sdk-ios":
+        errors.append({"category": "PIN_MISMATCH", "detail": "public API schema/repo mismatch"})
+    for name in ("rule_b_internal_symbols", "rule_b_var_seams"):
+        for item in baseline.get(name, []):
+            symbol = item.get("owner", "") + "." + item.get("symbol", "")
+            if symbol in excluded_hooks:
+                errors.append({"category": "CURRENT_ROUND_HOOK_IN_BASELINE", "detail": symbol})
+    for item in allowlist.get("entries", []):
+        if item.get("symbol_key") in excluded_hooks:
+            errors.append({"category": "CURRENT_ROUND_HOOK_IN_BASELINE", "detail": item["symbol_key"]})
+    for item in findings["excluded_current_round_hook_occurrences"]:
+        errors.append({"category": "CURRENT_ROUND_HOOK_IN_SOURCE", "detail": item["path"] + ":" + item["symbol"]})
+    if pins_data is not None:
+        if pins_data.get("baseline_counts") != {key: len(baseline.get(key, [])) for key in
+                ("rule_a_comments", "rule_b_internal_symbols", "rule_b_var_seams", "rule_c_custom_conditionals",
+                 "rule_r_test_reflection", "legacy", "c_argon_files")}:
+            errors.append({"category": "PIN_MISMATCH", "detail": "baseline section counts do not match pins"})
+        if pins_data.get("public_api_allowlist_count") != len(allowlist.get("entries", [])):
+            errors.append({"category": "PIN_MISMATCH", "detail": "public API entry count does not match pins"})
+    if baseline.get("schema_version") != 1 or baseline.get("repo") != "chat-sdk-ios":
+        errors.append({"category": "PIN_MISMATCH", "detail": "baseline schema/repo mismatch"})
+    if allowlist.get("schema_version") != 1 or allowlist.get("repo") != "chat-sdk-ios":
+        errors.append({"category": "PIN_MISMATCH", "detail": "public API schema/repo mismatch"})
+    baseline_keys = {}
+    for name in ("rule_a_comments", "rule_b_internal_symbols", "rule_b_var_seams", "rule_c_custom_conditionals", "rule_r_test_reflection"):
+        baseline_keys[name] = {identity(x, name) for x in baseline.get(name, [])}
+        actual = {identity(x, name) for x in findings[name]}
+        # Custom Swift build conditions are never grandfathered. In particular,
+        # an origin/main DEBUG branch must stay blocking until removed.
+        new = actual if name == "rule_c_custom_conditionals" else actual - baseline_keys[name]
+        if new:
+            errors.extend({"category": name, "detail": repr(x)} for x in sorted(new))
+        retired[name] = [repr(x) for x in sorted(baseline_keys[name] - actual)]
+    for hit in findings["legacy"]:
+        # Legacy M/Q/T/F identifiers are baseline-bound under their stable key.
+        allowed = {x.get("key") for x in baseline.get("legacy", [])}
+        if hit["key"] not in allowed: errors.append({"category": "legacy_" + hit["category"], "detail": hit["path"] + ":" + hit["token"]})
+    for hit in findings["build_mode"]:
+        errors.append({"category": hit["category"], "detail": hit["path"] + ":" + hit["token"]})
+    c_files = {x["path"]: x["sha256"] for x in baseline.get("c_argon_files", [])}
+    current_c = {x["path"]: x["sha256"] for x in findings["c_argon_files"]}
+    if c_files and c_files != current_c:
+        errors.append({"category": "CARGON2_TREE_CHANGED", "detail": "CArgon2 path/hash inventory differs from frozen baseline"})
+    entries = allowlist.get("entries", [])
+    allowed_symbols, provenance_errors = set(), []
+    for entry in entries:
+        key = entry.get("symbol_key")
+        if entry.get("status") not in ("origin_main_legacy", "approved_addition") or not key:
+            provenance_errors.append(str(key)); continue
+        if entry.get("status") == "approved_addition":
+            approval = entry.get("approval", {})
+            if any(not str(approval.get(k, "")).strip() for k in APPROVAL_FIELDS) or approval.get("approver") != "Peter":
+                provenance_errors.append(str(key))
+        allowed_symbols.add(key)
+    for item in findings["public_symbols"]:
+        if item["symbol_key"] not in allowed_symbols:
+            errors.append({"category": "U2_unlisted_public_api", "detail": item["symbol_key"]})
+    for key in provenance_errors:
+        errors.append({"category": "MISSING_APPROVAL_PROVENANCE", "detail": key})
+    verdict = "PASS" if not errors else "FAIL"
+    report = {"input": input_name, "checker_sha256": sha(open(__file__, "rb").read()), "verdict": verdict,
+              "counts": {k: (len(v) if isinstance(v, list) else v) for k, v in findings.items()},
+              "new_or_unlisted": errors, "baseline_retired": retired, "findings": findings}
+    errors_by_category = Counter(error["category"] for error in errors)
+    print("checker_sha256=" + report["checker_sha256"])
+    print("pins_ok=" + str(not any(e["category"] == "PIN_MISMATCH" for e in errors)).lower())
+    for category, count in report["counts"].items(): print(category + "=" + str(count))
+    print("blocking_by_category=" + json.dumps(errors_by_category, sort_keys=True))
+    for error in errors[:30]: print(error["category"] + ": " + error["detail"])
+    if len(errors) > 30: print("additional_findings=" + str(len(errors) - 30))
+    print("VERDICT=" + verdict)
     return 0 if verdict == "PASS" else 1
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--rev", help="git commit to check (read from the object database)")
-    src.add_argument("--root", help="directory to check (working tree or extracted archive)")
-    ap.add_argument("--config", choices=["formal", "qa"], default="formal")
-    ap.add_argument("--list", help="use this identifier list file instead of the one in the source")
-    ap.add_argument("--out", help="write the full JSON report here (keep outside the repository)")
-    args = ap.parse_args()
-    return run(args)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", required=True, help="working tree or extracted archive to inspect")
+    args = parser.parse_args()
+    _commit, _tree, files = source_files(root=args.root)
+    return check(files, args.root)
 
 
 if __name__ == "__main__":
