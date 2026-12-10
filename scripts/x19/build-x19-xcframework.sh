@@ -13,7 +13,7 @@
 # from the build time is set to the fixed value 0.0.1; the slices of the top Info.plist are put in a fixed order (gomobile writes them in a changing
 # order). The Go build info keeps the module path and versions only.
 # Afterwards the output is checked against scripts/x19/X19.xcframework.sha256 (exit 1 on mismatch). A mismatch needs review; do not re-lock silently.
-# Check the result for paths with: strings -a <binary> | grep -E '/Users/|/private/|/home/' (no hit expected).
+# Check the result with `strings -a` for embedded user-home or private scratch paths (no hit expected).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${X19_GO:?set X19_GO to the go 1.27.4 binary}"
