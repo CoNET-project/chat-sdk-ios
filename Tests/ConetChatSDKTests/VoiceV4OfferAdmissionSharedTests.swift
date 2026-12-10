@@ -61,7 +61,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 			let id = try XCTUnwrap(caseRow["id"] as? String)
 			let expect = try XCTUnwrap(caseRow["expect"] as? String)
 			let offer = try XCTUnwrap(caseRow["offer"] as? [String: Any])
-			let code = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch)
+			let code = VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs)
 			let ok = code == nil
 			switch expect {
 			case "accept":
@@ -85,11 +85,11 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		offer["codec"] = "opus\n"
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "codec")
+		XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "codec")
 		offer["codec"] = "opus\r"
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "codec")
+		XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "codec")
 		offer["codec"] = "opus"
-		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch))
+		XCTAssertNil(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs))
 	}
 
 	/// Envelope wrapper around an offer body so `admitsVerifiedVoiceInbound` / CallSignal can classify it.
@@ -114,7 +114,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		let claimedFrom = try XCTUnwrap(offer["from"] as? String)
-		XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch), "signature")
+		XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs), "signature")
 		let line = try envelopePlaintext(offer: offer, recoveredFrom: claimedFrom)
 		XCTAssertFalse(
 			BeamioConetChatModule.admitsVerifiedVoiceInbound(
@@ -132,7 +132,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		let localEoa = try XCTUnwrap(root["localEoa"] as? String)
 		let nowMs = try nowMs(from: root)
 		let claimedFrom = try XCTUnwrap(offer["from"] as? String)
-		XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch))
+		XCTAssertNil(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs))
 		let line = try envelopePlaintext(offer: offer, recoveredFrom: claimedFrom)
 		XCTAssertTrue(
 			BeamioConetChatModule.admitsVerifiedVoiceInbound(
@@ -151,7 +151,7 @@ final class VoiceV4OfferAdmissionSharedTests: XCTestCase {
 		XCTAssertEqual(offer["callId"] as? String, offer["sessionId"] as? String)
 		// Must fail as identity *before* signature — shared vector keeps a positive sig.
 		XCTAssertEqual(
-			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch),
+			VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs),
 			"identity"
 		)
 	}

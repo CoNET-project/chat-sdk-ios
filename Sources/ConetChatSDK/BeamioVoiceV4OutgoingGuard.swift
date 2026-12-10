@@ -2,10 +2,12 @@ import Foundation
 
 /// Keeps plain chat voice signaling on the frozen V4 wire shape before signing or posting
 /// (Android `VoiceV4OutgoingGuard`). Internal to the SDK — not a host bridge command.
-enum BeamioVoiceV4OutgoingGuard {
+struct BeamioVoiceV4OutgoingGuard {
+	let verifier: BeamioVoiceV4Verifier
+	static let live = BeamioVoiceV4OutgoingGuard(verifier: .live)
+
 	/// nil = allow send; otherwise a stable failure code (`bad_voice_signal`).
-	static func check(payload: String, localEoa: String, targetEoa: String, nowMs: Int64,
-		guardianNodeWatch: BeamioGuardianNodeWatch = .shared) -> String? {
+	func check(payload: String, localEoa: String, targetEoa: String, nowMs: Int64) -> String? {
 		guard let signal = BeamioConetChatCallSignal.classify(payload) else {
  // Android `malformedVoice` (VoiceV4OutgoingGuard.kt:12): the text pattern judges only a payload that does not parse as a JSON
 			// object. A parsed object is judged by its top-level type alone: voice_message_v1 passes, another type that starts with "voice" is
@@ -39,7 +41,7 @@ enum BeamioVoiceV4OutgoingGuard {
 		let valid: Bool
 		switch signal.kind {
 		case "offer":
-			let ok = BeamioVoiceV4.verifyOffer(obj, recipient: targetEoa, nowMs: nowMs, watcher: guardianNodeWatch)
+			let ok = verifier.verifyOffer(obj, recipient: targetEoa, nowMs: nowMs)
 			if ok, let expiresAt = int64(obj["expiresAt"]) {
 				BeamioVoiceV4CallStage.retain(
 					callId: signal.callId, sessionId: signal.sessionId, expiresAt: expiresAt, owner: localEoa, peer: targetEoa

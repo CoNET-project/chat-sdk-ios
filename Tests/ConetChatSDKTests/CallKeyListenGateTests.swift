@@ -91,10 +91,10 @@ final class CallKeyListenGateTests: XCTestCase {
 		let session = BeamioConetChatModule.Session()
 		session.eoa = local
 		session.ready = true
-		BeamioConetChatModule.routeVerifiedFrame(
+		BeamioConetChatModule.InboundRouter(verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)).routeVerifiedFrame(
 			session: session, plaintext: plaintext, from: caller, armorHash: hash,
 			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\n-----END PGP MESSAGE-----", viaDomain: "d",
-			generation: BeamioInboxIO.generation, nowMs: nowMs, guardianNodeWatch: nodeWatch
+			generation: BeamioInboxIO.generation, nowMs: nowMs
 		)
 		return hash
 	}
@@ -202,9 +202,9 @@ final class CallKeyListenGateTests: XCTestCase {
 	// MARK: - accept entry
 
 	func testTheAcceptEntryRefusesACallWithoutAPassingVerdict() {
-		let made = BeamioVoiceV4.buildVerifiedAccept(
+		let made = VoiceV4R7RelayFixture.verifier(nodeWatch).buildVerifiedAccept(
 			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
-			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs, watcher: nodeWatch
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
 		)
 		guard case .failure(let error) = made else {
 			return XCTFail("an accept was built without a passing caller key verdict")
@@ -216,9 +216,9 @@ final class CallKeyListenGateTests: XCTestCase {
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		let judged = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: sessionId, offerExpiresAt: nil, offerCreatedAt: Date(), now: Date())
 		XCTAssertEqual(judged, .passFirstContact)
-		let made = BeamioVoiceV4.buildVerifiedAccept(
+		let made = VoiceV4R7RelayFixture.verifier(nodeWatch).buildVerifiedAccept(
 			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
-			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs, watcher: nodeWatch
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
 		)
 		guard case .failure(let error) = made else {
 			return XCTFail("the builder should stop at the empty channels")
@@ -310,9 +310,9 @@ final class CallKeyListenGateTests: XCTestCase {
 		chain.keyID = "0000000000000001"
 		_ = routeOffer(offer)
 		waitForWaiting(1)
-		let made = BeamioVoiceV4.buildVerifiedAccept(
+		let made = VoiceV4R7RelayFixture.verifier(nodeWatch).buildVerifiedAccept(
 			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
-			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs, watcher: nodeWatch
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
 		)
 		guard case .failure(let error) = made else {
 			return XCTFail("an accept was built after a deny that waits for an observer")

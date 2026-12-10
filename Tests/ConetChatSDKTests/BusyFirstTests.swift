@@ -511,10 +511,10 @@ final class BusyFirstTests: XCTestCase {
 		let s = BeamioConetChatModule.Session()
 		s.eoa = local
 		s.ready = true
-		BeamioConetChatModule.routeVerifiedFrame(
+		BeamioConetChatModule.InboundRouter(verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)).routeVerifiedFrame(
 			session: s, plaintext: plaintext, from: sender, armorHash: hash,
 			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\(hashCount)\n-----END PGP MESSAGE-----", viaDomain: "d",
-			generation: BeamioInboxIO.generation, nowMs: nowMs, guardianNodeWatch: nodeWatch
+			generation: BeamioInboxIO.generation, nowMs: nowMs
 		)
 		return hash
 	}

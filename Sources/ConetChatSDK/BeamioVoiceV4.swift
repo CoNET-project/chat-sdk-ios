@@ -2,6 +2,54 @@ import Foundation
 import CryptoKit
 import CoreFoundation
 
+/// Holds the live dependencies used by Voice V4 verification. Tests construct an isolated verifier.
+struct BeamioVoiceV4Verifier {
+    let watcher: BeamioGuardianNodeWatch
+    let sign: (_ message: String, _ expectedEoa: String) -> String?
+
+    static let live = BeamioVoiceV4Verifier(watcher: .shared, sign: { message, callee in
+        try? BeamioConetChatSignBroker.requestEip191Sync(message: message, expectedEoa: callee).get()
+    })
+
+    func relayKeyCheckPasses(_ channel: [String: Any], recipient: String, peer: String? = nil) -> Bool {
+        BeamioVoiceV4.relayKeyCheckPassesImpl(channel, recipient: recipient, peer: peer, watcher: watcher)
+    }
+    func relayKeyID(_ channel: [String: Any]) -> String? {
+        BeamioVoiceV4.relayKeyIDImpl(channel, watcher: watcher)
+    }
+    func offerRelayKeyCheckPasses(_ offer: [String: Any], recipient: String) -> Bool {
+        BeamioVoiceV4.offerRelayKeyCheckPassesImpl(offer, recipient: recipient, watcher: watcher)
+    }
+    func relayArmorFormatOK(_ armor: String) -> Bool {
+        BeamioVoiceV4.relayArmorFormatOK(armor, now: watcher.now())
+    }
+    func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+        BeamioVoiceV4.verifyOfferFailureCodeImpl(offer, recipient: recipient, nowMs: nowMs, watcher: watcher)
+    }
+    func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
+        verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs) == nil
+    }
+    func verifyAcceptFailureCode(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+        BeamioVoiceV4.verifyAcceptFailureCodeImpl(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: watcher)
+    }
+    func verifyAccept(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
+        verifyAcceptFailureCode(accept, offer: offer, recipient: recipient, nowMs: nowMs) == nil
+    }
+    func buildVerifiedAccept(offer: [String: Any], ev: [String: Any], eV: [String: Any], callee: String,
+                             generation: String, currentGeneration: () -> String?, createdAt: Int64, nowMs: Int64)
+        -> Result<[String: Any], BeamioVoiceV4.AcceptBuildError> {
+        BeamioVoiceV4.buildVerifiedAcceptImpl(offer: offer, ev: ev, eV: eV, callee: callee,
+            generation: generation, currentGeneration: currentGeneration, createdAt: createdAt, nowMs: nowMs,
+            sign: { message in sign(message, callee) }, watcher: watcher)
+    }
+    func verifyReceivedAccept(originalOffer: [String: Any], bridgedOffer: [String: Any], accept: [String: Any],
+                              localEoa: String, generation: String, currentGeneration: () -> String?, nowMs: Int64) -> Bool {
+        BeamioVoiceV4.verifyReceivedAcceptImpl(originalOffer: originalOffer, bridgedOffer: bridgedOffer,
+            accept: accept, localEoa: localEoa, generation: generation, currentGeneration: currentGeneration,
+            nowMs: nowMs, watcher: watcher)
+    }
+}
+
 /// Strict V4 call material. All methods are local: the host owns transport, UI and call lifecycle.
 public enum BeamioVoiceV4 {
     public static let maxChatBytes = 16_384
@@ -57,8 +105,8 @@ public enum BeamioVoiceV4 {
     static let relayKeyCheckFailed = "relay_key_check_failed"
     /// The relay-key check of one channel's `relayArmor`: a usable armor, not the recipient's own mailbox node key, not the peer's
     /// mailbox route key from `setRoutes` when present, and present in the infrastructure node table (local cache, one on-demand refresh).
-    static func relayKeyCheckPasses(_ channel: [String: Any], recipient: String, peer: String? = nil,
-                                    watcher: BeamioGuardianNodeWatch = .shared) -> Bool {
+    fileprivate static func relayKeyCheckPassesImpl(_ channel: [String: Any], recipient: String, peer: String?,
+                                    watcher: BeamioGuardianNodeWatch) -> Bool {
         guard let armor = relayArmorText(channel), relayArmorFormatOK(armor, now: watcher.now()) else { return false }
         if let mailbox = ownMailboxArmor(recipient), sameKey(armor, mailbox, watcher: watcher) { return false }
         if let peer, let peerMailbox = BeamioConetChatModule.peerMailboxRouteArmor(eoa: peer), sameKey(armor, peerMailbox, watcher: watcher) {
@@ -67,8 +115,6 @@ public enum BeamioVoiceV4 {
         return watcher.relayKeyPasses(armor: armor)
     }
     /// Format of an announced relay armor: at most 8192 bytes, exactly one public key block, no secret packets, one primary key and one usable encryption subkey.
-    static func relayArmorFormatOK(_ armor: String) -> Bool { relayArmorFormatOK(armor, now: BeamioGuardianNodeWatch.shared.now()) }
-
     static func relayArmorFormatOK(_ armor: String, now: Date) -> Bool {
         let beginPublic = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
         let endPublic = "-----END PGP PUBLIC KEY BLOCK-----"
@@ -88,12 +134,12 @@ public enum BeamioVoiceV4 {
         let armor = BeamioChatPgpKeychain.loadRoutePublicArmor(eoa: recipient)
         return armor.contains("BEGIN PGP PUBLIC KEY") ? armor : nil
     }
-    private static func sameKey(_ a: String, _ b: String, watcher: BeamioGuardianNodeWatch = .shared) -> Bool {
+    fileprivate static func sameKey(_ a: String, _ b: String, watcher: BeamioGuardianNodeWatch) -> Bool {
         guard let ka = watcher.keyIDHex(armor: a), let kb = watcher.keyIDHex(armor: b) else { return a == b }
         return ka == kb
     }
     /// The `voiceRelay` / `videoRelay` value of a channel's announced relay: the upper-case keyID of its `relayArmor`.
-    static func relayKeyID(_ channel: [String: Any], watcher: BeamioGuardianNodeWatch = .shared) -> String? {
+    fileprivate static func relayKeyIDImpl(_ channel: [String: Any], watcher: BeamioGuardianNodeWatch) -> String? {
         guard let armor = relayArmorText(channel), let id = watcher.keyIDHex(armor: armor) else { return nil }
         return id.uppercased()
     }
@@ -239,57 +285,57 @@ public enum BeamioVoiceV4 {
 
     /// Relay-key check of an offer's `cv`/`cV` after wire verification has passed.
     /// Blocks for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
-    static func offerRelayKeyCheckPasses(_ offer: [String: Any], recipient: String,
-                                         watcher: BeamioGuardianNodeWatch = .shared) -> Bool {
+    fileprivate static func offerRelayKeyCheckPassesImpl(_ offer: [String: Any], recipient: String,
+                                         watcher: BeamioGuardianNodeWatch) -> Bool {
         guard let from = string(offer, "from"),
               let cv = offer["cv"] as? [String: Any],
               let cV = offer["cV"] as? [String: Any]
         else { return false }
-        return relayKeyCheckPasses(cv, recipient: recipient, peer: from, watcher: watcher)
-            && relayKeyCheckPasses(cV, recipient: recipient, peer: from, watcher: watcher)
+        return relayKeyCheckPassesImpl(cv, recipient: recipient, peer: from, watcher: watcher)
+            && relayKeyCheckPassesImpl(cV, recipient: recipient, peer: from, watcher: watcher)
     }
 
     /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
     /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
     /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
-        verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs, watcher: .shared)
+        BeamioVoiceV4Verifier.live.verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs)
     }
 
-    static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64,
+    fileprivate static func verifyOfferFailureCodeImpl(_ offer: [String: Any], recipient: String, nowMs: Int64,
                                       watcher: BeamioGuardianNodeWatch) -> String? {
         if let err = verifyOfferWireFailureCode(offer, recipient: recipient, nowMs: nowMs) { return err }
-        guard offerRelayKeyCheckPasses(offer, recipient: recipient, watcher: watcher) else { return relayKeyCheckFailed }
+        guard offerRelayKeyCheckPassesImpl(offer, recipient: recipient, watcher: watcher) else { return relayKeyCheckFailed }
         return nil
     }
 
     /// Offer verification as a failure value: `nil` means accept. `relay_key_check_failed` (A1-2) is the relay-key check of `cv`/`cV`.
     /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
-        verifyOffer(offer, recipient: recipient, nowMs: nowMs, watcher: .shared)
+        BeamioVoiceV4Verifier.live.verifyOffer(offer, recipient: recipient, nowMs: nowMs)
     }
 
-    static func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64,
+    fileprivate static func verifyOfferImpl(_ offer: [String: Any], recipient: String, nowMs: Int64,
                            watcher: BeamioGuardianNodeWatch) -> Bool {
-        verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs, watcher: watcher) == nil
+        verifyOfferFailureCodeImpl(offer, recipient: recipient, nowMs: nowMs, watcher: watcher) == nil
     }
     /// Accept verification as a failure value: `nil` means accept. `relay_key_check_failed` (A1-2) is the relay-key check of `ev`/`eV`;
     /// every other refusal, including a signature that does not verify, carries `accept_invalid` (a silent drop for the host).
     /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyAcceptFailureCode(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
-        verifyAcceptFailureCode(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: .shared)
+        BeamioVoiceV4Verifier.live.verifyAcceptFailureCode(accept, offer: offer, recipient: recipient, nowMs: nowMs)
     }
 
-    static func verifyAcceptFailureCode(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
+    fileprivate static func verifyAcceptFailureCodeImpl(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
                                         watcher: BeamioGuardianNodeWatch) -> String? {
-        guard let parts = acceptChannelsVerified(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: watcher) else { return "accept_invalid" }
+        guard let parts = acceptChannelsVerifiedImpl(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: watcher) else { return "accept_invalid" }
         // Peer mailbox = accept callee's `routerArmoredPublicKey` from setRoutes (when present).
-        guard relayKeyCheckPasses(parts.ev, recipient: recipient, peer: parts.callee, watcher: watcher),
-              relayKeyCheckPasses(parts.eV, recipient: recipient, peer: parts.callee, watcher: watcher) else {
+        guard relayKeyCheckPassesImpl(parts.ev, recipient: recipient, peer: parts.callee, watcher: watcher),
+              relayKeyCheckPassesImpl(parts.eV, recipient: recipient, peer: parts.callee, watcher: watcher) else {
             return relayKeyCheckFailed
         }
         // Accept-relay seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
-        if let voice = relayKeyID(parts.ev, watcher: watcher), let video = relayKeyID(parts.eV, watcher: watcher) {
+        if let voice = relayKeyIDImpl(parts.ev, watcher: watcher), let video = relayKeyIDImpl(parts.eV, watcher: watcher) {
             BeamioVoiceV4CallStage.retainAcceptRelays(callId: parts.call, sessionId: parts.session, voice: voice, video: video,
                                                       callee: parts.callee, nowMs: nowMs)
         }
@@ -297,21 +343,21 @@ public enum BeamioVoiceV4 {
     }
 
     public static func verifyAccept(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
-        verifyAccept(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: .shared)
+        BeamioVoiceV4Verifier.live.verifyAccept(accept, offer: offer, recipient: recipient, nowMs: nowMs)
     }
 
-    static func verifyAccept(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
+    fileprivate static func verifyAcceptImpl(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
                              watcher: BeamioGuardianNodeWatch) -> Bool {
-        verifyAcceptFailureCode(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: watcher) == nil
+        verifyAcceptFailureCodeImpl(accept, offer: offer, recipient: recipient, nowMs: nowMs, watcher: watcher) == nil
     }
 
     /// The accept checks before the relay-key check: shape, the verified offer, closed channels and the accept signature. Nil when any fails.
-    private static func acceptChannelsVerified(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
+    fileprivate static func acceptChannelsVerifiedImpl(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64,
                                                watcher: BeamioGuardianNodeWatch)
         -> (ev: [String: Any], eV: [String: Any], call: String, session: String, callee: String)? {
         guard withinSize(accept), keys(accept,acceptKeys), string(accept,"type") == "voice_call_accept_v1", number(accept,"proto") == 4,
               let caller = string(offer,"from"), let callee = string(offer,"to"),
-              verifyOffer(offer,recipient:callee,nowMs:nowMs, watcher: watcher), string(accept,"from") == callee,
+              verifyOfferImpl(offer,recipient:callee,nowMs:nowMs, watcher: watcher), string(accept,"from") == callee,
               string(accept,"to") == caller, recipient == caller,
               let call = string(offer,"callId"), string(accept,"callId") == call,
               let session = string(offer,"sessionId"), string(accept,"sessionId") == session,
@@ -339,34 +385,30 @@ public enum BeamioVoiceV4 {
                                            callee: String, generation: String,
                                            currentGeneration: () -> String?, createdAt: Int64,
                                            nowMs: Int64) -> Result<[String: Any], AcceptBuildError> {
-        buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
-                            currentGeneration: currentGeneration, createdAt: createdAt, nowMs: nowMs,
-                            watcher: .shared)
+        BeamioVoiceV4Verifier.live.buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee,
+            generation: generation, currentGeneration: currentGeneration, createdAt: createdAt, nowMs: nowMs)
     }
 
-    static func buildVerifiedAccept(offer: [String: Any], ev: [String: Any], eV: [String: Any],
+    fileprivate static func buildVerifiedAcceptImpl(offer: [String: Any], ev: [String: Any], eV: [String: Any],
                                     callee: String, generation: String,
                                     currentGeneration: () -> String?, createdAt: Int64,
-                                    nowMs: Int64, watcher: BeamioGuardianNodeWatch) -> Result<[String: Any], AcceptBuildError> {
+                                    nowMs: Int64, sign: (String) -> String?, watcher: BeamioGuardianNodeWatch) -> Result<[String: Any], AcceptBuildError> {
         // The accept is built only for a call whose caller key verdict passed (the listen path or the shell's entry). Otherwise it is refused
         // with the offer's own refusal, so no new refusal value is needed on this side.
         guard BeamioCallerKeyJudge.admitsAccept(localEoa: callee, offer: offer) else { return .failure(.invalidOffer) }
-        return buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee,
-            generation: generation, currentGeneration: currentGeneration,
-            createdAt: createdAt, nowMs: nowMs, sign: { message in
-                try? BeamioConetChatSignBroker.requestEip191Sync(message: message,
-                    expectedEoa: callee).get()
-            }, watcher: watcher)
+        return buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV, callee: callee,
+            generation: generation, currentGeneration: currentGeneration, createdAt: createdAt,
+            nowMs: nowMs, sign: sign, watcher: watcher)
     }
 
-    /// Internal signer seam lets frozen disposable-key vectors exercise the exact production builder.
-    static func buildVerifiedAccept(offer: [String: Any], ev: [String: Any], eV: [String: Any],
+    /// Internal implementation used by the injected verifier for production and vector signing.
+    fileprivate static func buildVerifiedAcceptWithSigner(offer: [String: Any], ev: [String: Any], eV: [String: Any],
                                     callee: String, generation: String,
                                     currentGeneration: () -> String?, createdAt: Int64,
                                     nowMs: Int64, sign: (String) -> String?,
-                                    watcher: BeamioGuardianNodeWatch = .shared) -> Result<[String: Any], AcceptBuildError> {
+                                    watcher: BeamioGuardianNodeWatch) -> Result<[String: Any], AcceptBuildError> {
         guard hex(generation, count: 32), currentGeneration() == generation else { return .failure(.staleGeneration) }
-        guard callee == string(offer, "to"), verifyOffer(offer, recipient: callee, nowMs: nowMs, watcher: watcher),
+        guard callee == string(offer, "to"), verifyOfferImpl(offer, recipient: callee, nowMs: nowMs, watcher: watcher),
               let caller = string(offer, "from"), let call = string(offer, "callId"),
               let session = string(offer, "sessionId"), let expires = number(offer, "expiresAt"),
               createdAt >= 0, createdAt <= safeMax, createdAt <= nowMs + 300_000,
@@ -417,7 +459,7 @@ public enum BeamioVoiceV4 {
         }
         guard currentGeneration() == generation else { return .failure(.staleGeneration) }
         accept["sig"] = sig
-        guard verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: watcher) else {
+        guard verifyAcceptImpl(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: watcher) else {
             return .failure(.invalidAccept)
         }
         return .success(accept)
@@ -435,12 +477,11 @@ public enum BeamioVoiceV4 {
                                             accept: [String: Any], localEoa: String,
                                             generation: String, currentGeneration: () -> String?,
                                             nowMs: Int64) -> Bool {
-        verifyReceivedAccept(originalOffer: originalOffer, bridgedOffer: bridgedOffer, accept: accept,
-                             localEoa: localEoa, generation: generation, currentGeneration: currentGeneration,
-                             nowMs: nowMs, watcher: .shared)
+        BeamioVoiceV4Verifier.live.verifyReceivedAccept(originalOffer: originalOffer, bridgedOffer: bridgedOffer,
+            accept: accept, localEoa: localEoa, generation: generation, currentGeneration: currentGeneration, nowMs: nowMs)
     }
 
-    static func verifyReceivedAccept(originalOffer: [String: Any], bridgedOffer: [String: Any],
+    fileprivate static func verifyReceivedAcceptImpl(originalOffer: [String: Any], bridgedOffer: [String: Any],
                                      accept: [String: Any], localEoa: String,
                                      generation: String, currentGeneration: () -> String?,
                                      nowMs: Int64, watcher: BeamioGuardianNodeWatch) -> Bool {
@@ -450,8 +491,8 @@ public enum BeamioVoiceV4 {
               let bridgedBytes = try? JSONSerialization.data(withJSONObject: bridgedOffer, options: [.sortedKeys]),
               originalBytes == bridgedBytes,
               let callee = string(originalOffer, "to"),
-              verifyOffer(originalOffer, recipient: callee, nowMs: nowMs, watcher: watcher),
-              verifyAccept(accept, offer: originalOffer, recipient: localEoa, nowMs: nowMs, watcher: watcher),
+              verifyOfferImpl(originalOffer, recipient: callee, nowMs: nowMs, watcher: watcher),
+              verifyAcceptImpl(accept, offer: originalOffer, recipient: localEoa, nowMs: nowMs, watcher: watcher),
               currentGeneration() == generation else { return false }
         return true
     }

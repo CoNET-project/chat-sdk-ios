@@ -109,7 +109,7 @@ final class InboundControlSingleHitTests: XCTestCase {
 	private func route(_ plaintext: String) -> String {
 		frameCount += 1
 		let hash = "0x" + String(format: "%064x", frameCount)
-		BeamioConetChatModule.routeVerifiedFrame(
+		BeamioConetChatModule.InboundRouter.live.routeVerifiedFrame(
 			session: session, plaintext: plaintext, from: peer, armorHash: hash, armor: armor, viaDomain: "d",
 			generation: BeamioInboxIO.generation, nowMs: shared.nowMs
 		)

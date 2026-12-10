@@ -85,7 +85,7 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		let done = expectation(description: "prepared")
 		var result: VoiceV4PreparedReject?
 		BeamioConetChatModule.preparePreconnectReject(offer: offer, reason: reason, local: account ?? local, now: now ?? fixedNow,
-			guardianNodeWatch: nodeWatch) { value in
+			verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)) { value in
 			XCTAssertTrue(Thread.isMainThread, "the completion must run on the main queue")
 			result = value
 			done.fulfill()
@@ -198,7 +198,7 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		let offer = try sharedOffer()
 		let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
 		XCTAssertEqual(
-			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: local, nowMs: nowMs, watcher: nodeWatch),
+			VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: local, nowMs: nowMs),
 			BeamioVoiceV4.relayKeyCheckFailed
 		)
 		XCTAssertNotNil(prepare(offer: offer, reason: "declined"), "relay_key_check_failed still seals declined")

@@ -76,7 +76,7 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 				let expect = try XCTUnwrap(row["expect"] as? String, id)
 				let offer = try XCTUnwrap(row["offer"] as? [String: Any], id)
 				let accept = try XCTUnwrap(row["accept"] as? [String: Any], id)
-				let accepted = BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: localEoa, nowMs: nowMs, watcher: nodeWatch)
+				let accepted = VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(accept, offer: offer, recipient: localEoa, nowMs: nowMs)
 				if accepted != (expect == "accept") {
 					disagreeing[id] = accepted ? "accept" : "reject"
 				}

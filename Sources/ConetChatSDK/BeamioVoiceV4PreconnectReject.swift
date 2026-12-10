@@ -20,25 +20,25 @@ extension BeamioConetChatModule {
 	public static func voiceV4PreparePreconnectReject(
 		offer: [String: Any], reason: String, completion: @escaping (VoiceV4PreparedReject?) -> Void
 	) {
-		preparePreconnectReject(offer: offer, reason: reason, local: BeamioNativeAccountPointer.get(), now: Date(), completion: completion)
+		preparePreconnectReject(offer: offer, reason: reason, local: BeamioNativeAccountPointer.get(), now: Date(),
+			verifier: .live, completion: completion)
 	}
 
 	/// The same preparation with the account and the clock supplied by the caller. Internal, so the tests can fix the time.
 	static func preparePreconnectReject(
 		offer: [String: Any], reason: String, local: String, now: Date,
-		guardianNodeWatch: BeamioGuardianNodeWatch = .shared,
+		verifier: BeamioVoiceV4Verifier,
 		completion: @escaping (VoiceV4PreparedReject?) -> Void
 	) {
 		DispatchQueue.global(qos: .userInitiated).async {
-			let prepared = buildPreconnectReject(offer: offer, reason: reason, local: local, now: now, guardianNodeWatch: guardianNodeWatch)
+			let prepared = buildPreconnectReject(offer: offer, reason: reason, local: local, now: now, verifier: verifier)
 			DispatchQueue.main.async { completion(prepared) }
 		}
 	}
 
 	/// The synchronous body. It blocks on the chain read, so it never runs on the main queue.
 	private static func buildPreconnectReject(
-		offer: [String: Any], reason: String, local rawLocal: String, now: Date,
-		guardianNodeWatch: BeamioGuardianNodeWatch
+		offer: [String: Any], reason: String, local rawLocal: String, now: Date, verifier: BeamioVoiceV4Verifier
 	) -> VoiceV4PreparedReject? {
 		guard preconnectRejectReasons.contains(reason) else { return nil }
 		let local = rawLocal.lowercased()
@@ -55,8 +55,8 @@ extension BeamioConetChatModule {
 		else { return nil }
 		let nowMs = Int64(now.timeIntervalSince1970 * 1000)
 		// Offer must verify on wire. A relay-key failure still prepares the sealed reject (A1-1 declined / busy).
-		let fail = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: to, nowMs: nowMs, watcher: guardianNodeWatch)
-		guard fail == nil || fail == BeamioVoiceV4.relayKeyCheckFailed else { return nil }
+		let offerFailure = verifier.verifyOfferFailureCode(offer, recipient: to, nowMs: nowMs)
+		guard offerFailure == nil || offerFailure == BeamioVoiceV4.relayKeyCheckFailed else { return nil }
 
 		let verdict = BeamioCallerKeyJudge.judge(
 			callerEoa: from, localEoa: local, callId: callId, sessionId: sessionId,

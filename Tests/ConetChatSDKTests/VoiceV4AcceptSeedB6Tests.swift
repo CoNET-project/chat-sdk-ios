@@ -39,7 +39,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
         let accept = try XCTUnwrap(wire["accept"] as? [String: Any])
         let caller = try XCTUnwrap(offer["from"] as? String)
-        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch))
+        XCTAssertTrue(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
         return (offer, accept)
     }
 
@@ -188,8 +188,8 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let generation = String(repeating: "a", count: 32)
         let key = keyHex
         let sign: (String) -> String? = { BeamioNativeEthSigner.signEip191(privateKeyHex: key, message: $0) }
-        return try BeamioVoiceV4.buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
-            currentGeneration: { generation }, createdAt: nowMs, nowMs: nowMs, sign: sign, watcher: nodeWatch).get()
+        return try VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
+            currentGeneration: { generation }, createdAt: nowMs, nowMs: nowMs).get()
     }
 
     /// Receive-side linkage, callee side: the callee's own accept seeds the relays of the caller's first ready only
@@ -219,8 +219,8 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let accept = try XCTUnwrap(wire["accept"] as? [String: Any])
         let caller = try XCTUnwrap(offer["from"] as? String)
         let generation = String(repeating: "a", count: 32)
-        XCTAssertTrue(BeamioVoiceV4.verifyReceivedAccept(originalOffer: offer, bridgedOffer: offer, accept: accept, localEoa: caller,
-                                                         generation: generation, currentGeneration: { generation }, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertTrue(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyReceivedAccept(originalOffer: offer, bridgedOffer: offer, accept: accept, localEoa: caller,
+                                                         generation: generation, currentGeneration: { generation }, nowMs: nowMs),
                       "the caller's received accept verifies and retains the callee's relays")
         // peer is the callee: the key 0x22 signs as the callee (see buildCalleeAccept)
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer, channelSid: sid, direction: "incoming")

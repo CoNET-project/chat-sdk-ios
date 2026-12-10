@@ -38,9 +38,9 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
     func testR7SharedOfferAndAcceptVerify() throws {
         let (offer, accept) = try wireOfferAndAccept()
         let recipient = try XCTUnwrap(offer["to"] as? String)
-        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs, watcher: nodeWatch))
+        XCTAssertNil(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs))
         let caller = try XCTUnwrap(offer["from"] as? String)
-        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertTrue(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs),
                       "shared accept with relayArmor on ev/eV must verify")
         XCTAssertTrue(BeamioVoiceV4.acceptShape(accept, localEoa: try XCTUnwrap(accept["to"] as? String), nowMs: nowMs))
     }
@@ -53,16 +53,16 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         var cv = try XCTUnwrap(offer["cv"] as? [String: Any])
         cv.removeValue(forKey: "relayArmor")
         missing["cv"] = cv
-        XCTAssertNotNil(BeamioVoiceV4.verifyOfferFailureCode(missing, recipient: recipient, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertNotNil(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(missing, recipient: recipient, nowMs: nowMs),
                         "an offer cv channel without relayArmor must be refused")
 
         var labelled = offer
         var cvLabel = try XCTUnwrap(offer["cv"] as? [String: Any])
         cvLabel["relay"] = "TESTNODE1"
         labelled["cv"] = cvLabel
-        XCTAssertNotNil(BeamioVoiceV4.verifyOfferFailureCode(labelled, recipient: recipient, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertNotNil(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOfferFailureCode(labelled, recipient: recipient, nowMs: nowMs),
                         "an offer cv channel carrying a relay label must be refused")
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(labelled, recipient: recipient, nowMs: nowMs, watcher: nodeWatch))
+        XCTAssertFalse(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyOffer(labelled, recipient: recipient, nowMs: nowMs))
     }
 
     /// Accept ev/eV need relayArmor; a relay label is refused on the accept as well.
@@ -74,7 +74,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         var ev = try XCTUnwrap(accept["ev"] as? [String: Any])
         ev.removeValue(forKey: "relayArmor")
         missing["ev"] = ev
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(missing, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertFalse(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(missing, offer: offer, recipient: caller, nowMs: nowMs),
                        "an accept ev channel without relayArmor must be refused")
         XCTAssertFalse(BeamioVoiceV4.acceptShape(missing, localEoa: callee, nowMs: nowMs))
 
@@ -82,7 +82,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         var eV = try XCTUnwrap(accept["eV"] as? [String: Any])
         eV["relay"] = "TESTNODE1"
         labelled["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(labelled, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertFalse(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(labelled, offer: offer, recipient: caller, nowMs: nowMs),
                        "an accept eV channel carrying a relay label must be refused")
     }
 
@@ -95,7 +95,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
             var withPay = accept
             withPay[key] = ["role": "ev", "temp": "0x" + String(repeating: "1", count: 40), "notAfter": 1,
                             "maxBytes": 0, "maxSeconds": 0, "sig": "0x" + String(repeating: "2", count: 130)]
-            XCTAssertFalse(BeamioVoiceV4.verifyAccept(withPay, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch), key)
+            XCTAssertFalse(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(withPay, offer: offer, recipient: caller, nowMs: nowMs), key)
             XCTAssertFalse(BeamioVoiceV4.acceptShape(withPay, localEoa: callee, nowMs: nowMs), key)
             XCTAssertFalse(BeamioVoiceV4.validChatShape(withPay), key)
         }
@@ -120,7 +120,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         let ev = try XCTUnwrap(accept["ev"] as? [String: Any])
         eV["relayArmor"] = ev["relayArmor"]
         changed["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(changed, offer: offer, recipient: caller, nowMs: nowMs, watcher: nodeWatch),
+        XCTAssertFalse(VoiceV4R7RelayFixture.verifier(nodeWatch).verifyAccept(changed, offer: offer, recipient: caller, nowMs: nowMs),
                        "a changed accept relayArmor must fail the accept signature")
     }
 
@@ -129,10 +129,10 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         let (offer, accept) = try wireOfferAndAccept()
         let cv = try XCTUnwrap(offer["cv"] as? [String: Any])
         let cV = try XCTUnwrap(offer["cV"] as? [String: Any])
-        XCTAssertEqual(BeamioVoiceV4.relayKeyID(cv), "EEE5F14679F8B461")
-        XCTAssertEqual(BeamioVoiceV4.relayKeyID(cV), "B9E7CF24948FDA17")
+        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(cv), "EEE5F14679F8B461")
+        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(cV), "B9E7CF24948FDA17")
         let ev = try XCTUnwrap(accept["ev"] as? [String: Any])
-        XCTAssertEqual(BeamioVoiceV4.relayKeyID(ev), "1C6E08F30B2C01CE")
+        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(ev), "1C6E08F30B2C01CE")
     }
 
     /// ready is nine keys with both relays; end keeps its nine keys. A verified ready hands its relays to the host.
@@ -184,9 +184,9 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         let sign: (String) -> String? = {
             BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
         }
-        return BeamioVoiceV4.buildVerifiedAccept(offer: inputs.offer, ev: ev ?? inputs.ev, eV: eV ?? inputs.eV,
+        return VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAccept(offer: inputs.offer, ev: ev ?? inputs.ev, eV: eV ?? inputs.eV,
             callee: inputs.callee, generation: generation, currentGeneration: { generation },
-            createdAt: nowMs, nowMs: nowMs, sign: sign, watcher: nodeWatch)
+            createdAt: nowMs, nowMs: nowMs)
     }
 
     /// The built accept carries relayArmor on ev/eV and no pay key.

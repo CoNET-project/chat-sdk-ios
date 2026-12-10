@@ -70,8 +70,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 	}
 
 	private func check(_ payload: String, from: String? = nil, to: String? = nil) -> String? {
-		BeamioVoiceV4OutgoingGuard.check(payload: payload, localEoa: from ?? local, targetEoa: to ?? target, nowMs: now,
-			guardianNodeWatch: nodeWatch)
+		BeamioVoiceV4OutgoingGuard(verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)).check(payload: payload, localEoa: from ?? local, targetEoa: to ?? target, nowMs: now)
 	}
 
 	private func vectorRoot() throws -> [String: Any] {
@@ -184,8 +183,7 @@ final class VoiceD74OutgoingGuardTests: XCTestCase {
 		let oid = try XCTUnwrap(offer["callId"] as? String)
 		let osid = try XCTUnwrap(offer["sessionId"] as? String)
 		let mid = created + 1_000
-		XCTAssertNil(BeamioVoiceV4OutgoingGuard.check(payload: json(offer), localEoa: dialer, targetEoa: callee, nowMs: mid,
-			guardianNodeWatch: nodeWatch))
+		XCTAssertNil(BeamioVoiceV4OutgoingGuard(verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)).check(payload: json(offer), localEoa: dialer, targetEoa: callee, nowMs: mid))
 		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: oid, sessionId: osid, nowMs: mid))
 	}
 
