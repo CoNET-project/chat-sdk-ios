@@ -48,7 +48,7 @@ COMMENT_PHRASES = (
 NEGATIVE_COMMENT = re.compile(r"\b(?:no\s+(?:test\s+seam|test\s+hook)|without\s+test\s+hooks?)\b", re.I)
 REFLECTION = re.compile(r"\b(?:Mirror\s*\(|Mirror\s*\.|value\s*\(\s*forKey\s*:|NSClassFromString\s*\(|class_copyIvarList\s*\(|ivar_get\w*\s*\()")
 DECL = re.compile(r"^(?P<mods>(?:(?:public|open|internal|private|fileprivate|static|class|final|override|mutating|nonmutating|async|throws|rethrows|@\w+(?:\([^)]*\))?)\s+)*)?(?P<kind>func|var|let|init|subscript|struct|class|enum|actor|protocol|typealias)\b\s*(?P<name>[A-Za-z_][A-Za-z0-9_]*|\([^)]*\))")
-STRING_START = re.compile(r"(#+)?\"{1,3}")
+STRING_START = re.compile(r'(#+)?("""|")')
 RAW_STRING_START = re.compile(r"#+\"")
 
 
