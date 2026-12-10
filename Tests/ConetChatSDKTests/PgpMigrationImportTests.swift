@@ -30,7 +30,6 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 	}
 
 	override func tearDown() {
-		BeamioConetChatModule.pgpMigrationEnvironmentOverride = nil
 		BeamioChatPgpKeychain.keyStore = defaultPgpStore
 		BeamioPasscodeSession.shared.lockAll()
 		BeamioPasscodeSession.shared.vault = savedVault
@@ -365,12 +364,13 @@ final class PgpMigrationImportTests: SecurityFakeTestCase {
 
 	// MARK: Bridge
 
-	private func command(_ body: [String: Any], environment: BeamioPgpMigrationImport.Environment? = nil) {
-		BeamioConetChatModule.pgpMigrationEnvironmentOverride = environment
+	private func command(_ body: [String: Any], environment: BeamioPgpMigrationImport.Environment = BeamioPgpMigrationImport.production) {
 		events = []
 		BeamioConetChatModule.handleCommand(body, emit: { [weak self] event in
 			self?.events.append((event["event"] as? [String: Any]) ?? event)
-		})
+		}, restoreReply: { [weak self] event in
+			self?.events.append((event["event"] as? [String: Any]) ?? event)
+		}, shellRecordEnv: nil, pgpMigrationEnvironment: environment)
 		let deadline = Date().addingTimeInterval(15)
 		while !events.contains(where: { $0["type"] as? String == "ack" }) && Date() < deadline {
 			RunLoop.main.run(until: Date().addingTimeInterval(0.01))

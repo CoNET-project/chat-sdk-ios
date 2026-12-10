@@ -47,7 +47,6 @@ final class PgpMigrationVectorTests: XCTestCase {
 
 	override func tearDown() {
 		if let busyAccount { BeamioPgpMigrationImport.end(account: busyAccount) }
-		BeamioConetChatModule.pgpMigrationEnvironmentOverride = nil
 		BeamioPasscodeSession.shared.lockAll()
 		BeamioPasscodeSession.shared.vault = savedVault
 		BeamioNativeWallet.keyStore = savedKeyStore
@@ -152,7 +151,7 @@ final class PgpMigrationVectorTests: XCTestCase {
 			let registered: String? = chain == "unregistered"
 				? nil
 				: (chain == "mismatch" ? PgpMigrationTestSupport.key(otherLabel).publicArmor : PgpMigrationTestSupport.key(f0Label).publicArmor)
-			BeamioConetChatModule.pgpMigrationEnvironmentOverride = PgpMigrationTestSupport.environment(
+			let environment = PgpMigrationTestSupport.environment(
 				store: store,
 				crypto: crypto,
 				registeredArmor: registered,
@@ -163,7 +162,9 @@ final class PgpMigrationVectorTests: XCTestCase {
 			events = []
 			BeamioConetChatModule.handleCommand(req, emit: { [weak self] event in
 				self?.events.append((event["event"] as? [String: Any]) ?? event)
-			})
+			}, restoreReply: { [weak self] event in
+				self?.events.append((event["event"] as? [String: Any]) ?? event)
+			}, shellRecordEnv: nil, pgpMigrationEnvironment: environment)
 			waitForAnswer()
 
 			let expect = step["expect"] as? [String: Any] ?? [:]

@@ -600,16 +600,10 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	#if DEBUG
-	/// Test seam: replaces the production environment of `pgpMigrate`. A Release build has no such
-	/// variable, so nothing in the shipped binary can replace the environment.
-	static var pgpMigrationEnvironmentOverride: BeamioPgpMigrationImport.Environment?
-	#endif
-
 	/// `pgpMigrate`: the native PGP migration import of the device account. The request carries only `type` and
 	/// `reqId`. Refusals come first (reqId, key fields, unknown fields), then the gate, the lock and the run. The run is native and
 	/// on a background queue, and it answers with one `pgpMigrateResult` event. Nothing about the key leaves here.
-	private static func pgpMigrateCommand(_ body: [String: Any]) {
+	private static func pgpMigrateCommand(_ body: [String: Any], environment: BeamioPgpMigrationImport.Environment) {
 		guard let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) else {
 			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: NSNull(), result: nil, error: "bad_request"))
 			return
@@ -644,11 +638,6 @@ public enum BeamioConetChatModule {
 			emitEvent(BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "no_key"))
 			return
 		}
-		#if DEBUG
-		let environment = pgpMigrationEnvironmentOverride ?? BeamioPgpMigrationImport.production
-#else
-		let environment = BeamioPgpMigrationImport.production
-		#endif
 		DispatchQueue.global(qos: .userInitiated).async {
 			let outcome = BeamioPgpMigrationImport.runInternal(
 				eoa: account, workspace: BeamioChatPgpKeychain.defaultWorkspace, env: environment
@@ -804,7 +793,8 @@ public enum BeamioConetChatModule {
 
 	/// The command with the record environment the caller passes for `shellRecordRead` and `shellRecordWrite`. `nil` is `production`.
 	static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
-	                          shellRecordEnv: BeamioShellRecord.Environment?) {
+	                          shellRecordEnv: BeamioShellRecord.Environment?,
+	                          pgpMigrationEnvironment: BeamioPgpMigrationImport.Environment = BeamioPgpMigrationImport.production) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		self.emit = emit
@@ -1090,7 +1080,7 @@ public enum BeamioConetChatModule {
 		case "pgpDecryptInbound":
 			pgpDecryptInbound(body)
 		case "pgpMigrate":
-			pgpMigrateCommand(body)
+			pgpMigrateCommand(body, environment: pgpMigrationEnvironment)
 		case "pgpUpgradeRetry":
 			pgpUpgradeRetry(body)
 		case "historyDeleteMessage":
