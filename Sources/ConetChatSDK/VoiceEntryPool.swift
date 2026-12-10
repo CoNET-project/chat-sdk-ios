@@ -191,21 +191,30 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 			return nextFallback(exclude: exclude, nowMs: now)
 		}
 		defer { lock.unlock() }
-		var avail = usable
-		if avail.isEmpty { return nil }
-		var band = entryLatencyBand(avail.map { $0.domain() }, ewma: ewma, samples: samples, pickIndex: pickIndex)
-		band = expandBandForRateLimitLocked(band: band, avail: avail, nowMs: now)
-		band = band.filter { !isCoolingLocked($0, nowMs: now) && postsInLastSecondLocked($0, nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
-		if band.isEmpty {
-			avail = avail.filter { postsInLastSecondLocked($0.domain(), nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
-			band = avail.map { $0.domain() }
+		if usable.isEmpty { return nil }
+		let rawBand = entryLatencyBand(usable.map { $0.domain() }, ewma: ewma, samples: samples, pickIndex: pickIndex)
+		let isProbeSlot = rawBand.count == 1
+			&& usable.count > ENTRY_BAND_MIN_KEEP
+			&& pickIndex >= ENTRY_POOL_TARGET * ENTRY_BAND_MIN_SAMPLES
+			&& (samples[rawBand[0]] ?? 0) < ENTRY_BAND_MIN_SAMPLES
+			&& pickIndex % ENTRY_BAND_PROBE_EVERY == ENTRY_BAND_PROBE_EVERY - 1
+			&& postsInLastSecondLocked(rawBand[0], nowMs: now) < ENTRY_MAX_POSTS_PER_SEC
+		let band = expandBandForRateLimitLocked(band: rawBand, avail: usable, nowMs: now, skipMinKeep: isProbeSlot)
+		let inBand = band.filter { !isCoolingLocked($0, nowMs: now) }
+		let underCap = inBand.filter { postsInLastSecondLocked($0, nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
+		var pickBand = underCap
+		if pickBand.isEmpty {
+			let availUnderCap = usable
+				.map { $0.domain() }
+				.filter { postsInLastSecondLocked($0, nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
+			pickBand = availUnderCap.isEmpty ? inBand : availUnderCap
 		}
-		if band.isEmpty { return nil }
+		if pickBand.isEmpty { return nil }
 		pickIndex += 1
-		guard let domain = pickFromBand(band, last: last, random: random) else { return nil }
+		guard let domain = pickFromBand(pickBand, last: last, random: random) else { return nil }
 		last = domain
 		notePostLocked(domain: domain, nowMs: now)
-		return avail.first { $0.domain() == domain }
+		return usable.first { $0.domain() == domain }
 	}
 
 	/// Record one POST outcome for `domain`.
@@ -241,7 +250,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		if ok {
 			coolUntilMs.removeValue(forKey: domain)
 			if !ms.isFinite || ms < 0 { return }
-			guard nodes.contains(where: { $0.domain() == domain }) else { return }
+			guard !dropped.contains(domain), nodes.contains(where: { $0.domain() == domain }) else { return }
 			if let prev = ewma[domain] {
 				ewma[domain] = prev * EWMA_KEEP + ms * (1.0 - EWMA_KEEP)
 			} else {
@@ -251,6 +260,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 			return
 		}
 
+		guard !dropped.contains(domain), nodes.contains(where: { $0.domain() == domain }) else { return }
 		coolUntilMs[domain] = now + ENTRY_TRANSPORT_COOLDOWN_MS
 		guard frameHadOtherSuccess else { return }
 		let fails = (transportFailCount[domain] ?? 0) + 1
@@ -265,42 +275,6 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	public func disqualify(domain: String) {
 		lock.lock(); defer { lock.unlock() }
 		dropDomainLocked(domain)
-	}
-
-	struct Snapshot: Equatable {
-		let domain: String
-		let ms: Int?
-		let samples: Int
-	}
-
-	/// Diagnostics: entries in the pool with their average post time.
-	func snapshot() -> [Snapshot] {
-		lock.lock(); defer { lock.unlock() }
-		return nodes.map { n in
-			Snapshot(
-				domain: n.domain(),
-				ms: ewma[n.domain()].map { Int(($0).rounded()) },
-				samples: samples[n.domain()] ?? 0
-			)
-		}
-	}
-
-	/// Transport-fail count for tests / diagnostics.
-	func transportFails(domain: String) -> Int {
-		lock.lock(); defer { lock.unlock() }
-		return transportFailCount[domain] ?? 0
-	}
-
-	/// Whether `domain` is cooling at `nowMs` (tests / diagnostics).
-	func isCooling(domain: String, nowMs: Int64) -> Bool {
-		lock.lock(); defer { lock.unlock() }
-		return isCoolingLocked(domain, nowMs: nowMs)
-	}
-
-	/// Whether the pool has switched to full-table random (C1 quota exhausted).
-	var isFallbackRandom: Bool {
-		lock.lock(); defer { lock.unlock() }
-		return fallbackRandom
 	}
 
 	private func isBusinessFailure(gotResponse: Bool, httpStatus: Int?, businessError: String?) -> Bool {
@@ -359,16 +333,27 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	/// (max(2, ceil(callPosts/s / 15))), then keep expanding with the
 	/// next-fastest candidates until at least one member is still under
 	/// `ENTRY_MAX_POSTS_PER_SEC` in the last second.
+	/// Probe slots with an unmeasured candidate under `ENTRY_MAX_POSTS_PER_SEC` skip the minKeep expansion.
 	/// Caller holds `lock`.
-	private func expandBandForRateLimitLocked(band: [String], avail: [N], nowMs: Int64) -> [String] {
+	private func expandBandForRateLimitLocked(
+		band: [String],
+		avail: [N],
+		nowMs: Int64,
+		skipMinKeep: Bool
+	) -> [String] {
 		var out = band
 		if out.isEmpty { return out }
 		let availDomains = avail.map { $0.domain() }
 		let ordered = sortedByTime(availDomains, ewma: ewma)
-		let minKeep = entryRateBandMinKeep(callPostsPerSec: callPostsInLastSecondLocked(nowMs: nowMs))
-		while out.count < minKeep {
-			guard let next = ordered.first(where: { !out.contains($0) }) else { break }
-			out.append(next)
+		let skipBecauseProbe = skipMinKeep
+			&& out.count == 1
+			&& postsInLastSecondLocked(out[0], nowMs: nowMs) < ENTRY_MAX_POSTS_PER_SEC
+		if !skipBecauseProbe {
+			let minKeep = entryRateBandMinKeep(callPostsPerSec: callPostsInLastSecondLocked(nowMs: nowMs))
+			while out.count < minKeep {
+				guard let next = ordered.first(where: { !out.contains($0) }) else { break }
+				out.append(next)
+			}
 		}
 		while !out.isEmpty, out.allSatisfy({ postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC }) {
 			guard let next = ordered.first(where: { !out.contains($0) }) else { break }
@@ -379,26 +364,56 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 
 	private func nextFallback(exclude: Set<String>, nowMs: Int64) -> N? {
 		lock.lock()
-		var known = exclude.union(dropped)
-		lock.unlock()
-		let fresh = pickCandidates(ENTRY_POOL_TARGET, known)
-		lock.lock(); defer { lock.unlock() }
-		for n in fresh {
-			if known.contains(n.domain()) { continue }
-			if !nodes.contains(where: { $0.domain() == n.domain() }) {
-				nodes.append(n)
+		var cooling = Set<String>()
+		for domain in Array(coolUntilMs.keys) {
+			if isCoolingLocked(domain, nowMs: nowMs) {
+				cooling.insert(domain)
 			}
-			known.insert(n.domain())
 		}
-		let avail = usableNodesLocked(exclude: exclude, nowMs: nowMs)
-			.filter { postsInLastSecondLocked($0.domain(), nowMs: nowMs) < ENTRY_MAX_POSTS_PER_SEC }
-		guard !avail.isEmpty else { return nil }
-		let domains = avail.map { $0.domain() }
-		guard let domain = pickFromBand(domains, last: last, random: random) else { return nil }
-		last = domain
-		pickIndex += 1
-		notePostLocked(domain: domain, nowMs: nowMs)
-		return avail.first { $0.domain() == domain }
+		var atCap = Set<String>()
+		for domain in Array(recentPostMs.keys) {
+			if postsInLastSecondLocked(domain, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC {
+				atCap.insert(domain)
+			}
+		}
+		let baseExclude = exclude.union(dropped).union(cooling)
+		let prevLast = last
+		lock.unlock()
+
+		func pickFromFullTable(_ excluded: Set<String>) -> [N] {
+			pickCandidates(1, excluded).filter { !baseExclude.contains($0.domain()) }
+		}
+
+		var candidates: [N] = []
+		let underCapExclude = baseExclude.union(atCap)
+		if let prevLast, !underCapExclude.contains(prevLast) {
+			candidates = pickFromFullTable(underCapExclude.union([prevLast]))
+		}
+		if candidates.isEmpty {
+			candidates = pickFromFullTable(underCapExclude)
+		}
+		if candidates.isEmpty, !atCap.isEmpty {
+			if let prevLast, !baseExclude.contains(prevLast) {
+				candidates = pickFromFullTable(baseExclude.union([prevLast]))
+			}
+			if candidates.isEmpty {
+				candidates = pickFromFullTable(baseExclude)
+			}
+		}
+		guard !candidates.isEmpty else { return nil }
+		let domains = candidates.map { $0.domain() }
+		guard let chosenDomain = pickFromBand(domains, last: prevLast, random: random),
+		      let chosen = candidates.first(where: { $0.domain() == chosenDomain })
+		else { return nil }
+
+		lock.lock(); defer { lock.unlock() }
+		guard !exclude.contains(chosenDomain),
+		      !dropped.contains(chosenDomain),
+		      !isCoolingLocked(chosenDomain, nowMs: nowMs)
+		else { return nil }
+		last = chosenDomain
+		notePostLocked(domain: chosenDomain, nowMs: nowMs)
+		return chosen
 	}
 
 	/// Fewer than three measured entries close to the fastest, every candidate

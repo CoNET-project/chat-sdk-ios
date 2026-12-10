@@ -173,8 +173,7 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
             // noAdvanceSignedControlSeq — ready window still empty.
             XCTAssertNil(sequence.readyRelays(), "\(id) noAdvanceSignedControlSeq")
             // noTriggerActive — CallStage stays preconnect.
-            XCTAssertFalse(BeamioVoiceV4CallStage.isActive(callId: callId, sessionId: sessionId), "\(id) noTriggerActive")
-            XCTAssertTrue(BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId), "\(id) still preconnect")
+            XCTAssertTrue(BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId), "\(id) noTriggerActive (still preconnect)")
             // noRelaySwitch — accept seed unchanged.
             let afterRelays = BeamioVoiceV4CallStage.acceptRelays(
                 callId: callId, sessionId: sessionId, peer: knownSigner
@@ -332,6 +331,225 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
         )
         guard case .accepted = afterEnd else {
             return XCTFail("PLI after call-end cleanup must accept, got \(afterEnd)")
+        }
+    }
+
+    private func rewritePliText(_ text: String, callId: String? = nil, sessionId: String? = nil, at: Int64) throws -> String {
+        let data = Data(text.utf8)
+        var obj = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any],
+            "PLI fixture must be JSON object"
+        )
+        if let callId { obj["callId"] = callId }
+        if let sessionId { obj["sessionId"] = sessionId }
+        obj["at"] = at
+        let out = try JSONSerialization.data(withJSONObject: obj)
+        return try XCTUnwrap(String(data: out, encoding: .utf8))
+    }
+
+    func testVoiceV4MarkEndedDoesNotClearOtherCallPliGate() throws {
+        BeamioVoiceV4CallStage.clear()
+        let prevClock = BeamioVoiceV4CallStage.clockMs
+        var mockNow: Int64 = 0
+        BeamioVoiceV4CallStage.clockMs = { mockNow }
+        defer {
+            BeamioVoiceV4CallStage.clockMs = prevClock
+            BeamioVoiceV4CallStage.clear()
+        }
+        let root = try loadRoot()
+        let callIdA = try string(root, "callId")
+        let sessionIdA = try string(root, "sessionId")
+        let callIdB = String(repeating: "b", count: 32)
+        let sessionIdB = String(repeating: "d", count: 32)
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let baseText = try string(pli, "text")
+
+        mockNow = now
+        let firstA = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdA, sessionId: sessionIdA, at: now),
+            callId: callIdA,
+            sessionId: sessionIdA,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now
+        )
+        guard case .accepted = firstA else {
+            return XCTFail("first PLI for call A must accept, got \(firstA)")
+        }
+
+        mockNow = now + 10
+        let firstB = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdB, sessionId: sessionIdB, at: now + 10),
+            callId: callIdB,
+            sessionId: sessionIdB,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 10
+        )
+        guard case .accepted = firstB else {
+            return XCTFail("first PLI for call B must accept, got \(firstB)")
+        }
+
+        mockNow = now + 150
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callIdA, sessionId: sessionIdA)
+
+        // Call A's PLI gate was cleared by markEnded(callA), so it accepts within cooldown.
+        let secondA = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdA, sessionId: sessionIdA, at: now + 200),
+            callId: callIdA,
+            sessionId: sessionIdA,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 200
+        )
+        guard case .accepted = secondA else {
+            return XCTFail("call A PLI after markEnded(callA) must accept, got \(secondA)")
+        }
+
+        // Call B's PLI gate must NOT be cleared by markEnded(callA).
+        let secondB = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdB, sessionId: sessionIdB, at: now + 200),
+            callId: callIdB,
+            sessionId: sessionIdB,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 200
+        )
+        if case .accepted = secondB {
+            XCTFail("markEnded on call A must not clear active call B PLI gate")
+        }
+    }
+
+    func testVoiceV4MarkEndedPrunesExpiredIdlePliGates() throws {
+        BeamioVoiceV4CallStage.clear()
+        let prevClock = BeamioVoiceV4CallStage.clockMs
+        var mockNow: Int64 = 0
+        BeamioVoiceV4CallStage.clockMs = { mockNow }
+        defer {
+            BeamioVoiceV4CallStage.clockMs = prevClock
+            BeamioVoiceV4CallStage.clear()
+        }
+
+        let root = try loadRoot()
+        let callIdA = try string(root, "callId")
+        let sessionIdA = try string(root, "sessionId")
+        let callIdB = String(repeating: "c", count: 32)
+        let sessionIdB = String(repeating: "e", count: 32)
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let baseText = try string(pli, "text")
+
+        mockNow = now
+        let firstB = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdB, sessionId: sessionIdB, at: now),
+            callId: callIdB,
+            sessionId: sessionIdB,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now
+        )
+        guard case .accepted = firstB else {
+            return XCTFail("initial PLI for call B must accept, got \(firstB)")
+        }
+
+        // Before TTL expires, markEnded on unrelated call A must NOT prune call B's gate.
+        mockNow = now + 100
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callIdA, sessionId: sessionIdA)
+        let stillGated = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdB, sessionId: sessionIdB, at: now + 100),
+            callId: callIdB,
+            sessionId: sessionIdB,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 100
+        )
+        if case .accepted = stillGated {
+            XCTFail("unexpired call B gate must not be pruned by markEnded(callA)")
+        }
+
+        // Note stillGated touched lastTouchMs at (now + 100), so TTL expires at (now + 100) + TTL.
+        mockNow = now + 100 + BeamioVoiceV4.unsignedMediaControlPliGateTtlMs
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callIdA, sessionId: sessionIdA)
+        let afterPrune = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: try rewritePliText(baseText, callId: callIdB, sessionId: sessionIdB, at: now + 150),
+            callId: callIdB,
+            sessionId: sessionIdB,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 150
+        )
+        guard case .accepted = afterPrune else {
+            return XCTFail("expired idle call B gate pruned by markEnded must allow fresh PLI, got \(afterPrune)")
+        }
+    }
+
+    func testVoiceV4CallStageClearClearsAllPliGates() throws {
+        BeamioVoiceV4CallStage.clear()
+        defer { BeamioVoiceV4CallStage.clear() }
+        let root = try loadRoot()
+        let callIdA = try string(root, "callId")
+        let sessionIdA = try string(root, "sessionId")
+        let callIdB = String(repeating: "f", count: 32)
+        let sessionIdB = String(repeating: "9", count: 32)
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let baseText = try string(pli, "text")
+
+        for (cid, sid, t) in [(callIdA, sessionIdA, now), (callIdB, sessionIdB, now + 10)] {
+            let res = BeamioVoiceV4.admitUnsignedMediaControl(
+                text: try rewritePliText(baseText, callId: cid, sessionId: sid, at: t),
+                callId: cid,
+                sessionId: sid,
+                peerFrom: peerFrom,
+                active: true,
+                nowMs: t
+            )
+            guard case .accepted = res else {
+                return XCTFail("initial PLI must accept, got \(res)")
+            }
+        }
+
+        for (cid, sid) in [(callIdA, sessionIdA), (callIdB, sessionIdB)] {
+            let gated = BeamioVoiceV4.admitUnsignedMediaControl(
+                text: try rewritePliText(baseText, callId: cid, sessionId: sid, at: now + 100),
+                callId: cid,
+                sessionId: sid,
+                peerFrom: peerFrom,
+                active: true,
+                nowMs: now + 100
+            )
+            if case .accepted = gated {
+                XCTFail("PLI within cooldown before clear() must be rate-limited")
+            }
+        }
+
+        BeamioVoiceV4CallStage.clear()
+
+        for (cid, sid) in [(callIdA, sessionIdA), (callIdB, sessionIdB)] {
+            let afterClear = BeamioVoiceV4.admitUnsignedMediaControl(
+                text: try rewritePliText(baseText, callId: cid, sessionId: sid, at: now + 200),
+                callId: cid,
+                sessionId: sid,
+                peerFrom: peerFrom,
+                active: true,
+                nowMs: now + 200
+            )
+            guard case .accepted = afterClear else {
+                return XCTFail("PLI after BeamioVoiceV4CallStage.clear() must accept, got \(afterClear)")
+            }
         }
     }
 

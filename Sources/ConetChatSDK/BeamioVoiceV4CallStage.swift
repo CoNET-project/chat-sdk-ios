@@ -113,14 +113,6 @@ public enum BeamioVoiceV4CallStage {
 		return true
 	}
 
-	/// True when the call is marked active (media authenticated) and not ended.
-	static func isActive(callId: String, sessionId: String) -> Bool {
-		lock.lock()
-		defer { lock.unlock() }
-		guard let k = key(callId: callId, sessionId: sessionId) else { return false }
-		return active.contains(k) && !ended.contains(k)
-	}
-
 	/// The other party recorded for this call (lowercased), nil when the call is not retained.
 	static func peer(callId: String, sessionId: String) -> String? {
 		lock.lock()
