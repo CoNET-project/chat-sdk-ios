@@ -1,9 +1,8 @@
 import Foundation
 
-/// Per-call entry pool for media frames (same rules as PWA `voice-entry-pool.ts`
-/// / Android `VoiceEntryPool.kt`). Distinct from `BeamioEntryPool` (warm GET pool
-/// for one-shot POSTs). Media uplink remains host-owned; hosts may adopt this
-/// pool without changing the bridge or wire format.
+/// Per-call entry pool for media frames (A-1 + C1/C1a/C1b). Distinct from
+/// `BeamioEntryPool` (warm GET pool for one-shot POSTs). Media uplink remains
+/// host-owned; hosts may adopt this pool without changing the bridge or wire format.
 ///
 /// Every frame still goes through a random entry, but only among a few entries
 /// picked at random for this call whose post times are close to the fastest.
@@ -27,6 +26,12 @@ public let ENTRY_BAND_PROBE_EVERY = 8
 public let ENTRY_POOL_TARGET = 6
 /// Candidates tried per call at most while looking for close entries.
 public let ENTRY_POOL_MAX_TRIED = 12
+/// C1a: cool a transport-failed entry for this many ms (do not pick; do not drop yet).
+public let ENTRY_COOL_MS: Int64 = 3_000
+/// C1a: drop an entry only after this many counted transport fails in one call.
+public let ENTRY_TRANSPORT_FAIL_DROP_AFTER = 3
+/// C1b: at most this many POSTs per entry per rolling second in one call.
+public let ENTRY_MAX_POSTS_PER_SEC = 15
 
 private let ENTRY_POOL_MIN = 3
 private let EWMA_KEEP = 0.7
@@ -118,6 +123,14 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	private var pickIndex = 0
 	private var tried = 0
 	private var refilling = false
+	/// C1a: cool-until wall ms per domain.
+	private var coolUntilMs: [String: Int64] = [:]
+	/// C1a: counted transport fails (only when same frame had another success).
+	private var transportFailCount: [String: Int] = [:]
+	/// C1b: recent POST timestamps (ms) per domain for the rolling 1 s window.
+	private var recentPostMs: [String: [Int64]] = [:]
+	/// When usable entries stay below 2 after the 12-slot budget, fall back to full-table random.
+	private var fallbackRandom = false
 
 	private let pickCandidates: (_ count: Int, _ exclude: Set<String>) -> [N]
 	private let random: () -> Double
@@ -136,44 +149,109 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	}
 
 	/// Entry for the next frame; never one in `exclude` (relay, mailboxes, already tried).
-	public func next(exclude: Set<String>) -> N? {
+	/// Pass `nowMs` so cool-down and C1b rate windows match wall time (defaults to Date).
+	public func next(exclude: Set<String>, nowMs: Int64? = nil) -> N? {
+		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		lock.lock()
-		let needMin = nodes.filter({ !exclude.contains($0.domain()) }).count < ENTRY_POOL_MIN
-		let needCloser = !needMin && needsCloserEntriesLocked(exclude: exclude)
+		var usable = usableNodesLocked(exclude: exclude, nowMs: now)
+		if usable.count < 2, tried >= ENTRY_POOL_MAX_TRIED {
+			fallbackRandom = true
+		}
+		let useFallback = fallbackRandom
+		let needMin = !useFallback && usable.count < ENTRY_POOL_MIN
+		let needCloser = !useFallback && !needMin && needsCloserEntriesLocked(exclude: exclude)
 		lock.unlock()
+
+		if useFallback {
+			return nextFallback(exclude: exclude, nowMs: now)
+		}
 		if needMin {
 			refill(exclude: exclude, closer: false)
 		} else if needCloser {
 			refill(exclude: exclude, closer: true)
 		}
-		lock.lock(); defer { lock.unlock() }
-		let avail = nodes.filter { !exclude.contains($0.domain()) }
+		lock.lock()
+		usable = usableNodesLocked(exclude: exclude, nowMs: now)
+		// C1: after the 12-slot budget, fewer than two usable → full-table random.
+		if usable.count < 2, tried >= ENTRY_POOL_MAX_TRIED {
+			fallbackRandom = true
+			lock.unlock()
+			return nextFallback(exclude: exclude, nowMs: now)
+		}
+		defer { lock.unlock() }
+		var avail = usable
 		if avail.isEmpty { return nil }
-		let band = entryLatencyBand(avail.map { $0.domain() }, ewma: ewma, samples: samples, pickIndex: pickIndex)
+		var band = entryLatencyBand(avail.map { $0.domain() }, ewma: ewma, samples: samples, pickIndex: pickIndex)
+		band = expandBandForRateLimitLocked(band: band, avail: avail, nowMs: now)
+		band = band.filter { !isCoolingLocked($0, nowMs: now) && postsInLastSecondLocked($0, nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
+		if band.isEmpty {
+			avail = avail.filter { postsInLastSecondLocked($0.domain(), nowMs: now) < ENTRY_MAX_POSTS_PER_SEC }
+			band = avail.map { $0.domain() }
+		}
+		if band.isEmpty { return nil }
 		pickIndex += 1
 		guard let domain = pickFromBand(band, last: last, random: random) else { return nil }
 		last = domain
 		return avail.first { $0.domain() == domain }
 	}
 
-	/// One post through `domain`: its time, or a failure (the entry leaves this call's pool).
-	public func record(domain: String, ms: Double, ok: Bool) {
+	/// Record one POST outcome for `domain`.
+	///
+	/// Classification (B6 §4 A-1 C1a; derived from raw fields — no new public enum):
+	/// - `ok == true`: success → update EWMA/samples; clear cool.
+	/// - `businessError != nil` or HTTP 200 with a JSON error: business layer → switch only
+	///   (no cool, no fail count, no drop).
+	/// - connect/RST/empty/timeout/network (`httpStatus == nil`) or HTTP 5xx: transport →
+	///   cool `ENTRY_COOL_MS`; count one fail only when `frameHadOtherSuccess`; drop after
+	///   `ENTRY_TRANSPORT_FAIL_DROP_AFTER` counted fails.
+	/// - Other HTTP 4xx without `businessError`: treat as business (switch only).
+	///
+	/// Every recorded attempt (success or fail) counts toward C1b's per-entry POST/s cap.
+	public func record(
+		domain: String,
+		ms: Double,
+		ok: Bool,
+		httpStatus: Int? = nil,
+		businessError: String? = nil,
+		frameHadOtherSuccess: Bool = false,
+		nowMs: Int64? = nil
+	) {
+		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		if ok, !ms.isFinite || ms < 0 { return }
 		lock.lock(); defer { lock.unlock() }
-		if !ok {
-			nodes.removeAll { $0.domain() == domain }
-			ewma.removeValue(forKey: domain)
-			samples.removeValue(forKey: domain)
-			dropped.insert(domain)
+		notePostLocked(domain: domain, nowMs: now)
+
+		if ok {
+			coolUntilMs.removeValue(forKey: domain)
+			guard nodes.contains(where: { $0.domain() == domain }) else { return }
+			if let prev = ewma[domain] {
+				ewma[domain] = prev * EWMA_KEEP + ms * (1.0 - EWMA_KEEP)
+			} else {
+				ewma[domain] = ms
+			}
+			samples[domain] = (samples[domain] ?? 0) + 1
 			return
 		}
-		guard nodes.contains(where: { $0.domain() == domain }) else { return }
-		if let prev = ewma[domain] {
-			ewma[domain] = prev * EWMA_KEEP + ms * (1.0 - EWMA_KEEP)
-		} else {
-			ewma[domain] = ms
+
+		if isBusinessFailure(httpStatus: httpStatus, businessError: businessError) {
+			return
 		}
-		samples[domain] = (samples[domain] ?? 0) + 1
+
+		// Transport / 5xx (C1a): cool; count only if same frame had another success.
+		coolUntilMs[domain] = now + ENTRY_COOL_MS
+		guard frameHadOtherSuccess else { return }
+		let fails = (transportFailCount[domain] ?? 0) + 1
+		transportFailCount[domain] = fails
+		if fails >= ENTRY_TRANSPORT_FAIL_DROP_AFTER {
+			dropDomainLocked(domain)
+		}
+	}
+
+	/// C1: entry is no longer qualified (left the node table, became a mailbox or target relay).
+	/// Remove immediately; do not cool or count as a transport fail.
+	public func markIneligible(domain: String) {
+		lock.lock(); defer { lock.unlock() }
+		dropDomainLocked(domain)
 	}
 
 	struct Snapshot: Equatable {
@@ -192,6 +270,132 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 				samples: samples[n.domain()] ?? 0
 			)
 		}
+	}
+
+	/// Transport-fail count for tests / diagnostics.
+	func transportFails(domain: String) -> Int {
+		lock.lock(); defer { lock.unlock() }
+		return transportFailCount[domain] ?? 0
+	}
+
+	/// Whether `domain` is cooling at `nowMs` (tests / diagnostics).
+	func isCooling(domain: String, nowMs: Int64) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		return isCoolingLocked(domain, nowMs: nowMs)
+	}
+
+	/// Whether the pool has switched to full-table random (C1 quota exhausted).
+	var isFallbackRandom: Bool {
+		lock.lock(); defer { lock.unlock() }
+		return fallbackRandom
+	}
+
+	private func isBusinessFailure(httpStatus: Int?, businessError: String?) -> Bool {
+		if businessError != nil { return true }
+		guard let status = httpStatus else { return false }
+		if status == 200 { return true }
+		if (400..<500).contains(status) { return true }
+		return false
+	}
+
+	private func dropDomainLocked(_ domain: String) {
+		nodes.removeAll { $0.domain() == domain }
+		ewma.removeValue(forKey: domain)
+		samples.removeValue(forKey: domain)
+		coolUntilMs.removeValue(forKey: domain)
+		transportFailCount.removeValue(forKey: domain)
+		recentPostMs.removeValue(forKey: domain)
+		dropped.insert(domain)
+	}
+
+	private func isCoolingLocked(_ domain: String, nowMs: Int64) -> Bool {
+		guard let until = coolUntilMs[domain] else { return false }
+		if nowMs >= until {
+			coolUntilMs.removeValue(forKey: domain)
+			return false
+		}
+		return true
+	}
+
+	private func notePostLocked(domain: String, nowMs: Int64) {
+		var stamps = (recentPostMs[domain] ?? []).filter { nowMs - $0 < 1_000 }
+		stamps.append(nowMs)
+		recentPostMs[domain] = stamps
+	}
+
+	private func postsInLastSecondLocked(_ domain: String, nowMs: Int64) -> Int {
+		let stamps = (recentPostMs[domain] ?? []).filter { nowMs - $0 < 1_000 }
+		recentPostMs[domain] = stamps
+		return stamps.count
+	}
+
+	private func usableNodesLocked(exclude: Set<String>, nowMs: Int64) -> [N] {
+		nodes.filter {
+			!exclude.contains($0.domain())
+				&& !dropped.contains($0.domain())
+				&& !isCoolingLocked($0.domain(), nowMs: nowMs)
+		}
+	}
+
+	/// C1b: when band members approach or hit `ENTRY_MAX_POSTS_PER_SEC`, grow
+	/// the latency band with the next-fastest measured entries. Do not widen
+	/// the band preemptively — that would undo A-1's out-of-order reduction.
+	/// Caller holds `lock`.
+	private func expandBandForRateLimitLocked(band: [String], avail: [N], nowMs: Int64) -> [String] {
+		var out = band
+		if out.isEmpty { return out }
+		let availDomains = avail.map { $0.domain() }
+		let measuredSorted = sortedByTime(
+			availDomains.filter { (samples[$0] ?? 0) >= ENTRY_BAND_MIN_SAMPLES },
+			ewma: ewma
+		)
+		// Expand only under rate pressure. Threshold: any member already at the
+		// cap, or every member at ≥ half the cap (about to saturate under 80 ms
+		// audio + video). Opus 20 ms alone (~50 POST/s) then pulls in more
+		// next-fastest until ceil(55/15)=4 members when needed.
+		let pressure = out.contains(where: { postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC })
+			|| out.allSatisfy({ postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC / 2 })
+		guard pressure else { return out }
+		let targetMinSize = max(out.count + 1, Int(ceil(55.0 / Double(ENTRY_MAX_POSTS_PER_SEC))))
+		for d in measuredSorted {
+			if out.count >= targetMinSize { break }
+			if out.contains(d) { continue }
+			if isCoolingLocked(d, nowMs: nowMs) { continue }
+			if postsInLastSecondLocked(d, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC { continue }
+			out.append(d)
+		}
+		while !out.isEmpty, out.allSatisfy({ postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC }) {
+			guard let next = measuredSorted.first(where: {
+				!out.contains($0)
+					&& !isCoolingLocked($0, nowMs: nowMs)
+					&& postsInLastSecondLocked($0, nowMs: nowMs) < ENTRY_MAX_POSTS_PER_SEC
+			}) else { break }
+			out.append(next)
+		}
+		return out
+	}
+
+	private func nextFallback(exclude: Set<String>, nowMs: Int64) -> N? {
+		lock.lock()
+		var known = exclude.union(dropped)
+		lock.unlock()
+		let fresh = pickCandidates(ENTRY_POOL_TARGET, known)
+		lock.lock(); defer { lock.unlock() }
+		for n in fresh {
+			if known.contains(n.domain()) { continue }
+			if !nodes.contains(where: { $0.domain() == n.domain() }) {
+				nodes.append(n)
+			}
+			known.insert(n.domain())
+		}
+		let avail = usableNodesLocked(exclude: exclude, nowMs: nowMs)
+			.filter { postsInLastSecondLocked($0.domain(), nowMs: nowMs) < ENTRY_MAX_POSTS_PER_SEC }
+		guard !avail.isEmpty else { return nil }
+		let domains = avail.map { $0.domain() }
+		guard let domain = pickFromBand(domains, last: last, random: random) else { return nil }
+		last = domain
+		pickIndex += 1
+		return avail.first { $0.domain() == domain }
 	}
 
 	/// Fewer than three measured entries close to the fastest, every candidate

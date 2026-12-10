@@ -16,6 +16,8 @@ extension BeamioVoiceV4 {
         "voice_video_pli_v1",
     ]
     private static let unsignedMediaControlMaxBytes = 1024
+    /// Drop idle per-call PLI gates after this many ms (call-end cleanup + TTL).
+    static let unsignedMediaControlPliGateTtlMs: Int64 = 15 * 60 * 1_000
     /// Per-call PLI rate gates used only inside `admitUnsignedMediaControl` (≤1 / call / 1000 ms).
     private static let pliAdmitLock = NSLock()
     private static var pliGatesByCallId: [String: MediaControlPliGate] = [:]
@@ -47,6 +49,7 @@ extension BeamioVoiceV4 {
         if type == "voice_video_pli_v1" {
             pliAdmitLock.lock()
             defer { pliAdmitLock.unlock() }
+            pruneUnsignedMediaControlPliGatesLocked(nowMs: nowMs)
             let gate = pliGatesByCallId[callId] ?? MediaControlPliGate()
             pliGatesByCallId[callId] = gate
             if gate.admit(role: .recv, atMs: nowMs) == .ignore {
@@ -56,11 +59,25 @@ extension BeamioVoiceV4 {
         return .accepted(type: type)
     }
 
-    /// Clears per-call PLI admit state (used by unit tests between cases).
-    static func resetUnsignedMediaControlPliGates() {
+    /// Hosts call this when a call ends so per-call PLI rate state does not linger.
+    /// Idle gates are also dropped after `unsignedMediaControlPliGateTtlMs` (~15 min).
+    public static func endUnsignedMediaControlCall(callId: String, nowMs: Int64? = nil) {
         pliAdmitLock.lock()
         defer { pliAdmitLock.unlock() }
-        pliGatesByCallId.removeAll(keepingCapacity: false)
+        pliGatesByCallId.removeValue(forKey: callId)
+        if let nowMs {
+            pruneUnsignedMediaControlPliGatesLocked(nowMs: nowMs)
+        }
+    }
+
+    /// Caller must hold `pliAdmitLock`.
+    private static func pruneUnsignedMediaControlPliGatesLocked(nowMs: Int64) {
+        let stale = pliGatesByCallId.filter { _, gate in
+            nowMs - gate.lastTouchMs >= unsignedMediaControlPliGateTtlMs
+        }.map(\.key)
+        for key in stale {
+            pliGatesByCallId.removeValue(forKey: key)
+        }
     }
 
     /// Pure validator aligned with `validateMediaControl` in media-codec-vectors.mjs.
@@ -207,12 +224,15 @@ extension BeamioVoiceV4 {
         static let minIntervalMs: Int64 = 1_000
         private let lock = NSLock()
         private var lastByRole: [String: Int64] = [:]
+        /// Last admit or touch time (for per-call TTL eviction).
+        private(set) var lastTouchMs: Int64 = 0
 
         init() {}
 
         /// Admit one PLI event for `role` at `atMs`. Returns accept/force_keyframe or ignore.
         func admit(role: Role, atMs: Int64) -> Action {
             lock.lock(); defer { lock.unlock() }
+            lastTouchMs = atMs
             let key = role.rawValue
             if let last = lastByRole[key], atMs - last < Self.minIntervalMs {
                 return .ignore

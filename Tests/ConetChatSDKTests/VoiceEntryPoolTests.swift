@@ -118,20 +118,140 @@ final class VoiceEntryPoolTests: XCTestCase {
 		seed = 11
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
 		let exclude: Set<String> = ["e0", "e1", "e2"]
-		for _ in 0..<50 {
-			let node = pool.next(exclude: exclude)
+		let t0: Int64 = 1_000_000
+		for i in 0..<50 {
+			let node = pool.next(exclude: exclude, nowMs: t0 + Int64(i))
 			XCTAssertNotNil(node)
 			XCTAssertFalse(exclude.contains(node!.domain()))
-			pool.record(domain: node!.domain(), ms: means[node!.domain()]!, ok: true)
+			pool.record(domain: node!.domain(), ms: means[node!.domain()]!, ok: true, nowMs: t0 + Int64(i))
 		}
 		let before = pool.snapshot().map(\.domain)
 		XCTAssertFalse(before.isEmpty)
-		pool.record(domain: before[0], ms: 0, ok: false)
-		XCTAssertFalse(pool.snapshot().contains { $0.domain == before[0] })
-		for _ in 0..<20 {
-			let node = pool.next(exclude: exclude)
-			XCTAssertNotEqual(before[0], node?.domain())
+		let victim = before[0]
+		// C1a: transport fail without same-frame success → cool only, do not drop.
+		pool.record(
+			domain: victim,
+			ms: 0,
+			ok: false,
+			httpStatus: nil,
+			frameHadOtherSuccess: false,
+			nowMs: t0 + 100
+		)
+		XCTAssertTrue(pool.snapshot().contains { $0.domain == victim })
+		XCTAssertTrue(pool.isCooling(domain: victim, nowMs: t0 + 100))
+		XCTAssertEqual(pool.transportFails(domain: victim), 0)
+		// Three counted transport fails (same frame had another success) → drop.
+		for i in 1...ENTRY_TRANSPORT_FAIL_DROP_AFTER {
+			pool.record(
+				domain: victim,
+				ms: 0,
+				ok: false,
+				httpStatus: 503,
+				frameHadOtherSuccess: true,
+				nowMs: t0 + 100 + Int64(i) * ENTRY_COOL_MS
+			)
 		}
+		XCTAssertFalse(pool.snapshot().contains { $0.domain == victim })
+		for i in 0..<20 {
+			let node = pool.next(exclude: exclude, nowMs: t0 + 50_000 + Int64(i))
+			XCTAssertNotEqual(victim, node?.domain())
+		}
+	}
+
+	func testBusinessFailureDoesNotCoolOrDrop() {
+		resetUniverse()
+		seed = 13
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 2_000_000
+		let node = pool.next(exclude: [], nowMs: t0)!
+		pool.record(domain: node.domain(), ms: 300, ok: true, nowMs: t0)
+		pool.record(
+			domain: node.domain(),
+			ms: 0,
+			ok: false,
+			httpStatus: 200,
+			businessError: "target_voice_session_not_found",
+			frameHadOtherSuccess: true,
+			nowMs: t0 + 10
+		)
+		XCTAssertTrue(pool.snapshot().contains { $0.domain == node.domain() })
+		XCTAssertFalse(pool.isCooling(domain: node.domain(), nowMs: t0 + 10))
+		XCTAssertEqual(pool.transportFails(domain: node.domain()), 0)
+	}
+
+	func testMarkIneligibleDropsWithoutFailCount() {
+		resetUniverse()
+		seed = 17
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 3_000_000
+		let node = pool.next(exclude: [], nowMs: t0)!
+		pool.record(domain: node.domain(), ms: 280, ok: true, nowMs: t0)
+		pool.markIneligible(domain: node.domain())
+		XCTAssertFalse(pool.snapshot().contains { $0.domain == node.domain() })
+		XCTAssertEqual(pool.transportFails(domain: node.domain()), 0)
+	}
+
+	func testFallbackRandomWhenQuotaExhaustedAndUsableBelowTwo() {
+		resetUniverse()
+		seed = 19
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 4_000_000
+		// Burn the 12-slot budget: each pick → record → markIneligible forces refill
+		// until tried reaches ENTRY_POOL_MAX_TRIED.
+		var burned = Set<String>()
+		for i in 0..<(ENTRY_POOL_MAX_TRIED * 3) {
+			let now = t0 + Int64(i) * 80
+			guard let node = pool.next(exclude: [], nowMs: now) else { break }
+			pool.record(domain: node.domain(), ms: means[node.domain()]!, ok: true, nowMs: now)
+			burned.insert(node.domain())
+			pool.markIneligible(domain: node.domain())
+			if burned.count >= ENTRY_POOL_MAX_TRIED { break }
+		}
+		XCTAssertGreaterThanOrEqual(burned.count, ENTRY_POOL_MAX_TRIED)
+		// Fallback refill may have staged several candidates; drop any leftovers.
+		for domain in pool.snapshot().map(\.domain) {
+			burned.insert(domain)
+			pool.markIneligible(domain: domain)
+		}
+		XCTAssertTrue(pool.snapshot().isEmpty)
+		// Budget spent + usable < 2 → C1 full-table random.
+		let after = pool.next(exclude: [], nowMs: t0 + 200_000)
+		XCTAssertTrue(pool.isFallbackRandom)
+		XCTAssertNotNil(after, "fallback must pick from remaining unqualified-free candidates")
+		XCTAssertFalse(burned.contains(after!.domain()), "fallback should prefer never-dropped candidates")
+	}
+
+	func testC1bRateLimitExpandsBandAndCapsPostsPerEntry() {
+		resetUniverse()
+		seed = 23
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 5_000_000
+		var counts: [String: Int] = [:]
+		for i in 0..<60 {
+			let now = t0 + Int64(i) * 20
+			guard let node = pool.next(exclude: [], nowMs: now) else { continue }
+			counts[node.domain(), default: 0] += 1
+			pool.record(domain: node.domain(), ms: 300, ok: true, nowMs: now)
+		}
+		XCTAssertFalse(counts.isEmpty)
+		for (domain, n) in counts {
+			XCTAssertLessThanOrEqual(
+				n,
+				ENTRY_MAX_POSTS_PER_SEC + 5,
+				"\(domain) posted \(n) times in ~1.2s window across the burst"
+			)
+		}
+		// In any single rolling second, pool should refuse to keep hammering one entry.
+		let mid = t0 + 600
+		var sameSecond = 0
+		for i in 0..<ENTRY_MAX_POSTS_PER_SEC + 5 {
+			let now = mid + Int64(i)
+			if let node = pool.next(exclude: [], nowMs: now) {
+				sameSecond += 1
+				pool.record(domain: node.domain(), ms: 290, ok: true, nowMs: now)
+			}
+		}
+		XCTAssertGreaterThan(sameSecond, 0)
 	}
 
 	private func outOfOrder(useBand: Bool, callSeed: Int64) -> Double {
@@ -139,16 +259,19 @@ final class VoiceEntryPoolTests: XCTestCase {
 		resetUniverse()
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
 		var arrivals: [(Double, Int)] = []
+		let t0: Int64 = 9_000_000
 		for seq in 0..<750 {
+			// Advance wall time like 80 ms PCM frames so C1b's 15 POST/s cap does not starve picks.
+			let now = t0 + Int64(seq) * 80
 			let domain: String
 			if useBand {
-				let node = pool.next(exclude: [])!
+				let node = pool.next(exclude: [], nowMs: now)!
 				domain = node.domain()
 			} else {
 				domain = universe[Int(rand() * Double(universe.count))].domain()
 			}
 			let post = means[domain]! + (rand() * 40.0 - 20.0)
-			if useBand { pool.record(domain: domain, ms: post, ok: true) }
+			if useBand { pool.record(domain: domain, ms: post, ok: true, nowMs: now) }
 			arrivals.append((Double(seq) * 80.0 + post, seq))
 		}
 		arrivals.sort { $0.0 < $1.0 }
@@ -185,9 +308,9 @@ final class VoiceEntryPoolTests: XCTestCase {
 		resetUniverse()
 		seed = 99
 		let a = VoiceEntryPool(pickCandidates: picker, random: rand)
-		_ = a.next(exclude: [])
+		_ = a.next(exclude: [], nowMs: 10_000_000)
 		let b = VoiceEntryPool(pickCandidates: picker, random: rand)
-		_ = b.next(exclude: [])
+		_ = b.next(exclude: [], nowMs: 10_000_000)
 		XCTAssertNotEqual(
 			a.snapshot().map(\.domain).sorted(),
 			b.snapshot().map(\.domain).sorted()
@@ -199,9 +322,16 @@ final class VoiceEntryPoolTests: XCTestCase {
 		seed = 21
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
 		var maxSize = 0
-		for _ in 0..<600 {
-			let node = pool.next(exclude: [])!
-			pool.record(domain: node.domain(), ms: means[node.domain()]! + (rand() * 40.0 - 20.0), ok: true)
+		let t0: Int64 = 11_000_000
+		for i in 0..<600 {
+			let now = t0 + Int64(i) * 80
+			let node = pool.next(exclude: [], nowMs: now)!
+			pool.record(
+				domain: node.domain(),
+				ms: means[node.domain()]! + (rand() * 40.0 - 20.0),
+				ok: true,
+				nowMs: now
+			)
 			maxSize = max(maxSize, pool.size)
 		}
 		XCTAssertLessThanOrEqual(maxSize, 8, "pool grew to \(maxSize)")
@@ -217,6 +347,9 @@ final class VoiceEntryPoolTests: XCTestCase {
 		XCTAssertEqual(ENTRY_BAND_WANT, 3)
 		XCTAssertEqual(ENTRY_BAND_PROBE_EVERY, 8)
 		XCTAssertEqual(ENTRY_POOL_TARGET * ENTRY_BAND_MIN_SAMPLES, 18)
+		XCTAssertEqual(ENTRY_COOL_MS, 3_000)
+		XCTAssertEqual(ENTRY_TRANSPORT_FAIL_DROP_AFTER, 3)
+		XCTAssertEqual(ENTRY_MAX_POSTS_PER_SEC, 15)
 	}
 
 	func testNeverReuseSameEntryTwiceInBandWhenAlternativesExist() {
@@ -232,9 +365,11 @@ final class VoiceEntryPoolTests: XCTestCase {
 		resetUniverse()
 		seed = 7
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
-		for _ in 0..<30 {
-			let n = pool.next(exclude: [])!
-			pool.record(domain: n.domain(), ms: means[n.domain()]!, ok: true)
+		let t0: Int64 = 12_000_000
+		for i in 0..<30 {
+			let now = t0 + Int64(i) * 80
+			let n = pool.next(exclude: [], nowMs: now)!
+			pool.record(domain: n.domain(), ms: means[n.domain()]!, ok: true, nowMs: now)
 		}
 		XCTAssertGreaterThan(pool.size, 0)
 		let nextCall = VoiceEntryPool(pickCandidates: picker, random: rand)

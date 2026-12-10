@@ -6,7 +6,11 @@ import XCTest
 final class VoiceV4MediaControlAdmissionTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        BeamioVoiceV4.resetUnsignedMediaControlPliGates()
+        // Product call-end clears per-call PLI state (no test-only reset hook).
+        if let root = try? loadRoot(), let callId = root["callId"] as? String {
+            let now = (root["now"] as? NSNumber)?.int64Value
+            BeamioVoiceV4.endUnsignedMediaControlCall(callId: callId, nowMs: now)
+        }
     }
 
     private func loadRoot() throws -> [String: Any] {
@@ -297,6 +301,92 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
             return XCTFail("PLI at +1000ms must accept again, got \(third)")
         }
         XCTAssertEqual(type3, "voice_video_pli_v1")
+    }
+
+    func testEndUnsignedMediaControlCallClearsPliGate() throws {
+        let root = try loadRoot()
+        let callId = try string(root, "callId")
+        let sessionId = try string(root, "sessionId")
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let text = try string(pli, "text")
+        let first = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now
+        )
+        guard case .accepted = first else {
+            return XCTFail("first PLI must accept, got \(first)")
+        }
+        BeamioVoiceV4.endUnsignedMediaControlCall(callId: callId, nowMs: now + 100)
+        let afterEnd = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now + 200
+        )
+        guard case .accepted = afterEnd else {
+            return XCTFail("PLI after call-end cleanup must accept, got \(afterEnd)")
+        }
+    }
+
+    /// Rewrite JSON `at` so freshness checks use `atMs` (TTL tests advance wall clock
+    /// far past `framePastToleranceMs`).
+    private func rewritingAt(_ text: String, atMs: Int64) throws -> String {
+        var obj = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        )
+        obj["at"] = atMs
+        let data = try JSONSerialization.data(withJSONObject: obj, options: [])
+        return try XCTUnwrap(String(data: data, encoding: .utf8))
+    }
+
+    func testPliGateTtlEvictsIdleCall() throws {
+        let root = try loadRoot()
+        let callId = try string(root, "callId")
+        let sessionId = try string(root, "sessionId")
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let text = try string(pli, "text")
+        let first = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: text,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: now
+        )
+        guard case .accepted = first else {
+            return XCTFail("first PLI must accept, got \(first)")
+        }
+        // Idle past TTL: prune drops the gate before admit, so a new gate accepts.
+        // Refresh `at` with the advanced clock (15 min >> framePastToleranceMs).
+        let later = now + BeamioVoiceV4.unsignedMediaControlPliGateTtlMs
+        let freshText = try rewritingAt(text, atMs: later)
+        let afterTtl = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: freshText,
+            callId: callId,
+            sessionId: sessionId,
+            peerFrom: peerFrom,
+            active: true,
+            nowMs: later
+        )
+        guard case .accepted = afterTtl else {
+            return XCTFail("PLI after TTL eviction must accept, got \(afterTtl)")
+        }
     }
 
     func testIosSdkPublicGateMetadataPresent() throws {
