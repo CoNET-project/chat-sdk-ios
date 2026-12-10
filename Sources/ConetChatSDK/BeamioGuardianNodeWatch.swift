@@ -26,7 +26,7 @@ public final class BeamioGuardianNodeWatch {
 		let defaults: BeamioDefaultsStoring
 		let pageSize: Int
 		let retryPause: (Int) -> Void
-		let rpcTransport: ((_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult)?
+		let rpcTransport: (_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult
 		let tableLoad: () -> [BeamioChatPgpKeychain.SiNode]
 		let tableStore: (_ nodes: [BeamioChatPgpKeychain.SiNode], _ mailboxIp: String?) -> Bool
 		let onRosterArrived: () -> Void
@@ -37,7 +37,7 @@ public final class BeamioGuardianNodeWatch {
 			defaults: BeamioDefaults.standard,
 			pageSize: 100,
 			retryPause: { Thread.sleep(forTimeInterval: Double($0)) },
-			rpcTransport: nil,
+			rpcTransport: { BeamioGuardianNodeWatch.networkRpc($0, $1, $2) },
 			tableLoad: { BeamioChatPgpKeychain.loadSiNodes() },
 			tableStore: { BeamioChatPgpKeychain.storeChainRoster(nodes: $0, mailboxIp: $1) },
 			onRosterArrived: { BeamioConetChatModule.rosterArrived() },
@@ -312,9 +312,9 @@ public final class BeamioGuardianNodeWatch {
 		return first
 	}
 
-	/// One call to one endpoint: the test transport when one is installed, else the network.
+	/// One call to one endpoint through the configured JSON-RPC transport.
 	private func rpcOn(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
-		dependencies.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
+		dependencies.rpcTransport(endpoint, method, params)
 	}
 
 	/// Fallback detector: any contract log, or (short ranges) any tx to the contract.
@@ -393,8 +393,8 @@ public final class BeamioGuardianNodeWatch {
 		return .failed
 	}
 
-	/// One JSON-RPC call to one endpoint. Tests replace the whole transport (`rpcTransport`), so this runs only in production.
-	private func networkRpc(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
+	/// One JSON-RPC call to one endpoint.
+	private static func networkRpc(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
 		let payload: [String: Any] = ["jsonrpc": "2.0", "id": 1, "method": method, "params": params]
 		guard let body = try? JSONSerialization.data(withJSONObject: payload),
 		      let url = BeamioConetOrigin.httpsURL(endpoint) else { return .failed }
