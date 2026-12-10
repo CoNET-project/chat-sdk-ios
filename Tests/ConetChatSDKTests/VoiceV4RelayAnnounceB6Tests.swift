@@ -124,19 +124,16 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
                        "a changed accept relayArmor must fail the accept signature")
     }
 
-    /// ready carries the keyID of the announced armor: the offer's cv and cV armors give the shared ready values.
-    func testR7ReadyValueIsKeyIDOfAnnouncedArmor() throws {
-        let (offer, accept) = try wireOfferAndAccept()
-        let cv = try XCTUnwrap(offer["cv"] as? [String: Any])
-        let cV = try XCTUnwrap(offer["cV"] as? [String: Any])
-        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(cv), "EEE5F14679F8B461")
-        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(cV), "B9E7CF24948FDA17")
-        let ev = try XCTUnwrap(accept["ev"] as? [String: Any])
-        XCTAssertEqual(VoiceV4R7RelayFixture.verifier(nodeWatch).relayKeyID(ev), "1C6E08F30B2C01CE")
-    }
-
     /// ready is nine keys with both relays; end keeps its nine keys. A verified ready hands its relays to the host.
     func testR7ReadyAndEndKeySets() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let callerAddress = try XCTUnwrap(offer["from"] as? String)
+        let calleeAddress = try XCTUnwrap(offer["to"] as? String)
+        let verifier = VoiceV4R7RelayFixture.verifier(nodeWatch)
+        XCTAssertNil(verifier.verifyOfferFailureCode(offer, recipient: calleeAddress, nowMs: nowMs))
+        XCTAssertTrue(verifier.verifyAccept(accept, offer: offer, recipient: callerAddress, nowMs: nowMs),
+                      "the signed accept verifies and retains ev/eV relay identifiers for the callee peer")
+
         let vector = try fixture("wire/relay-announce.json")
         let ready = try XCTUnwrap(vector["ready"] as? [String: Any])
         let caller = try XCTUnwrap(ready["caller"] as? [String: Any])
@@ -150,6 +147,18 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer, channelSid: sid, direction: "incoming")
         XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: at), .ready)
         XCTAssertEqual(seq.readyRelays(), BeamioVoiceV4.ReadyRelays(voiceRelay: "EEE5F14679F8B461", videoRelay: "B9E7CF24948FDA17"))
+
+        let callee = try XCTUnwrap(ready["callee"] as? [String: Any])
+        let calleeBody = try XCTUnwrap(callee["body"] as? [String: Any])
+        let calleePeer = try XCTUnwrap(callee["recovered"] as? String)
+        let acceptSequence = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: calleePeer, channelSid: sid, direction: "incoming")
+        XCTAssertEqual(acceptSequence.admitControl(calleeBody, channelSid: sid, direction: "incoming", nowMs: at), .ready)
+        XCTAssertEqual(acceptSequence.readyRelays(), BeamioVoiceV4.ReadyRelays(voiceRelay: "1C6E08F30B2C01CE", videoRelay: "B95965BFE5EB3AE9"),
+                       "the signed callee ready matches the verified accept's ev/eV relay identifiers")
+
+        let wrongPeerSequence = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: callerAddress, channelSid: sid, direction: "incoming")
+        XCTAssertNil(wrongPeerSequence.admitControl(calleeBody, channelSid: sid, direction: "incoming", nowMs: at),
+                     "a signed ready from the wrong peer cannot adopt the accept relay seed")
 
         var noVoice = body
         noVoice.removeValue(forKey: "voiceRelay")

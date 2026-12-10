@@ -17,9 +17,6 @@ struct BeamioVoiceV4Verifier {
     func relayKeyCheckPasses(_ channel: [String: Any], recipient: String, peer: String? = nil) -> Bool {
         BeamioVoiceV4.relayKeyCheckPassesImpl(channel, recipient: recipient, peer: peer, watcher: watcher)
     }
-    func relayKeyID(_ channel: [String: Any]) -> String? {
-        BeamioVoiceV4.relayKeyIDImpl(channel, watcher: watcher)
-    }
     func offerRelayKeyCheckPasses(_ offer: [String: Any], recipient: String) -> Bool {
         BeamioVoiceV4.offerRelayKeyCheckPassesImpl(offer, recipient: recipient, watcher: watcher)
     }

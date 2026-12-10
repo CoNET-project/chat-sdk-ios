@@ -5429,7 +5429,7 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// The routing of a verified frame after the outer signature: the whole-line guard, the admission, then the accept path. Internal for the tests.
+	/// The routing of a verified frame after the outer signature: the whole-line guard, the admission, then the accept path.
 	private static func routeVerifiedFrameImpl(
 		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String,
 		generation gen: Int, nowMs: Int64, verifier: BeamioVoiceV4Verifier
