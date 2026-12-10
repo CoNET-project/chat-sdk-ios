@@ -42,7 +42,7 @@ struct BeamioVoiceV4OutgoingGuard {
 		switch signal.kind {
 		case "offer":
 			let ok = verifier.verifyOffer(obj, recipient: targetEoa, nowMs: nowMs)
-			if ok, let expiresAt = int64(obj["expiresAt"]) {
+			if ok, let expiresAt = Self.int64(obj["expiresAt"]) {
 				BeamioVoiceV4CallStage.retain(
 					callId: signal.callId, sessionId: signal.sessionId, expiresAt: expiresAt, owner: localEoa, peer: targetEoa
 				)
