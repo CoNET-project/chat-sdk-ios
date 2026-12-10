@@ -53,6 +53,32 @@ public enum BeamioVoiceV4 {
         guard let armor = string(channel, "relayArmor"), !armor.isEmpty else { return nil }
         return armor
     }
+    /// The failure value of a relay-key check (A1-2) for offer and accept verification.
+    static let relayKeyCheckFailed = "relay_key_check_failed"
+    /// The relay-key check of one channel's `relayArmor`: a usable armor, not the recipient's own mailbox node key, and present in the
+    /// infrastructure node table (the local cache, with one on-demand refresh).
+    static func relayKeyCheckPasses(_ channel: [String: Any], recipient: String) -> Bool {
+        guard let armor = relayArmorText(channel), relayArmorFormatOK(armor) else { return false }
+        if let mailbox = ownMailboxArmor(recipient), sameKey(armor, mailbox) { return false }
+        return BeamioGuardianNodeWatch.relayKeyPasses(armor: armor)
+    }
+    /// Format of an announced relay armor: at most 8192 bytes, one public key block, no secret packets, one primary key and one usable encryption subkey.
+    static func relayArmorFormatOK(_ armor: String) -> Bool {
+        guard armor.utf8.count <= 8192, !armor.contains("PRIVATE KEY BLOCK"), armor.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+              let packets = BeamioPGPFingerprint.publicKeyPackets(armor: armor)
+        else { return false }
+        guard packets.filter({ $0.tag == 6 }).count == 1, packets.allSatisfy({ $0.tag != 5 && $0.tag != 7 }) else { return false }
+        return BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor) != nil
+    }
+    /// The recipient's own mailbox route key, when this device holds it.
+    private static func ownMailboxArmor(_ recipient: String) -> String? {
+        let armor = BeamioChatPgpKeychain.loadRoutePublicArmor(eoa: recipient)
+        return armor.contains("BEGIN PGP PUBLIC KEY") ? armor : nil
+    }
+    private static func sameKey(_ a: String, _ b: String) -> Bool {
+        guard let ka = BeamioGuardianNodeWatch.keyIDHex(armor: a), let kb = BeamioGuardianNodeWatch.keyIDHex(armor: b) else { return a == b }
+        return ka == kb
+    }
     /// The `voiceRelay` / `videoRelay` value of a channel's announced relay: the upper-case keyID of its `relayArmor`.
     static func relayKeyID(_ channel: [String: Any]) -> String? {
         guard let armor = relayArmorText(channel), let id = BeamioGuardianNodeWatch.keyIDHex(armor: armor) else { return nil }
@@ -195,6 +221,7 @@ public enum BeamioVoiceV4 {
               validChannel(cV, role: "cV", call: call, session: session, owner: from, expires: expires, now: nowMs)
         else { return "channel" }
         guard signed(offerCanonical(offer), signature: string(offer, "sig"), expected: from) else { return "signature" }
+        guard relayKeyCheckPasses(cv, recipient: recipient), relayKeyCheckPasses(cV, recipient: recipient) else { return relayKeyCheckFailed }
         return nil
     }
 
@@ -216,13 +243,15 @@ public enum BeamioVoiceV4 {
             guard let channel = source[role] as? [String: Any], let sid = string(channel,"sid"), seen.insert(sid).inserted else { return false }
             if role.hasPrefix("e"), !validChannel(channel,role:role,call:call,session:session,owner:callee,expires:expires,now:nowMs) { return false }
         }
-        let verified = signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
+        guard signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee),
+              let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
+              relayKeyCheckPasses(ev, recipient: recipient), relayKeyCheckPasses(eV, recipient: recipient)
+        else { return false }
         // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
-        if verified, let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
-           let voice = relayKeyID(ev), let video = relayKeyID(eV) {
+        if let voice = relayKeyID(ev), let video = relayKeyID(eV) {
             BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, callee: callee, nowMs: nowMs)
         }
-        return verified
+        return true
     }
 
     public enum AcceptBuildError: Error, Equatable {

@@ -13,6 +13,12 @@ enum BeamioPGPFingerprint {
 		return Insecure.SHA1.hash(data: hashed).map { String(format: "%02x", $0) }.joined()
 	}
 
+	/// The OpenPGP packets of an armor's public key block; nil when the block cannot be read.
+	static func publicKeyPackets(armor: String) -> [BeamioPGPInbound.Packet]? {
+		guard let data = binary(fromArmor: armor) else { return nil }
+		return BeamioPGPInbound.packets(in: data)
+	}
+
 	/// The packet bytes of a `-----BEGIN PGP PUBLIC KEY BLOCK-----` armor (headers and the `=` checksum line are skipped).
 	private static func binary(fromArmor armor: String) -> Data? {
 		let lines = armor.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }

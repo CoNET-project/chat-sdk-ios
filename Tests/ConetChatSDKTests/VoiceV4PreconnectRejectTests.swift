@@ -18,6 +18,7 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 
 	override func setUp() {
 		super.setUp()
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		savedTransport = AddressPGPChain.transport
 		BeamioCallerKeyJudge.forgetVerdicts()
 		_ = BeamioCallKeyStore.remove(eoa: local)
@@ -37,6 +38,7 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		_ = BeamioCallKeyStore.remove(eoa: caller)
 		BeamioNativeAccountPointer.clear()
+		VoiceV4R7RelayFixture.uninstall()
 		super.tearDown()
 	}
 
