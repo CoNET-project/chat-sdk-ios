@@ -1,0 +1,1343 @@
+{
+  "c_argon_files": [
+    {
+      "path": "Sources/CArgon2/LICENSE",
+      "sha256": "220f8736a89ff51c92ef3d497f413b48e6cf1df3d6278bc909c6308c78e1718e"
+    },
+    {
+      "path": "Sources/CArgon2/PROVENANCE.md",
+      "sha256": "3bcc52e2f31f123f442d6d3d39cd49aafb894e9b4f0cf755ea151b7daadde97c"
+    },
+    {
+      "path": "Sources/CArgon2/argon2.c",
+      "sha256": "72a93deebc5fd76bec0c6d300a2d92b500fb354b26babbddbc6d8b88681e663d"
+    },
+    {
+      "path": "Sources/CArgon2/blake2/blake2-impl.h",
+      "sha256": "8ac91f1f57d94235f8de0069b7809be1deb365c3b37adb8e30423cd364aff09a"
+    },
+    {
+      "path": "Sources/CArgon2/blake2/blake2.h",
+      "sha256": "3c2de197dd23179f78c57deac7b73a6049778bf651c5db57e508b2cfce5e7559"
+    },
+    {
+      "path": "Sources/CArgon2/blake2/blake2b.c",
+      "sha256": "52519ccbc1e48f489ff444091f630d05dadcc8f1ee61c5b7361e3a9618299c9a"
+    },
+    {
+      "path": "Sources/CArgon2/blake2/blamka-round-ref.h",
+      "sha256": "bcfdcf785218cf897f05b144e80b659e611188fee3887d533bdcb7a6aa4c336b"
+    },
+    {
+      "path": "Sources/CArgon2/core.c",
+      "sha256": "0f53eb2370f8971f04fcf043b8083bf81d1530c48b2ead71c0b6c4e22a01aeec"
+    },
+    {
+      "path": "Sources/CArgon2/core.h",
+      "sha256": "c9665623cb3d306f63b6a3effd87bcfab971c28253c77e111445e42c1523235e"
+    },
+    {
+      "path": "Sources/CArgon2/encoding.c",
+      "sha256": "e20124ec0f780f88527e79cf00825e839624ed1f469c7e231596bf070f8c7b14"
+    },
+    {
+      "path": "Sources/CArgon2/encoding.h",
+      "sha256": "42f283d12ec445cfb423ac2f1f5a5d1a7f152ce2b9363f6ec3e1d5b61cd4ee6d"
+    },
+    {
+      "path": "Sources/CArgon2/include/argon2.h",
+      "sha256": "df20cb726a2fe6bccc736b81ea0d86219766a0d17f1794c19e048a34830ca1cc"
+    },
+    {
+      "path": "Sources/CArgon2/ref.c",
+      "sha256": "4ec47b080c22f4ee416b9dbcfae70ee6007fcfba427f870d7b84395846fa1bc7"
+    },
+    {
+      "path": "Sources/CArgon2/thread.c",
+      "sha256": "1402085e2f54b021ea31b0d301f4b689a8b300832e2d11901502e62835185e3e"
+    },
+    {
+      "path": "Sources/CArgon2/thread.h",
+      "sha256": "9eab7f9ff356862a00a3075478dd0059344953ed79daab8b29185be2010efe78"
+    }
+  ],
+  "excluded_current_round_hooks": [
+    "VoiceEntryPool.Snapshot",
+    "VoiceEntryPool.snapshot",
+    "VoiceEntryPool.transportFails",
+    "VoiceEntryPool.isCooling",
+    "VoiceEntryPool.isFallbackRandom",
+    "BeamioVoiceV4CallStage.isActive",
+    "BeamioVoiceV4.resetUnsignedMediaControlPliGates",
+    "BeamioVoiceV4.endUnsignedMediaControlCall",
+    "BeamioGuardianNodeWatch.resetState",
+    "BeamioGuardianNodeWatch.pollNow"
+  ],
+  "generated_by": "scripts/gen-freeze-pins.py",
+  "generated_from_commit": "640d07f7cbe135ca5a64a994a91110217639498a",
+  "legacy": [
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/ethers.umd.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "qa"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "qa"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    },
+    {
+      "category": "Q",
+      "key": "Q:Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js:qa",
+      "path": "Sources/ConetChatSDK/Resources/ChatCrypto/openpgp.min.js",
+      "token": "QA"
+    }
+  ],
+  "policy": "monotonic_non_increasing",
+  "repo": "chat-sdk-ios",
+  "rule_a_comments": [
+    {
+      "matched_phrase": "exists only in a test build",
+      "norm_excerpt": "is sealed, nothing leaves. (the legacy body below exists only in a test build, for the conformance cases of the retired ",
+      "norm_text_sha256": "04e0c63981a972a4775008aac047084ce65bb99b1c637d24fb1271961da117fd",
+      "owner": "identityPublicNoKeyAnswer",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for tests",
+      "norm_excerpt": "/ internal read for tests (killing the content process).",
+      "norm_text_sha256": "467747256b8b0a6a25e15fee058fafd8857b2888a8800a8f740e13df669d7a55",
+      "owner": "webView",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift"
+    },
+    {
+      "matched_phrase": "for tests",
+      "norm_excerpt": "/ the wait of every request still waiting, in arrival order (read-only; for tests).",
+      "norm_text_sha256": "6444d9dea8b5523f41f40693aafe273a1a6ef244a5267cf32b924f543cac477d",
+      "owner": "waitingFor",
+      "path": "Sources/ConetChatSDK/BeamioHistoryParkRegistry.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ (voicemessage.type, filemessage.type) is not a top-level field and does not exclude. internal for the tests.",
+      "norm_text_sha256": "5331fe0aa9babf41ee31b05f3f8264ad22d2415deb5dc1352fb2fe8b73e9415a",
+      "owner": "receiptEligibleSendId",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ clears the completed identities of every account. for the tests.",
+      "norm_text_sha256": "5c776070e7de1cd1866a4643685e6c704d3b082448165796ac426f26c44afb3b",
+      "owner": "resetCompletedIdentities",
+      "path": "Sources/ConetChatSDK/BeamioPGPIdentityCreate.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ clears the in-flight windows of every account. for the tests.",
+      "norm_text_sha256": "d27cb6aad307e3d7d0624f55fe0b7f250a9fb413dbf479fda19f930190440a52",
+      "owner": "resetInFlightIdentities",
+      "path": "Sources/ConetChatSDK/BeamioPGPIdentityCreate.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ internal for the tests: a json object without `text` or `signmessage` completes with nil, so the frame is dropped.",
+      "norm_text_sha256": "bebda932c919e11c3e4bdaf045443ddf14b44fd638078bfe41cb5615a2703497",
+      "owner": "verifyEnvelope",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ memory only; the log keeps counts. internal for the tests.",
+      "norm_text_sha256": "9bc4535eaef0a0deb3de0ff3d64140a2b917332c8ddcdfd35988ca6c8ab52b3d",
+      "owner": "handleSetRoutes",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ neither shown nor staged, so the next attach hands it over again. internal for the tests.",
+      "norm_text_sha256": "aaa61584b443bf9de0786abbc07981662c0904c2f815ea1149a6f4411929d2ff",
+      "owner": "handOverVerified",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ nothing is written, shown or acked, and the mailbox sends it again. internal for the tests.",
+      "norm_text_sha256": "3e5d0cced3867bc003800b9594423a622205d52955740a92049524a0d9232779",
+      "owner": "handleInbound",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ now. a page that declared deferack keeps them until its ackinbound. internal for the tests.",
+      "norm_text_sha256": "069cbb68ef4b780d04f170eda119e4ca84d8a1c5b4d9e9ce835825045024ddbc",
+      "owner": "settleReceiptsForOldPage",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ the ack follows only that commit. nothing is shown and no armor is kept. internal for the tests.",
+      "norm_text_sha256": "e115314e8ec1b38019be03043f1f0f51a83e9bfffde4acf5f2f9bbabee446e18",
+      "owner": "acceptUnparsedInbound",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ the marker without an owner record (the shape of an older marker). kept for the tests of that case and for callers tha",
+      "norm_text_sha256": "61de6a626988d339bbc8cca950363a4d11f2c9d9c38bb5cab8b476e2865951ca",
+      "owner": "set",
+      "path": "Sources/ConetChatSDK/BeamioNativeClearPending.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ the routing of a verified frame after the outer signature: the whole-line guard, the admission, then the accept path. ",
+      "norm_text_sha256": "3779d853ab34ca0f8aa0e0c62266eb27c23679515af879a4531576e56ee37c44",
+      "owner": "routeVerifiedFrame",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "for the tests",
+      "norm_excerpt": "/ while it still is. internal for the tests.",
+      "norm_text_sha256": "2bb101645a98167a4f2103daee46a5f93c32480aecf401cb7dad8a276996da5a",
+      "owner": "acceptVerifiedInbound",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "internal so tests",
+      "norm_excerpt": "/ event delivery lane. internal so tests can wait for delivered events.",
+      "norm_text_sha256": "f500bf32be0d32f8dbc14c982ce9f17717828ae362f9084a1f671e17ee97ad86",
+      "owner": "notifyQueue",
+      "path": "Sources/ConetChatSDK/BeamioConetChatLocalStore.swift"
+    },
+    {
+      "matched_phrase": "internal so that a test",
+      "norm_excerpt": "/ the `nativeapp` field read from the given info dictionary (the host app's `bundle.main.infodictionary` in production).",
+      "norm_text_sha256": "9cc7035a535b13aaa4c7df46c070c2fbc1f210cf960b3e689936cd42e735d462",
+      "owner": "nativeApp",
+      "path": "Sources/ConetChatSDK/BeamioConetChatProtocol.swift"
+    },
+    {
+      "matched_phrase": "internal so that a test",
+      "norm_excerpt": "/ the version file is in place; otherwise the refusal, and the temp file is removed. the pointer does not move here. int",
+      "norm_text_sha256": "878273ce3da4cb59093e43a90f4b0a90c7f0d38d55a745e1412aa31fa242eb5e",
+      "owner": "placeNewVersion",
+      "path": "Sources/ConetChatSDK/BeamioMnemonicFileStore.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ one run of the coordinator. replaced in tests.",
+      "norm_text_sha256": "79645f54c49b1fb4ab988768d89e72376e112adca177e8235fe7d3efaa09c264",
+      "owner": "run",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ posts one json body. replaced in tests. the status, or nil when there was no answer.",
+      "norm_text_sha256": "81e4b13f7076d21963479fcdef43b96b1a0475e6b063ca11eda8367db203811a",
+      "owner": "post",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ posts one json-rpc body to an https url and returns the response body. replaced in tests.",
+      "norm_text_sha256": "0dc220d647bea44eda910f76287615ca219567d5abc7d7d5d94703221e32769c",
+      "owner": "transport",
+      "path": "Sources/ConetChatSDK/BeamioAddressPGPChain.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ replaced in tests. production: the single-rpc chain read.",
+      "norm_text_sha256": "6f6ab61ac47472bf596fc72ea6f13efac7a287ec77cebaa5892c8eb91875709c",
+      "owner": "chainProbe",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentity.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the checked single-node registry read. replaced in tests.",
+      "norm_text_sha256": "cb2a49c76b3db0c1e25316fefb768f89c43580e98b2f04a49bc2ca1540e9661b",
+      "owner": "registryOwner",
+      "path": "Sources/ConetChatSDK/BeamioAccountRegisterPayload.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the choice of the mailbox route. replaced in tests.",
+      "norm_text_sha256": "c76654b7bdd3c4a63b6dca6c52f64f7c08bbdf02ea62f7ad4ccaffd1cc570f51",
+      "owner": "chooseRoute",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the identity of an armored key: primary fingerprint and subkey key id. replaced in tests (the openpgp wrapper is linke",
+      "norm_text_sha256": "18bfa79e6f7e6e915103de9198645c4977d797b012b7327ea55578228ee775a5",
+      "owner": "identityOf",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the read of the one configured node. replaced in tests.",
+      "norm_text_sha256": "0b1af746f74c4ee1635452bf0846480796ae7ad28c0e673f1967aaac61afa289",
+      "owner": "readChain",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the recovery of the chain registration: its backup, opened with the account key, checked against the chain key. replac",
+      "norm_text_sha256": "14b60fafaec2719e7cb7602c314eaecef2b47312c9aadae009c1c460d8131a01",
+      "owner": "recover",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the signing stage. replaced in tests.",
+      "norm_text_sha256": "061f547304b6300b4e0b026932873f3e7af6663921d02ab461ce7a4870389f74",
+      "owner": "sign",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the single read of the configured chain node. replaced in tests.",
+      "norm_text_sha256": "14d4527924466b3e848d5769f1400ececabe846e131dbfa4a2d66ff9c2d86cf5",
+      "owner": "readChain",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ the wait. replaced in tests.",
+      "norm_text_sha256": "61e7d0afc2b9046c752f30d8afbce2888c29ba51d081d5977848574b00eab8a7",
+      "owner": "sleep",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ whether the account is ready in this session (g2). replaced in tests.",
+      "norm_text_sha256": "5e3729232379a5a62ba98dce49dd23c79302e4ef737b1a2d8447f714b432c19e",
+      "owner": "gate",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "replaced in tests",
+      "norm_excerpt": "/ whether this device holds an old chat key. replaced in tests.",
+      "norm_text_sha256": "746d0e7ffb3bc1c1b4dc82ca51a6e747916a755f2087053e9c362ba5fa8395d7",
+      "owner": "legacy",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "test build may change",
+      "norm_excerpt": "/ the record as the read-back sees it. a test build may change the result, or the store, during the read-back.",
+      "norm_text_sha256": "efa0e26f5342281ba56cef4ebe246c6e97a229efb7458524b6bfb3ece5128125",
+      "owner": "readBackRecord",
+      "path": "Sources/ConetChatSDK/BeamioPGPRestore.swift"
+    },
+    {
+      "matched_phrase": "test builds may set",
+      "norm_excerpt": "/ the migration of the account is pending (spec): a write must not overwrite its copy. test builds may set it (`testmigr",
+      "norm_text_sha256": "5b5cd8ea394e33cdcaa4a2d31939564d87eacad57a507b3fde21155c50caefac",
+      "owner": "migrationPending",
+      "path": "Sources/ConetChatSDK/BeamioPGPRestore.swift"
+    },
+    {
+      "matched_phrase": "test double",
+      "norm_excerpt": "/ (a key-store swap, or the own storage of a test double).",
+      "norm_text_sha256": "fb11910f1294379ab47693321d046c74de6c501275755c8cc98c399a509cdbf2",
+      "owner": "invalidate",
+      "path": "Sources/ConetChatSDK/BeamioNativeKeySnapshot.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ a test seam: when set, `run` answers with it and makes no call at all.",
+      "norm_text_sha256": "e73e1e0ab8896a2ea1c42bbe5fd3af273fbea6431f9c632088260bca38fcb833",
+      "owner": "override",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ a test seam: when set, `run` gives the lookup and its completion to it and returns at once. the test answers the compl",
+      "norm_text_sha256": "dd74e77eba8e34db8ba171e0da1e1c7fd540f26f6a629950dc99693939a540be",
+      "owner": "deferred",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ test seam for the lookup clock. default: wall clock.",
+      "norm_text_sha256": "be4003ec7fc36b0d5d30dbdfb1fa6067364a84d72e96a2d2e81278d1453716de",
+      "owner": "clockMs",
+      "path": "Sources/ConetChatSDK/BeamioVoiceV4CallStage.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ test seam: replaces the production environment of `pgpmigrate`. a release build has no such",
+      "norm_text_sha256": "8e49bc1e76e346a32b0f68beabb6e9e80099a5716e4c15b2d7a75389bc5fa825",
+      "owner": "pgpMigrationEnvironmentOverride",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ test seam: tests use their own defaults. the app uses the standard defaults.",
+      "norm_text_sha256": "0a6f52aa6b9fa9465b39e1eb06f4d9ebc77dae67cc69e98d818552ea4327ed3a",
+      "owner": "defaults",
+      "path": "Sources/ConetChatSDK/BeamioNativeAccountPointer.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "/ test seam: tests use their own suite. the app uses the standard defaults.",
+      "norm_text_sha256": "604580483b282157cf1ca46ff4daa309d4ca69b5a78d5cce09085b07149d2b72",
+      "owner": "defaults",
+      "path": "Sources/ConetChatSDK/BeamioNativeClearPending.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "a test seam: the lookup stays in flight until the test hands its completion back.",
+      "norm_text_sha256": "65cd12964c391fa2b438ad630d5704af1d8d7690dd191590754a282e879d5a5b",
+      "owner": "deferred",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "test seam only: no production call passes `locked: true` (the sdk keeps no application-level lock). the branch is not co",
+      "norm_text_sha256": "41c6623452b4a6c2b9e3bb8437f284c7cccfee9312d6434315e879d201ffaf4b",
+      "owner": "shape",
+      "path": "Sources/ConetChatSDK/BeamioChatRouteRegister.swift"
+    },
+    {
+      "matched_phrase": "test seam",
+      "norm_excerpt": "test seam only: production passes `locked: false`. the branch is not compiled into a release or store build.",
+      "norm_text_sha256": "b3f5de31cb3389fa70637c33490a2529e249a2c592a86d291064981dc41481f0",
+      "owner": "unlocked",
+      "path": "Sources/ConetChatSDK/BeamioPGPInbound.swift"
+    },
+    {
+      "matched_phrase": "test seams",
+      "norm_excerpt": "/ channel set is cleared). a key with no expiry (the test seams) is never pruned here.",
+      "norm_text_sha256": "602eff0aba0b5e48efd680f921973199d6b819c81214204aaef7f48bc85324e4",
+      "owner": "pruneExpiredLocked",
+      "path": "Sources/ConetChatSDK/BeamioVoiceEphemeral.swift"
+    },
+    {
+      "matched_phrase": "test seams",
+      "norm_excerpt": "/ one channel key. a key without an expiry (the test seams below) has `int64.max`.",
+      "norm_text_sha256": "82094633a560f42fc8370f46a9af56b3c5891ec5082b6b1121e6e9da17b05553",
+      "owner": "Entry",
+      "path": "Sources/ConetChatSDK/BeamioVoiceEphemeral.swift"
+    },
+    {
+      "matched_phrase": "tests drive",
+      "norm_excerpt": "/ and (ios): the history requests that wait for their end event. pure: no module state and no clock, so the tests drive ",
+      "norm_text_sha256": "0555f6d946bafe98074a6730f8136ea40743a8f0c1add03f5ab5aba96ad8f722",
+      "owner": "HistoryParkRegistry",
+      "path": "Sources/ConetChatSDK/BeamioHistoryParkRegistry.swift"
+    },
+    {
+      "matched_phrase": "tests inject",
+      "norm_excerpt": "/ key generation. the default is the x-19 v4 wrapper; tests inject a fixed pair.",
+      "norm_text_sha256": "c0aab182472ad7f65870ed55fee1dae80439319607a151a446e22f20a9b90619",
+      "owner": "generateKeyPair",
+      "path": "Sources/ConetChatSDK/BeamioPGPIdentityCreate.swift"
+    },
+    {
+      "matched_phrase": "tests inject",
+      "norm_excerpt": "/ tests inject `transport`; no test reaches a real chain.",
+      "norm_text_sha256": "7f0f18ca2109d056d63d7c4b303185762f3b5bffbafb2721a20602fffcdb63c1",
+      "owner": "AddressPGPChain",
+      "path": "Sources/ConetChatSDK/BeamioAddressPGPChain.swift"
+    },
+    {
+      "matched_phrase": "tests inject",
+      "norm_excerpt": "/ the device-level state store. the production store keeps a file; tests inject their own.",
+      "norm_text_sha256": "ae0d8f37840d8bf67e17d1d81eae7fdc63420e4998405e559d59cbba8eaff622",
+      "owner": "DeviceStateStore",
+      "path": "Sources/ConetChatSDK/BeamioShellRecord.swift"
+    },
+    {
+      "matched_phrase": "tests only",
+      "norm_excerpt": "/ runs the schedule where it is called, instead of on a queue. tests only.",
+      "norm_text_sha256": "abedfbb946c00d2fe0ddfea5a4e49f3058752e81600f489472c72af3b15c23fd",
+      "owner": "synchronous",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift"
+    },
+    {
+      "matched_phrase": "tests only",
+      "norm_excerpt": "/ tests only: shrink every limit to reach the queued / stuck paths quickly.",
+      "norm_text_sha256": "795f5cc2edfbc81ece296eef5b422f1fd6ccfd3709eceec2ae436c5dade64a01",
+      "owner": "timeScale",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift"
+    },
+    {
+      "matched_phrase": "tests only",
+      "norm_excerpt": "/ the outcome of one lookup. `unavailable` carries a reason code for logs and tests only; a page only ever gets `lookup_",
+      "norm_text_sha256": "8bc8b344218888c8cf60506e2c7f3730f6c39dfeaa62957096efd58a08c31ac4",
+      "owner": "Outcome",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ everything a run touches from outside. tests replace parts of it; the bridge uses `production`.",
+      "norm_text_sha256": "a73539a470099121148e89bb5ed48363c7af064eacca51b0c62c12436d77c130",
+      "owner": "Environment",
+      "path": "Sources/ConetChatSDK/BeamioPgpMigrationImport.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ native key store (the wallet module's). tests replace it with an in-memory store.",
+      "norm_text_sha256": "2a6c8481379cdd4c517db11ed09e1997b80b7db1316539494dcc92fbd2e275bb",
+      "owner": "keyStore",
+      "path": "Sources/ConetChatSDK/BeamioConetChatSignBroker.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ tests replace it with an isolated store; the default keeps no mark.",
+      "norm_text_sha256": "14dfd161aef50071bb37389925dd91bd713057580b9404d2ed5a190b4e03f866",
+      "owner": "markStore",
+      "path": "Sources/ConetChatSDK/BeamioNativeKeySnapshot.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the clock `run` starts a lookup on. tests replace it to put the budget cases on a fake clock.",
+      "norm_text_sha256": "780e42e5ac11488df837f99a6b55866f0b4c383f550258d050a683bb257ae1a9",
+      "owner": "clock",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the clock of the cooldown. tests replace it.",
+      "norm_text_sha256": "338328e5ad48f980e15b00b9fc4197c664f95c05fd292fe24d65c8545803edc2",
+      "owner": "clock",
+      "path": "Sources/ConetChatSDK/BeamioNativeRecovery.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the clock of the queue. tests replace it.",
+      "norm_text_sha256": "6938ec7a27b249867cb0c36c235fe10f488d2f5d63b1cc1b567f26c53b76b4e4",
+      "owner": "now",
+      "path": "Sources/ConetChatSDK/BeamioCallKeyVerdictQueue.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the local sources of an account on this device: the wallet key record and the pgp account record. tests replace it.",
+      "norm_text_sha256": "7d024667dc064636ee063fee279d74950e67eadae82b9998593d43693c5a659b",
+      "owner": "localState",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the per-account view the answers need. tests replace parts of it; the shell reaches `production` through `handle`.",
+      "norm_text_sha256": "515fc3a29528ccfd8a38475a3857320894533ad286ce2482bf2ff96a3aecdb80",
+      "owner": "Environment",
+      "path": "Sources/ConetChatSDK/BeamioShellRecord.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the transport. tests replace it. the default is an https post with the timeout given.",
+      "norm_text_sha256": "5ca49e83f0a0b86d81f6210f963641deff1698a30d6696ab15cedc4352afb260",
+      "owner": "transport",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ the transport. tests replace it; the default is an https post with the given timeout.",
+      "norm_text_sha256": "f851df518cf8f374ce981ac88b7d5ed2ffc57c96876b1568fdc6b4b52aab0dd5",
+      "owner": "transport",
+      "path": "Sources/ConetChatSDK/BeamioRecoveryRegistry.swift"
+    },
+    {
+      "matched_phrase": "tests replace",
+      "norm_excerpt": "/ whether the device holds any pgp private-key record, of any account. presence only; tests replace it.",
+      "norm_text_sha256": "e1eb5ddd3e9e7beb79dd6a6c950772f4202fc1f15a816fb8a25c74e91d92b99a",
+      "owner": "deviceK",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift"
+    },
+    {
+      "matched_phrase": "tests set",
+      "norm_excerpt": "/ classified lost in production (conservative). tests set this seam.",
+      "norm_text_sha256": "e5ece8d717874389752ca9846b66e47107ab2193137636cb5ed7cfb3c693f7b0",
+      "owner": "AliasProbe",
+      "path": "Sources/ConetChatSDK/BeamioPwaPhraseOverwrite.swift"
+    },
+    {
+      "matched_phrase": "tests shorten",
+      "norm_excerpt": "/ tests shorten it.",
+      "norm_text_sha256": "d24160f857ff7ad4fe85b230cb84efd7ab34315e060b441f2c2a87dcb4efa3b9",
+      "owner": "queryWatchdog",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    }
+  ],
+  "rule_b_internal_symbols": [
+    {
+      "kind": "case",
+      "owner": "BeamioShellRecord.FirstRunState",
+      "path": "Sources/ConetChatSDK/BeamioShellRecord.swift",
+      "signature_hint": "importNotDone",
+      "symbol": "importNotDone"
+    },
+    {
+      "kind": "class",
+      "owner": "BeamioShellRecordReply",
+      "path": "Sources/ConetChatSDK/BeamioShellRecordReply.swift",
+      "signature_hint": "Correlator",
+      "symbol": "Correlator"
+    },
+    {
+      "kind": "enum",
+      "owner": "",
+      "path": "Sources/ConetChatSDK/BeamioChatInitSkeleton.swift",
+      "signature_hint": "BeamioChatInitSkeleton",
+      "symbol": "BeamioChatInitSkeleton"
+    },
+    {
+      "kind": "enum",
+      "owner": "",
+      "path": "Sources/ConetChatSDK/BeamioRouteSupplementGate.swift",
+      "signature_hint": "BeamioRouteSupplementGate",
+      "symbol": "BeamioRouteSupplementGate"
+    },
+    {
+      "kind": "enum",
+      "owner": "",
+      "path": "Sources/ConetChatSDK/BeamioShellRecordTransport.swift",
+      "signature_hint": "BeamioShellRecordTransport",
+      "symbol": "BeamioShellRecordTransport"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioChatInitSkeleton",
+      "path": "Sources/ConetChatSDK/BeamioChatInitSkeleton.swift",
+      "signature_hint": "gateStatus(gate)",
+      "symbol": "gateStatus"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioChatInitSkeleton",
+      "path": "Sources/ConetChatSDK/BeamioChatInitSkeleton.swift",
+      "signature_hint": "isPublic(answer,String)",
+      "symbol": "isPublic"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioChatLocalCrypto",
+      "path": "Sources/ConetChatSDK/BeamioChatLocalCrypto.swift",
+      "signature_hint": "isRandomUUID(s)",
+      "symbol": "isRandomUUID"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioChatRouteRegister",
+      "path": "Sources/ConetChatSDK/BeamioChatRouteRegister.swift",
+      "signature_hint": "isCanonicalPassword(text)",
+      "symbol": "isCanonicalPassword"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetChatInboxStore",
+      "path": "Sources/ConetChatSDK/BeamioConetChatInboxStore.swift",
+      "signature_hint": "put(armorHash,armor,viaDomain)",
+      "symbol": "put"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetChatLocalStore",
+      "path": "Sources/ConetChatSDK/BeamioConetChatLocalStore.swift",
+      "signature_hint": "addPendingLocal(rawConv,sendId,sortTs,dir,body)",
+      "symbol": "addPendingLocal"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetChatModule",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "signature_hint": "identityValueLooksLikeKeyMaterial(text)",
+      "symbol": "identityValueLooksLikeKeyMaterial"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetChatModule",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "signature_hint": "localSubkeys(account,String)",
+      "symbol": "localSubkeys"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetChatModule",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "signature_hint": "protocolValues(account,String)",
+      "symbol": "protocolValues"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioConetOrigin.NoRedirect",
+      "path": "Sources/ConetChatSDK/BeamioConetOrigin.swift",
+      "signature_hint": "urlSession(session,task)",
+      "symbol": "urlSession"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioIdentityCleared",
+      "path": "Sources/ConetChatSDK/BeamioIdentityCleared.swift",
+      "signature_hint": "isSetStrict(store)",
+      "symbol": "isSetStrict"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioMnemonicFileStore",
+      "path": "Sources/ConetChatSDK/BeamioMnemonicFileStore.swift",
+      "signature_hint": "markIdentityCleared()",
+      "symbol": "markIdentityCleared"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioMnemonicFileStore",
+      "path": "Sources/ConetChatSDK/BeamioMnemonicFileStore.swift",
+      "signature_hint": "writeCipher(eoa,canonical)",
+      "symbol": "writeCipher"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioMnemonicFileStore",
+      "path": "Sources/ConetChatSDK/BeamioMnemonicFileStore.swift",
+      "signature_hint": "writePlain(eoa,phrase)",
+      "symbol": "writePlain"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioNativeKeyImport",
+      "path": "Sources/ConetChatSDK/BeamioNativeKeyImport.swift",
+      "signature_hint": "importRecoveryPhrase(text,expectedEoa)",
+      "symbol": "importRecoveryPhrase"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioNativeRestore",
+      "path": "Sources/ConetChatSDK/BeamioNativeRestore.swift",
+      "signature_hint": "restoreConfirm(rawEoa,userExplicit,store)",
+      "symbol": "restoreConfirm"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioNativeRestore",
+      "path": "Sources/ConetChatSDK/BeamioNativeRestore.swift",
+      "signature_hint": "restoreWrite(phrase,userExplicit,sessionIsG2,store)",
+      "symbol": "restoreWrite"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioOpenPgpHost",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift",
+      "signature_hint": "contentSecurityPolicy(nonce)",
+      "symbol": "contentSecurityPolicy"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioOpenPgpHost",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift",
+      "signature_hint": "diagnosticDetail(action,body,String)",
+      "symbol": "diagnosticDetail"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioOpenPgpHost",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift",
+      "signature_hint": "keccakUtf8(text,completion)",
+      "symbol": "keccakUtf8"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPGPFingerprint",
+      "path": "Sources/ConetChatSDK/BeamioPGPEncryptionSubkey.swift",
+      "signature_hint": "encryptionSubkeyFingerprint(armor,now)",
+      "symbol": "encryptionSubkeyFingerprint"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPGPIdentityCreate",
+      "path": "Sources/ConetChatSDK/BeamioPGPIdentityCreate.swift",
+      "signature_hint": "resetCompletedIdentities()",
+      "symbol": "resetCompletedIdentities"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPGPIdentityCreate",
+      "path": "Sources/ConetChatSDK/BeamioPGPIdentityCreate.swift",
+      "signature_hint": "resetInFlightIdentities()",
+      "symbol": "resetInFlightIdentities"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPasscodeRecordStoring",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeVault.swift",
+      "signature_hint": "enumerateRecordCreations()",
+      "symbol": "enumerateRecordCreations"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPasscodeRecordStoring",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeVault.swift",
+      "signature_hint": "enumerateRecordOwners()",
+      "symbol": "enumerateRecordOwners"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPasscodeWriteMarker",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeWriteMarker.swift",
+      "signature_hint": "isInProgress(eoa)",
+      "symbol": "isInProgress"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioPwaWalletSync",
+      "path": "Sources/ConetChatSDK/BeamioPwaWalletSync.swift",
+      "signature_hint": "preread(snapshotKnown,storageLocked,store)",
+      "symbol": "preread"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioRecoveryRegistryReading",
+      "path": "Sources/ConetChatSDK/BeamioRecoveryRegistry.swift",
+      "signature_hint": "legacyRecordByAccountName(name)",
+      "symbol": "legacyRecordByAccountName"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioShellRecordReply",
+      "path": "Sources/ConetChatSDK/BeamioShellRecordReply.swift",
+      "signature_hint": "writeAfterTimeout(readCompletedSinceTimeout)",
+      "symbol": "writeAfterTimeout"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioShellRecordTransport",
+      "path": "Sources/ConetChatSDK/BeamioShellRecordTransport.swift",
+      "signature_hint": "choose(platform,windowInjected,chatChannel,originAllowed)",
+      "symbol": "choose"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioShellRecordTransport",
+      "path": "Sources/ConetChatSDK/BeamioShellRecordTransport.swift",
+      "signature_hint": "sdkAccepts(platform,channel)",
+      "symbol": "sdkAccepts"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioWindowWallet",
+      "path": "Sources/ConetChatSDK/BeamioWindowWallet.swift",
+      "signature_hint": "shellRecordRead(body,String,trust,env,emit,String)",
+      "symbol": "shellRecordRead"
+    },
+    {
+      "kind": "func",
+      "owner": "BeamioWindowWallet",
+      "path": "Sources/ConetChatSDK/BeamioWindowWallet.swift",
+      "signature_hint": "shellRecordWrite(body,String,trust,env,emit,String)",
+      "symbol": "shellRecordWrite"
+    },
+    {
+      "kind": "func",
+      "owner": "HistoryParkRegistry",
+      "path": "Sources/ConetChatSDK/BeamioHistoryParkRegistry.swift",
+      "signature_hint": "adoptOwner(current)",
+      "symbol": "adoptOwner"
+    },
+    {
+      "kind": "let",
+      "owner": "BeamioPgpMigrationImport",
+      "path": "Sources/ConetChatSDK/BeamioPgpMigrationImport.swift",
+      "signature_hint": "probeMessage",
+      "symbol": "probeMessage"
+    },
+    {
+      "kind": "let",
+      "owner": "BeamioPgpMigrationImport.Source",
+      "path": "Sources/ConetChatSDK/BeamioPgpMigrationImport.swift",
+      "signature_hint": "chainBackup",
+      "symbol": "chainBackup"
+    },
+    {
+      "kind": "var",
+      "owner": "BeamioCallKeyVerdictQueue",
+      "path": "Sources/ConetChatSDK/BeamioCallKeyVerdictQueue.swift",
+      "signature_hint": "waitingCount",
+      "symbol": "waitingCount"
+    },
+    {
+      "kind": "var",
+      "owner": "BeamioOpenPgpHost",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift",
+      "signature_hint": "blockedNavigationCount",
+      "symbol": "blockedNavigationCount"
+    },
+    {
+      "kind": "var",
+      "owner": "BeamioPasscodeHardwareKeyStoring",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeVault.swift",
+      "signature_hint": "isSecureEnclave",
+      "symbol": "isSecureEnclave"
+    },
+    {
+      "kind": "var",
+      "owner": "HistoryParkRegistry",
+      "path": "Sources/ConetChatSDK/BeamioHistoryParkRegistry.swift",
+      "signature_hint": "waitingFor",
+      "symbol": "waitingFor"
+    },
+    {
+      "kind": "var",
+      "owner": "InboundFrameRule.Outcome",
+      "path": "Sources/ConetChatSDK/BeamioInboundFrameRule.swift",
+      "signature_hint": "frameRetainedOnServer",
+      "symbol": "frameRetainedOnServer"
+    },
+    {
+      "kind": "var",
+      "owner": "InboundFrameRule.RecordFact",
+      "path": "Sources/ConetChatSDK/BeamioInboundFrameRule.swift",
+      "signature_hint": "armorPresent",
+      "symbol": "armorPresent"
+    }
+  ],
+  "rule_b_var_seams": [
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "clock",
+      "symbol": "clock"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "deferred",
+      "symbol": "deferred"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "deviceK",
+      "symbol": "deviceK"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "dispatch",
+      "symbol": "dispatch"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "localState",
+      "symbol": "localState"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "override",
+      "symbol": "override"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountBindingLookup",
+      "path": "Sources/ConetChatSDK/BeamioAccountBindingLookup.swift",
+      "signature_hint": "transport",
+      "symbol": "transport"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioAccountRegisterPayload",
+      "path": "Sources/ConetChatSDK/BeamioAccountRegisterPayload.swift",
+      "signature_hint": "registryOwner",
+      "symbol": "registryOwner"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioConetChatModule",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "signature_hint": "pgpMigrationEnvironmentOverride",
+      "symbol": "pgpMigrationEnvironmentOverride"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioConetChatModule",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "signature_hint": "queryWatchdog",
+      "symbol": "queryWatchdog"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentity",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentity.swift",
+      "signature_hint": "chainProbe",
+      "symbol": "chainProbe"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityCoordinator",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "readChain",
+      "symbol": "readChain"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityCoordinator",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "recover",
+      "symbol": "recover"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityScheduler",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "captureOwner",
+      "symbol": "captureOwner"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityScheduler",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "delays",
+      "symbol": "delays"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityScheduler",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "sleep",
+      "symbol": "sleep"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioFirstIdentityScheduler",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "synchronous",
+      "symbol": "synchronous"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioNativeKeySnapshot",
+      "path": "Sources/ConetChatSDK/BeamioNativeKeySnapshot.swift",
+      "signature_hint": "markStore",
+      "symbol": "markStore"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioOpenPgpHost",
+      "path": "Sources/ConetChatSDK/BeamioOpenPgpHost.swift",
+      "signature_hint": "timeScale",
+      "symbol": "timeScale"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "chooseRoute",
+      "symbol": "chooseRoute"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "identityOf",
+      "symbol": "identityOf"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "pollDelays",
+      "symbol": "pollDelays"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "post",
+      "symbol": "post"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "readChain",
+      "symbol": "readChain"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "readRegisteredRoute",
+      "symbol": "readRegisteredRoute"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPGPRegistrar",
+      "path": "Sources/ConetChatSDK/BeamioFirstIdentityRegistration.swift",
+      "signature_hint": "sleep",
+      "symbol": "sleep"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPwaPhraseOverwrite",
+      "path": "Sources/ConetChatSDK/BeamioPwaPhraseOverwrite.swift",
+      "signature_hint": "enumerationSucceeds",
+      "symbol": "enumerationSucceeds"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPwaPhraseOverwrite",
+      "path": "Sources/ConetChatSDK/BeamioPwaPhraseOverwrite.swift",
+      "signature_hint": "wrapAliasProbe",
+      "symbol": "wrapAliasProbe"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPwaWalletSync",
+      "path": "Sources/ConetChatSDK/BeamioPwaWalletSync.swift",
+      "signature_hint": "shellCopyDeterministic",
+      "symbol": "shellCopyDeterministic"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioPwaWalletSync",
+      "path": "Sources/ConetChatSDK/BeamioPwaWalletSync.swift",
+      "signature_hint": "shellCopyReader",
+      "symbol": "shellCopyReader"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioShellPasscodeCommands",
+      "path": "Sources/ConetChatSDK/BeamioShellPasscodeCommands.swift",
+      "signature_hint": "callMismatchEffective",
+      "symbol": "callMismatchEffective"
+    },
+    {
+      "kind": "internal_static_var",
+      "owner": "BeamioVoiceV4CallStage",
+      "path": "Sources/ConetChatSDK/BeamioVoiceV4CallStage.swift",
+      "signature_hint": "clockMs",
+      "symbol": "clockMs"
+    }
+  ],
+  "rule_c_custom_conditionals": [
+    {
+      "block_norm_sha256": "66025900e74f8d6c76788d3f36cd14cf94be9e1fea5287126de78aacc050a11c",
+      "directive": "#if DEBUG",
+      "enclosing_symbol": "pgpMigrationEnvironmentOverride",
+      "owner": "pgpMigrationEnvironmentOverride",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    },
+    {
+      "block_norm_sha256": "b0450db70d9b63146158996f5b7c3a00fdf02ef8b27508bbe93e8b0e4c2d0032",
+      "directive": "#if DEBUG",
+      "enclosing_symbol": "environment",
+      "owner": "environment",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift"
+    }
+  ],
+  "rule_r_test_reflection": [],
+  "schema_version": 1
+}
