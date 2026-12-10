@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { Wallet, verifyMessage, isAddress } from 'ethers';
 import * as openpgp from 'openpgp';
 import { makeMediaVectors } from './media-vectors.mjs';
+import { makeMediaCodecVectors } from './media-codec-vectors.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const check = process.argv.includes('--check');
@@ -175,10 +176,34 @@ for (const [value, ok] of relayCases) if (relayRe.test(value) !== ok) throw new 
 const b64 = s => Buffer.from(s, 'utf8').toString('base64');
 const hostLabelRe = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const ipv4Re = /^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$/;
+// D564: encodedKey (PGP column) Base64 decode — three clients share this exact rule (B6 §3 rule 15).
+// ① strip all whitespace (space, tab, CR, LF); ② if length%4===1 drop the last character; ③ RFC 4648 standard alphabet strict decode (trailing = padding allowed); ④ any other illegal case (illegal mid chars, URL-safe -/_ , length errors other than mod4=1) rejects this row; ⑤ reject drops only this row, never the whole table; ⑥ decoded armor still must pass the five format checks and encryption-subkey keyID === domain.
+const decodeEncodedKey = raw => {
+  if (typeof raw !== 'string') return { ok: false, reason: 'not_string', droppedLast: false };
+  const stripped = raw.replace(/\s+/g, '');
+  if (!stripped) return { ok: false, reason: 'empty', droppedLast: false, strippedLen: 0 };
+  let s = stripped;
+  let droppedLast = false;
+  if (s.length % 4 === 1) {
+    s = s.slice(0, -1);
+    droppedLast = true;
+  }
+  if (!s) return { ok: false, reason: 'empty_after_drop', droppedLast, strippedLen: stripped.length };
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(s)) return { ok: false, reason: 'invalid_alphabet', droppedLast, strippedLen: stripped.length, afterDropLen: s.length };
+  if (s.length % 4 !== 0) return { ok: false, reason: 'bad_length', droppedLast, strippedLen: stripped.length, afterDropLen: s.length };
+  let bytes;
+  try { bytes = Buffer.from(s, 'base64'); } catch { return { ok: false, reason: 'decode_throw', droppedLast, strippedLen: stripped.length, afterDropLen: s.length }; }
+  if (!bytes.length) return { ok: false, reason: 'decode_empty', droppedLast, strippedLen: stripped.length, afterDropLen: s.length };
+  const re = bytes.toString('base64').replace(/=+$/, '');
+  if (re !== s.replace(/=+$/, '')) return { ok: false, reason: 'non_canonical', droppedLast, strippedLen: stripped.length, afterDropLen: s.length };
+  return { ok: true, droppedLast, strippedLen: stripped.length, afterDropLen: s.length, decodedByteLength: bytes.length, utf8: bytes.toString('utf8') };
+};
 const infraRow = async row => {
   if (!hostLabelRe.test(String(row.PGPKey))) return { ok: false, reason: 'domain_not_host_label' };
+  const decoded = decodeEncodedKey(String(row.PGP));
+  if (!decoded.ok) return { ok: false, reason: `encoded_key_${decoded.reason}` };
   let ks;
-  try { ks = await openpgp.readKeys({ armoredKeys: Buffer.from(String(row.PGP), 'base64').toString('utf8') }); } catch { return { ok: false, reason: 'pgp_not_public_key' }; }
+  try { ks = await openpgp.readKeys({ armoredKeys: decoded.utf8 }); } catch { return { ok: false, reason: 'pgp_not_public_key' }; }
   if (ks.length !== 1 || ks[0].isPrivate()) return { ok: false, reason: 'pgp_not_public_key' };
   let enc;
   try { enc = await ks[0].getEncryptionKey(); } catch { return { ok: false, reason: 'no_encryption_subkey' }; }
@@ -206,6 +231,105 @@ const negativeNodeRows = [
   { id: 'row-pgp-unparseable', mutation: 'row 1 PGP replaced with base64("not-a-pgp-key")', row: { ...nodeRows[0], PGP: b64('not-a-pgp-key') }, expectReason: 'pgp_not_public_key' }
 ];
 for (const n of negativeNodeRows) { const r = await infraRow(n.row); if (r.ok || r.reason !== n.expectReason) throw new Error(`Negative node row must fail with ${n.expectReason}: ${n.id} got ${JSON.stringify(r)}`); n.expect = `drop this row (${n.expectReason}); the other rows of the same table are kept`; }
+// D564 encodedKeyDecode vectors (live BB64E2DB230F4EA3 + synthetic mutations).
+const liveBb64Path = path.join(root, 'fixtures/live-bb64e2db230f4ea3-encoded-key.json');
+const liveBb64 = JSON.parse(fs.readFileSync(liveBb64Path, 'utf8'));
+const liveEncodedKey = liveBb64.encodedKey;
+if (typeof liveEncodedKey !== 'string' || liveEncodedKey.length !== 865 || liveEncodedKey.length % 4 !== 1) throw new Error('live BB64 fixture must be length 865 and mod4=1');
+const liveDecode = decodeEncodedKey(liveEncodedKey);
+if (!liveDecode.ok || !liveDecode.droppedLast || liveDecode.afterDropLen !== 864) throw new Error(`live BB64 decode failed: ${JSON.stringify(liveDecode)}`);
+const liveRow = { id: Number(liveBb64.id), PGP: liveEncodedKey, PGPKey: liveBb64.domain, ip_addr: '203.0.113.118', region: liveBb64.region };
+const liveInfra = await infraRow(liveRow);
+if (!liveInfra.ok || liveInfra.keyID !== liveBb64.domain) throw new Error(`live BB64 infraRow must accept with keyID=domain: ${JSON.stringify(liveInfra)}`);
+const mid = Math.floor(liveEncodedKey.length / 2);
+const illegalMid = liveEncodedKey.slice(0, mid) + '*' + liveEncodedKey.slice(mid);
+const illegalDecode = decodeEncodedKey(illegalMid);
+if (illegalDecode.ok) throw new Error('illegal mid-char must fail decodeEncodedKey');
+const illegalRow = { ...liveRow, PGP: illegalMid };
+const illegalInfra = await infraRow(illegalRow);
+if (illegalInfra.ok) throw new Error('illegal mid-char row must be dropped by infraRow');
+const whitespacePgp = liveDecode.utf8.split('\n').map(line => Buffer.from(line, 'utf8').toString('base64')).join('\n');
+// Better: take a valid padded b64 of armor and insert newlines between chunks of 64.
+const cleanB64 = Buffer.from(liveDecode.utf8, 'utf8').toString('base64');
+const withNewlines = cleanB64.replace(/(.{64})/g, '$1\n').trimEnd() + '\n';
+const wsDecode = decodeEncodedKey(withNewlines);
+if (!wsDecode.ok || wsDecode.utf8 !== liveDecode.utf8) throw new Error(`whitespace-stripped base64 must accept: ${JSON.stringify(wsDecode)}`);
+// Force URL-safe alphabet even when the clean encoding happens to lack + or /.
+const urlSafe = cleanB64.slice(0, 8) + '-_' + cleanB64.slice(10);
+const urlDecode = decodeEncodedKey(urlSafe);
+if (urlDecode.ok) throw new Error('URL-safe base64 must be rejected');
+const tableTwoRows = [liveRow, illegalRow];
+const tableAccepted = [];
+for (const row of tableTwoRows) { const r = await infraRow(row); if (r.ok) tableAccepted.push({ id: row.id, keyID: r.keyID }); }
+if (tableAccepted.length !== 1 || tableAccepted[0].keyID !== liveBb64.domain) throw new Error(`two-row table must keep exactly the live row: ${JSON.stringify(tableAccepted)}`);
+const encodedKeyDecode = {
+  source: 'D564; B6 §3 rule 15 (node-table encodedKey decode, three clients identical); live row from GuardianNodesInfoV6 getAllNodes eth_call',
+  rule: [
+    '① strip all whitespace (space, tab, CR, LF)',
+    '② if length mod 4 equals 1, drop the last character',
+    '③ decode with RFC 4648 standard alphabet (trailing = padding allowed); reject non-canonical encodings',
+    '④ any other illegal case (illegal mid chars, URL-safe - or _, length errors other than mod4=1) rejects this row',
+    '⑤ rejecting a row drops only that row; never discard the whole table',
+    '⑥ decoded armor must still pass the five format checks (OpenPGP public key, single primary, encryption subkey, no private block, armor ≤ 8192 bytes) and encryption-subkey keyID equals domain'
+  ],
+  live:{
+    chainId: liveBb64.chainId,
+    blockNumber: liveBb64.blockNumber,
+    contract: liveBb64.contract,
+    domain: liveBb64.domain,
+    id: liveBb64.id,
+    region: liveBb64.region,
+    encodedLength: liveBb64.features.encodedLength,
+    encodedMod4: liveBb64.features.encodedMod4,
+    lastChar: liveBb64.features.lastChar,
+    encodedKeySha256: sha(liveEncodedKey),
+    fixture: 'fixtures/live-bb64e2db230f4ea3-encoded-key.json'
+  },
+  cases: [
+    {
+      id: 'encoded-key-live-bb64-drop-last',
+      ruleRefs: ['①', '②', '③', '⑥'],
+      mutation: 'none: chain-fetched encodedKey for domain BB64E2DB230F4EA3 as-is (length 865, mod 4 = 1)',
+      input: { encodedKeySha256: sha(liveEncodedKey), length: liveEncodedKey.length, mod4: liveEncodedKey.length % 4 },
+      decode: { ok: true, droppedLast: true, strippedLen: liveDecode.strippedLen, afterDropLen: liveDecode.afterDropLen, decodedByteLength: liveDecode.decodedByteLength },
+      infraRow: { ok: true, keyID: liveInfra.keyID, fingerprint: liveInfra.fingerprint },
+      expect: 'accept this row: rule ② drops the trailing character, rule ③ decodes, rule ⑥ keyID equals domain BB64E2DB230F4EA3'
+    },
+    {
+      id: 'encoded-key-illegal-mid-char',
+      ruleRefs: ['①', '④', '⑤'],
+      mutation: `insert one illegal ASCII '*' at index ${mid} of the live encodedKey`,
+      input: { encodedKeySha256: sha(illegalMid), length: illegalMid.length, illegalChar: '*', insertIndex: mid },
+      decode: { ok: false, reason: illegalDecode.reason },
+      infraRow: { ok: false, reason: illegalInfra.reason },
+      expect: 'reject this row only (invalid alphabet / decode); other rows of the same table are kept'
+    },
+    {
+      id: 'encoded-key-table-keeps-valid-row',
+      ruleRefs: ['⑤'],
+      mutation: 'two-row table: live BB64 positive row + illegal-mid-char negative row',
+      input: { rowCount: 2, positiveDomain: liveBb64.domain, negativeMutation: 'encoded-key-illegal-mid-char' },
+      result: { acceptedRowCount: tableAccepted.length, accepted: tableAccepted },
+      expect: 'accept exactly 1 row (the live BB64 row); drop the illegal row; do not discard the whole table'
+    },
+    {
+      id: 'encoded-key-whitespace-stripped',
+      ruleRefs: ['①', '③'],
+      mutation: 'valid RFC 4648 base64 of the same armor with LF every 64 characters',
+      input: { encodedKeySha256: sha(withNewlines), hasWhitespace: true },
+      decode: { ok: true, droppedLast: false, strippedLen: wsDecode.strippedLen, afterDropLen: wsDecode.afterDropLen, decodedByteLength: wsDecode.decodedByteLength },
+      expect: 'accept: rule ① strips whitespace, then rule ③ decodes to the same armor bytes'
+    },
+    {
+      id: 'encoded-key-url-safe-rejected',
+      ruleRefs: ['④'],
+      mutation: 'same clean base64 with characters at index 8–9 replaced by URL-safe - and _',
+      input: { encodedKeySha256: sha(urlSafe), hasUrlSafe: true, injectedAt: 8 },
+      decode: { ok: false, reason: urlDecode.reason },
+      expect: 'reject this row: URL-safe -/_ are illegal under rule ④'
+    }
+  ]
+};
 // Relay announcement negatives: one point of mutation against the positive offer/accept, re-signed so that the signature is not the reason for rejection.
 const unregisteredArmor = channels.eV.tempPgpArmor;
 const userKeyArmor = channels.cv.tempPgpArmor;
@@ -400,9 +524,10 @@ const listenPay = {
   negative:listenNegative
 };
 const infraTable = {
-  source:'D536 r3-add1 section 2 (B6 page §3 implementation notes); rows are synthetic and shaped like GuardianNodesInfoV6 getAllNodes(uint256,uint256) output; every key is a test-only public fixture',
-  contract:{chainId:224422,address:'0xBC6b53065b5647261396d002bDBA0d3396E0722f',method:'getAllNodes(uint256 start, uint256 length)',selector:'0x4272c81e',rowFields:['id','PGP','PGPKey','ip_addr','region'],pgpEncoding:'PGP is base64 of the armored OpenPGP public key text; PGPKey is the domain'},
-  rowGate:['domain is a valid host label','PGP parses as a single OpenPGP public key with an encryption subkey','uppercase hex keyID of the encryption subkey equals the domain (case-insensitive compare)','ip_addr is well formed (synthetic rows use 203.0.113.0/24)','a failing row is dropped, the other rows are kept'],
+  source:'D536 r3-add1 section 2 (B6 page §3 implementation notes); D564 encodedKeyDecode (B6 §3 rule 15); rows are synthetic and shaped like GuardianNodesInfoV6 getAllNodes(uint256,uint256) output unless noted as live; every synthetic key is a test-only public fixture',
+  contract:{chainId:224422,address:'0xBC6b53065b5647261396d002bDBA0d3396E0722f',method:'getAllNodes(uint256 start, uint256 length)',selector:'0x4272c81e',rowFields:['id','PGP','PGPKey','ip_addr','region'],pgpEncoding:'PGP (encodedKey) is RFC 4648 standard Base64 of the armored OpenPGP public key text, decoded by the shared three-client rule in encodedKeyDecode; PGPKey is the domain'},
+  rowGate:['domain is a valid host label','decode encodedKey with the shared rule (strip whitespace; if length mod 4 equals 1 drop the last character; RFC 4648 standard alphabet strict decode; reject other illegal cases for this row only)','PGP parses as a single OpenPGP public key with an encryption subkey','uppercase hex keyID of the encryption subkey equals the domain (case-insensitive compare)','ip_addr is well formed (synthetic rows use 203.0.113.0/24)','a failing row is dropped, the other rows are kept'],
+  encodedKeyDecode,
   tableGate:{rule:'empty table is rejected; when the previous table has at least 20 rows and the new one has fewer than half, hold the local table and accept only if a read at least 20 minutes later returns the same row count',trustedOnly:'only an official RPC over TLS with HTTP 2xx and a JSON-RPC result is trusted; failures, 404 and error replies never overwrite the local table',cases:[
     {id:'table-empty',previousRowCount:6,newRowCount:0,result:tableGate(6,0),expect:'reject the refresh; keep the local table'},
     {id:'table-shrink-first-read',previousRowCount:20,newRowCount:9,result:tableGate(20,9),expect:'hold: keep the local table, do not adopt yet'},
@@ -427,6 +552,7 @@ const output={
  'wire/listen-pay.json':listenPay,
  'wire/infra-node-table.json':infraTable,
  'lifecycle/cvc2-bytes.json':makeMediaVectors(channels,createdAt),
+ ...makeMediaCodecVectors(),
  'lifecycle/native-bridge-r4.json':{
   source:'CONTRACT-V4 §7.1–7.3; PWA r4 handoff 66f535b5ee10452946da099f5f0bf0ef50eac156',
   generation:'d4'.repeat(16),
@@ -608,6 +734,7 @@ entries.push(`${sha(fs.readFileSync(path.join(root,'fixtures/native-accept-inner
 entries.push(`${sha(fs.readFileSync(path.join(root,'fixtures/test-only-relay-pgp.json')))}  fixtures/test-only-relay-pgp.json`);
 entries.push(`${sha(fs.readFileSync(path.join(root,'generate.mjs')))}  generate.mjs`);
 entries.push(`${sha(fs.readFileSync(path.join(root,'media-vectors.mjs')))}  media-vectors.mjs`);
+entries.push(`${sha(fs.readFileSync(path.join(root,'media-codec-vectors.mjs')))}  media-codec-vectors.mjs`);
 if (fs.existsSync(path.join(root,'vectors/relay/si-interop-result.json'))) entries.push(`${sha(fs.readFileSync(path.join(root,'vectors/relay/si-interop-result.json')))}  vectors/relay/si-interop-result.json`);
 if (fs.existsSync(path.join(root,'si-interop.cjs'))) entries.push(`${sha(fs.readFileSync(path.join(root,'si-interop.cjs')))}  si-interop.cjs`);
 entries.push(`${sha(fs.readFileSync(path.join(root,'CONTRACT-V4.md')))}  CONTRACT-V4.md`);
