@@ -162,6 +162,20 @@ public enum BeamioConetChatModule {
 		}
 	}
 
+	struct CommandDispatcher {
+		struct Dependencies {
+			var shellRecord: BeamioShellRecord.Environment?
+			var pgpMigration: BeamioPgpMigrationImport.Environment
+			static let live = Dependencies(shellRecord: nil, pgpMigration: BeamioPgpMigrationImport.production)
+		}
+
+		let dependencies: Dependencies
+		static let live = CommandDispatcher(dependencies: .live)
+
+		func handle(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit) {
+			BeamioConetChatModule.dispatchCommand(body, emit: emit, restoreReply: restoreReply, dependencies: dependencies)
+		}
+	}
 
 
 	private static let lock = NSLock()
@@ -796,18 +810,17 @@ public enum BeamioConetChatModule {
 	}
 
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit) {
-		handleCommand(body, emit: emit, restoreReply: emit)
+		CommandDispatcher.live.handle(body, emit: emit, restoreReply: emit)
 	}
 
 	/// The host can scope restore/evaluate replies to their originating document while keeping a shared event sink.
 	public static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit) {
-		handleCommand(body, emit: emit, restoreReply: restoreReply, shellRecordEnv: nil)
+		CommandDispatcher.live.handle(body, emit: emit, restoreReply: restoreReply)
 	}
 
 	/// The command with the record environment the caller passes for `shellRecordRead` and `shellRecordWrite`. `nil` is `production`.
-	static func handleCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
-	                          shellRecordEnv: BeamioShellRecord.Environment?,
-	                          pgpMigrationEnvironment: BeamioPgpMigrationImport.Environment = BeamioPgpMigrationImport.production) {
+	private static func dispatchCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
+	                                   dependencies: CommandDispatcher.Dependencies) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		self.emit = emit
@@ -877,7 +890,7 @@ public enum BeamioConetChatModule {
 			// answered by the record, with no gate and no envelope of this module. Any other shellRecord* name falls through to the
 			// unknown-name answer below.
 			if type == "shellRecordRead" || type == "shellRecordWrite" {
-				handleShellRecordCommand(body, originAllowed: true, env: shellRecordEnv)
+				handleShellRecordCommand(body, originAllowed: true, env: dependencies.shellRecord)
 				return
 			}
 		}
@@ -1093,7 +1106,7 @@ public enum BeamioConetChatModule {
 		case "pgpDecryptInbound":
 			pgpDecryptInbound(body)
 		case "pgpMigrate":
-			pgpMigrateCommand(body, environment: pgpMigrationEnvironment)
+			pgpMigrateCommand(body, environment: dependencies.pgpMigration)
 		case "pgpUpgradeRetry":
 			pgpUpgradeRetry(body)
 		case "historyDeleteMessage":

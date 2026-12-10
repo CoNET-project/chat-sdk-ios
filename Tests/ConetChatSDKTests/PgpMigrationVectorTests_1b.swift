@@ -148,11 +148,13 @@ final class PgpMigrationVectorTestsIndependent: XCTestCase {
 			)
 
 			events = []
-			BeamioConetChatModule.handleCommand(req, emit: { [weak self] event in
+			var dependencies = BeamioConetChatModule.CommandDispatcher.Dependencies.live
+			dependencies.pgpMigration = environment
+			BeamioConetChatModule.CommandDispatcher(dependencies: dependencies).handle(req, emit: { [weak self] event in
 				self?.events.append((event["event"] as? [String: Any]) ?? event)
 			}, restoreReply: { [weak self] event in
 				self?.events.append((event["event"] as? [String: Any]) ?? event)
-			}, shellRecordEnv: nil, pgpMigrationEnvironment: environment)
+			})
 			waitForAnswer()
 
 			let expect = step["expect"] as? [String: Any] ?? [:]

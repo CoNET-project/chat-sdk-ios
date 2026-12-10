@@ -316,7 +316,9 @@ final class MarkerMissingSetLayoutTests: XCTestCase {
 		BeamioConetChatModule.setNativeGateForTests(account: syn.eoa, sessionReady: true)
 		let environment = PgpMigrationTestSupport.environment(store: PgpMigrationTestSupport.MemoryStore(), crypto: PgpMigrationTestSupport.Crypto(), registeredArmor: nil)
 		var events: [[String: Any]] = []
-		BeamioConetChatModule.handleCommand(["type": "pgpMigrate", "reqId": "m1"], emit: { event in events.append((event["event"] as? [String: Any]) ?? event) }, restoreReply: { event in events.append((event["event"] as? [String: Any]) ?? event) }, shellRecordEnv: nil, pgpMigrationEnvironment: environment)
+		var dependencies = BeamioConetChatModule.CommandDispatcher.Dependencies.live
+		dependencies.pgpMigration = environment
+		BeamioConetChatModule.CommandDispatcher(dependencies: dependencies).handle(["type": "pgpMigrate", "reqId": "m1"], emit: { event in events.append((event["event"] as? [String: Any]) ?? event) }, restoreReply: { event in events.append((event["event"] as? [String: Any]) ?? event) })
 		let deadline = Date().addingTimeInterval(15)
 		while !events.contains(where: { $0["type"] as? String == "pgpMigrateResult" }) && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }
 		XCTAssertEqual(events.first { $0["type"] as? String == "ack" }?["ok"] as? Bool, true, "\(events)")

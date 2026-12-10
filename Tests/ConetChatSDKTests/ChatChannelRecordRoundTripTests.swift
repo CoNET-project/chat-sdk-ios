@@ -74,7 +74,9 @@ final class ChatChannelRecordRoundTripTests: XCTestCase {
 		let sink: BeamioConetChatModule.WebEmit = { payload in
 			if let event = payload["event"] as? [String: Any] { events.append(event) }
 		}
-		BeamioConetChatModule.handleCommand(body, emit: sink, restoreReply: sink, shellRecordEnv: recordEnv)
+		var dependencies = BeamioConetChatModule.CommandDispatcher.Dependencies.live
+		dependencies.shellRecord = recordEnv
+		BeamioConetChatModule.CommandDispatcher(dependencies: dependencies).handle(body, emit: sink, restoreReply: sink)
 		let drained = expectation(description: "main queue drained")
 		DispatchQueue.main.async { drained.fulfill() }
 		wait(for: [drained], timeout: 5)
