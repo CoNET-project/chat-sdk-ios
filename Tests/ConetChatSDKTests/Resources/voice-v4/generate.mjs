@@ -234,13 +234,14 @@ const formatCases = [
   ['relayArmor-no-encryption-subkey', 'offer.cv.relayArmor = relay cv public key with its subkeys removed (primary key only)', noEncArmor, 'no_encryption_subkey'],
   ['relayArmor-oversize', `offer.cv.relayArmor = relay cv armor plus an armor "Comment:" header, exactly ${RELAY_ARMOR_MAX_BYTES + 1} UTF-8 bytes (limit is ${RELAY_ARMOR_MAX_BYTES}); still parses as the same key`, oversizeArmor, 'oversize'],
   ['relayArmor-equals-own-mailbox', 'offer.cv.relayArmor = the announcing sender\'s own (caller) mailbox route public key', mailboxInfo.caller.armor, 'equals_mailbox'],
-  ['relayArmor-equals-peer-mailbox', 'offer.cv.relayArmor = the peer (callee) mailbox route public key', mailboxInfo.callee.armor, 'equals_mailbox']
+  ['relayArmor-equals-peer-mailbox', 'offer.cv.relayArmor = the peer (callee) mailbox route public key', mailboxInfo.callee.armor, 'equals_mailbox'],
+  ['offer-cV-relayArmor-not-pgp', 'offer.cV.relayArmor = "not-a-pgp-key" (video channel symmetry with accept.eV)', 'not-a-pgp-key', 'not_pgp', 'cV']
 ];
 const formatNegatives = [];
-for (const [id, mutation, armor, reason] of formatCases) {
+for (const [id, mutation, armor, reason, role = 'cv'] of formatCases) {
   const r = await relayArmorCheck(armor);
   if (r.ok || r.reason !== reason) throw new Error(`${id} must fail with ${reason}, got ${JSON.stringify(r)}`);
-  formatNegatives.push({ id, side: 'callee', mutation, mutatedRelayArmor: armor, ...(await offerMut('cv', armor)), checkReason: reason, sdkResult: '<relay_key_check_failed>', expectCallee: 'relay public key check failed: do not ring; auto-reply voice_call_reject_v1 reason "declined" once per callId:sessionId, no push (A1-1); SDK verify returns <relay_key_check_failed>', expectCaller: 'same defect in accept.ev/eV: F7 = local connection_lost plus one plaintext 9-key voice_end_v1 (proto 4) to the peer main mailbox; no ready; SDK verify returns <relay_key_check_failed>', expect: 'relay public key check failed on verified offer (malformed, private-block, multi-key, subkey-missing, or oversize relayArmor cannot be a registered infrastructure node key; a party mailbox key is forbidden as a call relay): callee no ring + declined (A1-1), SDK <relay_key_check_failed> (single-point change; re-signed so the signature is valid)' });
+  formatNegatives.push({ id, side: 'callee', mutation, mutatedRelayArmor: armor, ...(await offerMut(role, armor)), checkReason: reason, sdkResult: '<relay_key_check_failed>', expectCallee: 'relay public key check failed: do not ring; auto-reply voice_call_reject_v1 reason "declined" once per callId, no push (A1-1); SDK verify returns <relay_key_check_failed>', expectCaller: 'same defect in accept.ev/eV: F7 = local connection_lost plus one plaintext 9-key voice_end_v1 (proto 4) to the peer main mailbox; no ready; SDK verify returns <relay_key_check_failed>', expect: 'relay public key check failed on verified offer (malformed, private-block, multi-key, subkey-missing, or oversize relayArmor cannot be a registered infrastructure node key; a party mailbox key is forbidden as a call relay): callee no ring + declined (A1-1), SDK <relay_key_check_failed> (single-point change; re-signed so the signature is valid)' });
 }
 const acceptFormatCases = [
   ['accept-relayArmor-not-pgp', 'ev', 'accept.ev.relayArmor = "not-a-pgp-key"', 'not-a-pgp-key', 'not_pgp'],
@@ -256,7 +257,7 @@ const acceptFormatNegatives = [];
 for (const [id, role, mutation, armor, reason] of acceptFormatCases) {
   const r = await relayArmorCheck(armor);
   if (r.ok || r.reason !== reason) throw new Error(`${id} must fail with ${reason}, got ${JSON.stringify(r)}`);
-  acceptFormatNegatives.push({ id, side: 'caller', mutation, mutatedRelayArmor: armor, ...(await acceptMut(role, armor)), checkReason: reason, sdkResult: '<relay_key_check_failed>', expectCaller: 'relay public key check failed: F7 = local connection_lost, unlisten cv/cV, plus one plaintext 9-key voice_end_v1 (proto 4, NoPush) to the callee main mailbox; no ready is sent; SDK verify returns <relay_key_check_failed>', expect: 'relay public key check failed on verified accept (malformed, private-block, multi-key, subkey-missing, or oversize relayArmor cannot be a registered infrastructure node key; a party mailbox key is forbidden as a call relay): caller F7 (connection_lost + plaintext 9-key voice_end_v1), no ready, SDK <relay_key_check_failed> (single-point change; re-signed so the signature is valid)' });
+  acceptFormatNegatives.push({ id, side: 'caller', mutation, mutatedRelayArmor: armor, ...(await acceptMut(role, armor)), checkReason: reason, sdkResult: '<relay_key_check_failed>', expectCaller: 'relay public key check failed: F7 = local connection_lost, 如已建立则 unlisten cv/cV, plus one plaintext 9-key voice_end_v1 (proto 4, NoPush) to the callee main mailbox; no ready is sent; SDK verify returns <relay_key_check_failed>', expect: 'relay public key check failed on verified accept (malformed, private-block, multi-key, subkey-missing, or oversize relayArmor cannot be a registered infrastructure node key; a party mailbox key is forbidden as a call relay): caller F7 (connection_lost + plaintext 9-key voice_end_v1), no ready, SDK <relay_key_check_failed> (single-point change; re-signed so the signature is valid)' });
 }
 const notInTable = await relayKeyCheck(unregisteredArmor, acceptedNodes);
 if (notInTable.pass || notInTable.reason !== 'not_infrastructure') throw new Error('unregistered key must fail the infrastructure check');
@@ -285,15 +286,22 @@ const readyMismatch = await readyFrame(caller, relayKeyId.ev, relayKeyId.cV);
 const tamperedReadyRecovered = verifyMessage(readyText(caller, relayKeyId.ev, relayKeyId.cV), readyCaller.sig).toLowerCase();
 if (tamperedReadyRecovered === low(caller)) throw new Error('Ready relay tamper must break the signature');
 const armorInfo = r => ({ keyID: relayInfo.get(r).keyID, fingerprint: relayInfo.get(r).fingerprint, armorBytes: Buffer.byteLength(relayInfo.get(r).armor), relayArmorSha256: sha(relayInfo.get(r).armor) });
+// Callee order (B6 §3 A1-1, r7 M1): verify, then busy judgment, then key judgment, then relay public key check; declined only after the relay check fails.
+// busy and key verdict are local states, not wire fields. Each case is one re-signed relayArmor defect plus the named local state.
+const calleeOrderCases = [
+  { id: 'callee-busy-relay-bad-busy-not-declined', state: { busyJudgment: 'busy', keyVerdict: 'match' }, mutation: 'offer.cv.relayArmor = "not-a-pgp-key" (single relay defect, re-signed); callee already in another call (busy judgment true); key verdict match', ...(await offerMut('cv', 'not-a-pgp-key')), checkReason: 'not_pgp', expectCallee: 'verify signature, busy judgment true: reply voice_call_reject_v1 reason "busy" as before; not declined; no ring; no <relay_key_check_failed>', expect: 'busy, not declined: the busy judgment answers before the relay public key check can produce declined (B6 §3 A1-1 order)' },
+  { id: 'callee-key-mismatch-relay-bad-silent', state: { busyJudgment: 'idle', keyVerdict: 'mismatch' }, mutation: 'offer.cv.relayArmor = "not-a-pgp-key" (single relay defect, re-signed); callee idle; key verdict mismatch (钥匙判定不符)', ...(await offerMut('cv', 'not-a-pgp-key')), checkReason: 'not_pgp', expectCallee: 'verify signature, busy judgment false, key verdict mismatch: silent as before; not declined; no busy; no ring; no push; no <relay_key_check_failed>', expect: 'silent: a key verdict mismatch keeps its silent handling and never produces declined (B6 §3 A1-1 order)' }
+];
 const relayAnnounce = {
   source:'CONTRACT-V4 r7 §1, §2.2, §2.6, §3; B6 page §1 R3-P1, §2 P1\' structure, §3 R3-P2, A1-1, A1-2; D536 r3 sections 2 and 7; relay and mailbox keys are test-only public fixtures (fixtures/test-only-relay-pgp.json)',
   rules:{
+    calleeOrder:'callee order (B6 §3 A1-1): verify closed set and signature; busy judgment (busy: reply busy, not declined); key judgment (mismatch: silent as before, not declined); relay public key check (failure: declined once per callId, no ring, no push)',
     channelClosedSet:'offer.cv/cV and accept.ev/eV all use {sid,key,wk,temp,tempPgpFpr,tempPgpArmor?,auth,relayArmor}; no relay label key; no pay key anywhere in offer or accept',
     channelLineSuffix:' relayArmorSha256:<sha256 of the relayArmor UTF-8 text, lowercase hex>',
     relayArmorFormat:`one OpenPGP public key, a single primary key, no PRIVATE KEY block, has an encryption subkey, at most ${RELAY_ARMOR_MAX_BYTES} UTF-8 bytes, not the mailbox route key of either call party`,
     readyRelayValue:'ready.voiceRelay / videoRelay = uppercase hex keyID of the encryption subkey of the announced relayArmor (equals the infrastructure node table domain); the receiver derives the keyID from the announced armor and requires equality',
     infrastructureCheck:'after the format check the announced public key must be a chain-registered infrastructure node PGP key (wire/infra-node-table.json); a miss triggers one on-demand refresh of at most 8000 ms, then re-judged',
-    onFailure:'callee (offer, before ringing): no ring, send voice_call_reject_v1 reason "declined" (A1-1), once per callId:sessionId, no push; caller (after accept): F7 = local connection_lost plus one plaintext 9-key voice_end_v1 (proto 4) to the peer main mailbox, no ready is sent; the SDK verify result returns the new failure value written here as the placeholder <relay_key_check_failed> (A1-2; the name is proposed by the SDK implementation order and registered after the PM review)',
+    onFailure:'callee (offer, before ringing): no ring, send voice_call_reject_v1 reason "declined" (A1-1), once per callId, no push; caller (after accept): F7 = local connection_lost plus one plaintext 9-key voice_end_v1 (proto 4) to the peer main mailbox, no ready is sent; the SDK verify result returns the new failure value written here as the placeholder <relay_key_check_failed> (A1-2; the name is proposed by the SDK implementation order and registered after the PM review)',
     failureClasses:'relay public key check failure (A1-1 declined on callee / F7 on caller / SDK returns <relay_key_check_failed>) applies only after closed-set and signature pass, and covers a relayArmor that fails the format/mailbox check or is not a chain-registered infrastructure node key; silent drop (B6 §3; no ring, no declined, no F7, no <relay_key_check_failed>) covers missing fields, closed-set violations (extra or unknown keys, legacy relay label, *_pay), and signature failures'
   },
   sdkFailureValue:{placeholder:'<relay_key_check_failed>',note:'name is proposed by the SDK implementation order and registered by the PM after review (A1-2, B6 §3); not named by this vector set'},
@@ -311,19 +319,21 @@ const relayAnnounce = {
     {id:'legacy-relay-label-field',mutation:'accept.ev.relay="TESTNODE1" added next to relayArmor (pre-r7 label key)',expect:'silent drop (B6 §3): closed set; the old relay label key is no longer allowed on any channel; no declined, no F7, no <relay_key_check_failed>'},
     ...formatNegatives,
     ...acceptFormatNegatives,
+    ...calleeOrderCases,
     {id:'relayArmor-tamper-signature',mutation:'offer.cv.relayArmor replaced with relay ev armor, chansDigest recomputed, offer.sig kept',mutatedChansDigest:tamperChansDigest,recoveredAfterMutation:tamperedOfferRecovered,expect:'signature fails: recovered != caller; silent drop (B6 §3), no declined, no F7, no <relay_key_check_failed>'},
     {id:'accept-relayArmor-tamper-signature',mutation:'accept.ev.relayArmor replaced with relay eV armor, chansDigest recomputed, accept.sig kept',mutatedChansDigest:tamperAcceptChansDigest,recoveredAfterMutation:tamperedAcceptRecovered,expect:'signature fails: recovered != callee; silent drop (B6 §3), no declined, no F7, no <relay_key_check_failed>'},
     {id:'relayArmor-not-in-node-table',mutation:'one valid public key that is not in the synthetic node table (the eV temp PGP key) replaces the relayArmor; re-signed. Applies on offer.cv (callee side) and accept.ev (caller side)',mutatedRelayArmor:unregisteredArmor,offer:await offerMut('cv', unregisteredArmor),accept:await acceptMut('ev', unregisteredArmor),checkReason:'not_infrastructure',nodeTable:'wire/infra-node-table.json',onMissRefresh:{maxWaitMs:8000,stillMissing:true},expectCallee:'do not ring; send voice_call_reject_v1 reason "declined" once, no push (A1-1)',expectCaller:'F7: connection_lost locally and one plaintext 9-key voice_end_v1 (proto 4) to the callee main mailbox; no ready; SDK verify returns <relay_key_check_failed>'},
     {id:'ready-relay-mismatch-announced',mutation:'ready.voiceRelay = keyID of relay ev instead of the keyID derived from offer.cv.relayArmor; re-signed by the caller',frame:readyMismatch,expect:'announcement invalid for the call: ready not adopted, setup fails'},
     {id:'ready-relay-tamper-signature',mutation:'ready.voiceRelay relay cv keyID -> relay ev keyID with sig kept',recoveredAfterMutation:tamperedReadyRecovered,expect:'signature fails: recovered != caller'},
-    {id:'ready-missing-voiceRelay',mutation:'delete ready.body.voiceRelay',expect:'reject: closed set'},
-    {id:'ready-missing-videoRelay',mutation:'delete ready.body.videoRelay',expect:'reject: closed set'},
-    {id:'ready-relay-ip-address',mutation:'ready.voiceRelay="203.0.113.7"',expect:'reject: regex; no IP or public key allowed'},
-    {id:'end-with-relay',mutation:'voice_end_v1 body with voiceRelay field',expect:'reject: end closed set has no relay fields'}
+    {id:'ready-missing-voiceRelay',mutation:'delete ready.body.voiceRelay',expect:'silent drop (B6 §14.3: missing field / closed set): no state change, do not advance seq, do not end call, no declined, no F7'},
+    {id:'ready-missing-videoRelay',mutation:'delete ready.body.videoRelay',expect:'silent drop (B6 §14.3: missing field / closed set): no state change, do not advance seq, do not end call, no declined, no F7'},
+    {id:'ready-relay-ip-address',mutation:'ready.voiceRelay="203.0.113.7"',expect:'silent drop (B6 §14.3: fails the keyID regex, a format error): no state change, no declined, no F7; not a relay public key check failure; no IP or public key allowed in voiceRelay/videoRelay'},
+    {id:'end-with-relay',mutation:'voice_end_v1 body with voiceRelay field',expect:'silent drop (B6 §14.3: end closed set has no relay fields): no state change, do not advance seq, do not end call, no declined, no F7'}
   ]
 };
 // Listen pay (P1', P13): pay appears only inside the listener's own voice_listen command, signed by the listener.
 const LISTEN_MAX_VALID_SEC = 48 * 3600;
+const P13_RESIGN_VALID_SEC = 172500; // B6 §6 P13: 48 h node limit minus 300 s clock-skew margin
 const listenNow = createdAt + 2000, listenSec = listenNow / 1000;
 const payCanon = (temp, notAfter, maxBytes = 0, maxSeconds = 0) => lines('conet.voice.sse.pay.v3',`temp=${temp}`,`notAfter=${notAfter}`,`maxBytes=${maxBytes}`,`maxSeconds=${maxSeconds}`);
 const listenCanon = (sid, wk, relayKey, ts) => ['conet.voice.sse.listen.v3', sid, wk, relayKey.toUpperCase(), String(ts)].join('|');
@@ -356,7 +366,7 @@ const makeListen = async (role, { notAfter, ts, nowMs, payWallet = roleWallet[ro
 };
 const origNotAfter = Math.floor(expiresAt / 1000);
 const listenPositive = {}, relistenPositive = {};
-const reconnectMs = createdAt + 20 * 60 * 1000, reconnectSec = reconnectMs / 1000, resignedNotAfter = reconnectSec + 3600;
+const reconnectMs = createdAt + 20 * 60 * 1000, reconnectSec = Math.floor(reconnectMs / 1000), resignedNotAfter = reconnectSec + P13_RESIGN_VALID_SEC;
 for (const role of roles) {
   const canonical = payCanon(channels[role].temp, origNotAfter);
   const l = await makeListen(role, { notAfter: origNotAfter, ts: listenSec, nowMs: listenNow, expect: 'accept: payer recovered from the pay signature equals the listener EOA; notAfter in (now, now+48h]' });
@@ -372,21 +382,21 @@ const listenNegative = [
   await makeListen('cv', { id: 'listen-pay-sig-wrong', mutation: 'pay.sig signed by the callee instead of the caller while payer stays the caller', notAfter: origNotAfter, ts: listenSec, ...nowOf(listenNow), payWallet: callee, expectError: 'voice_pay_auth', expect: 'reject: recovered signer != payer' }),
   await makeListen('cv', { id: 'listen-pay-temp-mismatch', mutation: 'pay.sig taken from the cV channel pay (same payer, other temp), so the signed text names another temp', notAfter: origNotAfter, ts: listenSec, ...nowOf(listenNow), sigText: payCanon(channels.cV.temp, origNotAfter), expectError: 'voice_pay_auth', expect: 'reject: signature does not cover this command temp' }),
   await makeListen('cv', { id: 'relisten-without-resign-after-15min', mutation: 'reconnect at offer.createdAt+20 min reusing the original pay (notAfter = floor(offer.expiresAt/1000)); this is the pre-P13 failure', notAfter: origNotAfter, ts: reconnectSec, nowMs: reconnectMs, expectError: 'voice_pay_expired', expect: 'reject: notAfter <= now; the listener must re-sign' }),
-  await makeListen('cv', { id: 'relisten-notAfter-over-48h', mutation: 'P13 re-sign with notAfter = now + 48h + 1 s', notAfter: reconnectSec + LISTEN_MAX_VALID_SEC + 1, ts: reconnectSec, nowMs: reconnectMs, expectError: 'voice_pay_expired', expect: 'reject: more than 48 hours' })
+  await makeListen('cv', { id: 'relisten-notAfter-over-48h', mutation: `P13 boundary at reconnectNowMs: notAfter = floor(reconnectNowMs/1000) + ${LISTEN_MAX_VALID_SEC + 1} (48h + 1 s)`, notAfter: reconnectSec + LISTEN_MAX_VALID_SEC + 1, ts: reconnectSec, nowMs: reconnectMs, expectError: 'voice_pay_expired', expect: `reject voice_pay_expired: notAfter = floor(reconnectNowMs/1000) + ${LISTEN_MAX_VALID_SEC + 1} (exceeds 48h)` })
 ];
-const boundary48 = await makeListen('cv', { notAfter: reconnectSec + LISTEN_MAX_VALID_SEC, ts: reconnectSec, nowMs: reconnectMs, expect: 'accept: exactly now+48h is inside the limit (notAfter*1000 <= now+48h)' });
+const boundary48 = await makeListen('cv', { notAfter: reconnectSec + LISTEN_MAX_VALID_SEC, ts: reconnectSec, nowMs: reconnectMs, expect: `accept: P13 boundary at reconnectNowMs: notAfter = floor(reconnectNowMs/1000) + ${LISTEN_MAX_VALID_SEC} (exact 48h limit, notAfter*1000 <= reconnectNowMs+48h)` });
 const listenPay = {
   source:'CONTRACT-V4 r7 §1, §2.4, §3; B6 page §2 P1\' structure and §6 P13; SI voiceForward.ts verifyVoiceListenV3 and Rust si-core voice.rs verify_listen_v3',
   principle:[
     'pay is never part of offer or accept; the only place it appears is the listener\'s own voice_listen command',
     'cv and cV are listened by the caller and signed by the caller; ev and eV are listened by the callee and signed by the callee; payer is the listener EOA',
     'the node only verifies the payer signature over conet.voice.sse.pay.v3 for the command temp and notAfter in (now, now+48h]; it does not compare payer with either call party and does not meter',
-    'P13: when the listener listens again on the same sessionId and temp (F1: voice_unlisten first), it signs a new pay locally; notAfter moves later than offer.expiresAt and stays within 48 hours; an established listen is not cut off when its pay expires; session_conflict on a not-yet-cleaned old session is handled by the normal F1 retry and is not a pay problem'
+    `P13: when the listener listens again on the same sessionId and temp (F1: voice_unlisten first), it signs a new pay locally; notAfter = floor(reconnectNowMs/1000) + ${P13_RESIGN_VALID_SEC} (48 h minus 300 s clock-skew margin), later than offer.expiresAt and within 48 hours; an established listen is not cut off when its pay expires; session_conflict on a not-yet-cleaned old session is handled by the normal F1 retry and is not a pay problem`
   ],
   testOnlyAccounts:{caller:low(caller),callee:low(callee)},
-  formats:{payCanonical:'conet.voice.sse.pay.v3\\ntemp=<addr>\\nnotAfter=<unix seconds>\\nmaxBytes=<n>\\nmaxSeconds=<n>',listenCanonical:'conet.voice.sse.listen.v3|<sid>|<wk>|<RELAY_KEY_ID_UPPER>|<unix seconds>',payClosedSet:'{role,temp,notAfter,maxBytes,maxSeconds,sig,payer} (the node reads only payer, notAfter, maxBytes, maxSeconds, sig)',values:'notAfter = floor(offer.expiresAt/1000) at first listen; maxBytes = maxSeconds = 0'},
+  formats:{payCanonical:'conet.voice.sse.pay.v3\\ntemp=<addr>\\nnotAfter=<unix seconds>\\nmaxBytes=<n>\\nmaxSeconds=<n>',listenCanonical:'conet.voice.sse.listen.v3|<sid>|<wk>|<RELAY_KEY_ID_UPPER>|<unix seconds>',payClosedSet:'{role,temp,notAfter,maxBytes,maxSeconds,sig,payer} (the node reads only payer, notAfter, maxBytes, maxSeconds, sig)',values:`notAfter = floor(offer.expiresAt/1000) at first listen; P13 relisten notAfter = floor(reconnectNowMs/1000) + ${P13_RESIGN_VALID_SEC}; maxBytes = maxSeconds = 0`},
   listen:listenPositive,
-  longCallRelisten:{reconnectNowMs:reconnectMs,originalNotAfter:origNotAfter,resignedNotAfter,positive:relistenPositive,boundary48h:{id:'relisten-notAfter-at-48h-boundary',...boundary48}},
+  longCallRelisten:{reconnectNowMs:reconnectMs,originalNotAfter:origNotAfter,resignValidSec:P13_RESIGN_VALID_SEC,resignedNotAfter,positive:relistenPositive,boundary48h:{id:'relisten-notAfter-at-48h-boundary',...boundary48}},
   negative:listenNegative
 };
 const infraTable = {
