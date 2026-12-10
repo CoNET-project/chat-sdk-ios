@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-EXPECTED_PINS_SHA256 = '53b9bc783559cc5fbed568e11c2ea7c21d226904fef8ff07a74e13bc218ba223'  # Set only by scripts/gen-freeze-pins.py --mode repin.
+EXPECTED_PINS_SHA256 = '75df4da750ae82039a7167104a74b3e31dc6756308940489d91862afd9c29974'  # Set only by scripts/gen-freeze-pins.py --mode repin.
 POLICY_FILES = {
     "scripts/qa-identifier-list.json": "qa_identifier_list_sha256",
     "scripts/qa-freeze-baseline.json": "baseline_sha256",
@@ -470,7 +470,7 @@ def check(files, input_name):
             provenance_errors.append(str(key)); continue
         if entry.get("status") == "approved_addition":
             approval = entry.get("approval", {})
-            if any(not str(approval.get(k, "")).strip() for k in APPROVAL_FIELDS) or approval.get("approver") != "Peter":
+            if set(approval) != set(APPROVAL_FIELDS) or any(not str(approval.get(k, "")).strip() for k in APPROVAL_FIELDS) or approval.get("approver") != "project-owner":
                 provenance_errors.append(str(key))
         allowed_symbols.add(key)
     for item in findings["public_symbols"]:

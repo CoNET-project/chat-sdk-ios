@@ -143,7 +143,7 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
     }
 
     func testOfferRelayEqualToPeersMailboxFromSetRoutesIsRefused() throws {
-        // Caller mailbox from setRoutes equals cv relayArmor → relay_key_check_failed (B6 §3 / 第 12(2) 条).
+        // Caller mailbox from setRoutes equals cv relayArmor → relay_key_check_failed (relay-key policy).
         let peerMailbox = try tableArmor(4)
         BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
         try installPeerRoute(eoa: caller, routerArmor: peerMailbox)

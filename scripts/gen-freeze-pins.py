@@ -99,7 +99,7 @@ def mode_init_baseline(args, checker):
     # The dryrun is a PM review artifact, not a checked-in production baseline.
     write_official(paths[POLICY], json.loads(policy_data.decode("utf-8")))
     write_official(paths[BASELINE], baseline)
-    # The origin/main symbol inventory is labeled legacy. New symbols are never auto-approved.
+    # The source snapshot is recorded as legacy; this generator does not create approval records.
     allowlist = {"schema_version": 1, "repo": "chat-sdk-ios", "origin_main_baseline_commit": args.origin_main_rev,
                  "generated_by": "scripts/gen-freeze-pins.py", "entries": [
                      dict(item, status="origin_main_legacy", candidate_for_future_narrowing=True,

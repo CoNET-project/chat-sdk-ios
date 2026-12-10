@@ -290,7 +290,7 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 		XCTAssertTrue(BeamioVoiceV4CallStage.isRetainedPreconnect(callId: oid, sessionId: osid, nowMs: mid))
 	}
 
-	// MARK: - F7 after connect (protocol 5A, Peter 2026-12-09)
+	// MARK: - F7 after connect (protocol 5A)
 
 	private let stranger = "0x" + String(repeating: "3", count: 40)
 

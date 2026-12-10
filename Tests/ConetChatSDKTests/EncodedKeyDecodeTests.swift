@@ -2,7 +2,7 @@ import CryptoKit
 import XCTest
 @testable import ConetChatSDK
 
-/// CONTRACT-V4 encodedKeyDecode / B6 §3 rule 15 (A3-15): GuardianNodesInfoV6 `PGP` field → OpenPGP armor.
+/// CONTRACT-V4 encodedKeyDecode / infrastructure node-key decoding rules: GuardianNodesInfoV6 `PGP` field → OpenPGP armor.
 final class EncodedKeyDecodeTests: XCTestCase {
 	private func liveEncodedKey() throws -> (encoded: String, domain: String) {
 		let url = try XCTUnwrap(Bundle.module.url(forResource: "live-bb64e2db230f4ea3-encoded-key", withExtension: "json",

@@ -2,7 +2,7 @@ import XCTest
 import CryptoKit
 @testable import ConetChatSDK
 
-/// PROTOCOL-B6 relay announcement, iOS SDK segment, in the r7 form: every offer `cv`/`cV` and accept `ev`/`eV` channel is a closed
+/// Voice V4 relay announcement, iOS SDK segment, in the r7 form: every offer `cv`/`cV` and accept `ev`/`eV` channel is a closed
 /// set carrying `relayArmor` (the sender's receiving relay public key); no channel carries a relay label; no pay appears in offer or
 /// accept; ready carries voiceRelay and videoRelay as the keyID of the announced armor; end keeps its nine keys.
 /// Shared vectors from spec/voice-v4 (r7 export).
@@ -345,7 +345,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         XCTAssertEqual(evFailure, .relay)
     }
 
-    /// Relay identifiers keep the B6 node-identifier form: validRelay is the ready-value check, unchanged in r7.
+    /// Relay identifiers keep the relay node-identifier form: validRelay is the ready-value check, unchanged in r7.
     func testR7ReadyValueFormIsUnchanged() {
         XCTAssertFalse(BeamioVoiceV4.validRelay("bad_host"))
         XCTAssertFalse(BeamioVoiceV4.validRelay("-EDGE"))

@@ -1,7 +1,7 @@
 import XCTest
 @testable import ConetChatSDK
 
-/// Trust of the CoNET infrastructure node table the SDK keeps (protocol B6 §3, items ③ and ④): per-row keyID check,
+/// Trust of the CoNET infrastructure node table the SDK keeps (the protocol trust rules for infrastructure-node keys): per-row keyID check,
 /// same-block pages, empty and halved tables, failed reads, the storage-root cross-check, and the internal relay-key check.
 /// The chain is a stub in-process; nothing here reaches a real RPC.
 final class GuardianNodeTableTrustTests: XCTestCase {
