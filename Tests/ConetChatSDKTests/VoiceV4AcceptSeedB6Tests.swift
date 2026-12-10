@@ -13,11 +13,13 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
 
     override func setUp() {
         super.setUp()
+        VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
         BeamioVoiceV4CallStage.clear()
         BeamioVoiceV4CallStage.clockMs = { self.nowMs }
     }
 
     override func tearDown() {
+        VoiceV4R7RelayFixture.uninstall()
         BeamioVoiceV4CallStage.clear()
         BeamioVoiceV4CallStage.clockMs = { Int64(Date().timeIntervalSince1970 * 1000) }
         super.tearDown()
@@ -134,7 +136,8 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let calleeAddress = try XCTUnwrap(callee["recovered"] as? String)
         let matching = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: calleeAddress, channelSid: sid, direction: "incoming")
         XCTAssertEqual(matching.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs), .ready)
-        XCTAssertEqual(matching.readyRelays(), relays("TESTRELAY3", "TESTRELAY4"))
+        XCTAssertEqual(matching.readyRelays(), relays("1C6E08F30B2C01CE", "B95965BFE5EB3AE9"),
+                       "the seed of the verified accept is the keyID of each announced relayArmor")
         XCTAssertNil(admit(sequence(), signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY1", video: "TESTRELAY2")),
                      "a first ready that differs from the verified accept is refused")
     }
@@ -149,7 +152,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: callerAddress, channelSid: sid, direction: "incoming")
         XCTAssertNil(seq.peerSeed, "the callee sequence has no seed")
         XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs), .ready)
-        XCTAssertEqual(seq.readyRelays(), relays("TESTRELAY1", "TESTRELAY2"))
+        XCTAssertEqual(seq.readyRelays(), relays("EEE5F14679F8B461", "B9E7CF24948FDA17"))
     }
 
     /// Call end clears every per-call container for that call only. The containers are private; the observers read them:
@@ -202,7 +205,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: callerAddress, channelSid: sid, direction: "incoming")
         XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs), .ready,
                        "the callee adopts the caller's first ready even though its own accept carries other relays")
-        XCTAssertEqual(seq.readyRelays(), relays("TESTRELAY1", "TESTRELAY2"))
+        XCTAssertEqual(seq.readyRelays(), relays("EEE5F14679F8B461", "B9E7CF24948FDA17"))
         XCTAssertNil(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: nowMs),
                      "the adopted seq 1 is consumed: a repeat is STALE and changes nothing")
     }
@@ -222,7 +225,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer, channelSid: sid, direction: "incoming")
         XCTAssertNil(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY1", video: "TESTRELAY2")),
                      "a callee ready that differs from the accept is refused")
-        XCTAssertEqual(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "TESTRELAY3", video: "TESTRELAY4")), .ready,
+        XCTAssertEqual(admit(seq, signedReady(call: callId, session: sessionId, seq: 1, voice: "1C6E08F30B2C01CE", video: "B95965BFE5EB3AE9")), .ready,
                        "a callee ready matching the accept is adopted")
     }
 }

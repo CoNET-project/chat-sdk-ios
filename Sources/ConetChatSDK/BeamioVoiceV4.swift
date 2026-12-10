@@ -10,10 +10,11 @@ public enum BeamioVoiceV4 {
     public static let cvc2SeqOffset = 4 // 24-byte plaintext header, not an outer field
     private static let safeMax: Int64 = 9_007_199_254_740_991
     private static let offerKeys: Set<String> = ["type","proto","callId","sessionId","from","to","codec","createdAt","expiresAt","timestamp","cv","cV","sig"]
-    private static let acceptKeys: Set<String> = ["type","proto","callId","sessionId","from","to","createdAt","expiresAt","ev","eV","cv_pay","cV_pay","ev_pay","eV_pay","sig"]
+    private static let acceptKeys: Set<String> = ["type","proto","callId","sessionId","from","to","createdAt","expiresAt","ev","eV","sig"]
     private static let controlKeys: Set<String> = ["type","proto","callId","sessionId","from","to","createdAt","expiresAt","timestamp"]
-    private static let channelRequired: Set<String> = ["sid","key","wk","temp","tempPgpFpr","auth"]
-    private static let payKeys: Set<String> = ["role","temp","notAfter","maxBytes","maxSeconds","sig"]
+    /// Every offer `cv`/`cV` and accept `ev`/`eV` channel carries `relayArmor`, the armor of the sender's own
+    /// receiving relay. No channel carries a relay label, and no channel or accept carries a pay.
+    private static let channelRequired: Set<String> = ["sid","key","wk","temp","tempPgpFpr","auth","relayArmor"]
     public static let chatTypes: Set<String> = ["voice_call_offer_v1","voice_call_accept_v1","voice_call_ringing_v1","voice_call_reject_v1","voice_call_timeout_v1","voice_end_v1"]
 
     private static let readyKeys: Set<String> = ["type","callId","sessionId","from","at","seq","voiceRelay","videoRelay","sig"]
@@ -42,14 +43,20 @@ public enum BeamioVoiceV4 {
            voiceRelay != seedVoice || videoRelay != seedVideo { return .invalid }
         return .adopt
     }
-    /// Accept `ev`/`eV` channels carry `relay`; offer `cv`/`cV` channels must not (closed sets, §2).
-    private static func channelFieldsOK(_ channel: [String: Any], role: String) -> Bool {
-        let base = role.hasPrefix("e") ? channelRequired.union(["relay"]) : channelRequired
+    /// Closed set of one channel: the same for offer `cv`/`cV` and accept `ev`/`eV`.
+    private static func channelFieldsOK(_ channel: [String: Any]) -> Bool {
         let fields = Set(channel.keys)
-        return fields == base || fields == base.union(["tempPgpArmor"])
+        return fields == channelRequired || fields == channelRequired.union(["tempPgpArmor"])
     }
-    private static func relayOK(_ channel: [String: Any], role: String) -> Bool {
-        role.hasPrefix("e") ? validRelay(string(channel, "relay")) : true
+    /// The announced relay is an armor text present in the channel; its format and infrastructure check are judged separately.
+    private static func relayArmorText(_ channel: [String: Any]) -> String? {
+        guard let armor = string(channel, "relayArmor"), !armor.isEmpty else { return nil }
+        return armor
+    }
+    /// The `voiceRelay` / `videoRelay` value of a channel's announced relay: the upper-case keyID of its `relayArmor`.
+    static func relayKeyID(_ channel: [String: Any]) -> String? {
+        guard let armor = relayArmorText(channel), let id = BeamioGuardianNodeWatch.keyIDHex(armor: armor) else { return nil }
+        return id.uppercased()
     }
     private static func keys(_ object: [String: Any], _ expected: Set<String>) -> Bool { Set(object.keys) == expected }
     private static func withinSize(_ object: [String: Any]) -> Bool {
@@ -107,10 +114,8 @@ public enum BeamioVoiceV4 {
               let temp = string(channel,"temp"), let fpr = string(channel,"tempPgpFpr") else { return nil }
         let armorHash = (channel["tempPgpArmor"] as? String).map(digest) ?? ""
         var row = "role:\(role) sid:\(sid) key:\(key) wk:\(wk) temp:\(temp) tempPgpFpr:\(fpr) armorSha256:\(armorHash)"
-        if role.hasPrefix("e") {
-            guard let relay = string(channel, "relay"), validRelay(relay) else { return nil }
-            row += " relay:\(relay)"
-        }
+        guard let armor = relayArmorText(channel) else { return nil }
+        row += " relayArmorSha256:\(digest(armor))"
         return row
     }
     private static func channelsDigest(_ object: [String: Any], roles: [String]) -> String? {
@@ -135,30 +140,19 @@ public enum BeamioVoiceV4 {
               let seconds = number(pay,"maxSeconds") else { return nil }
         return ["conet.voice.sse.pay.v3","temp=\(temp)","notAfter=\(after)","maxBytes=\(bytes)","maxSeconds=\(seconds)"].joined(separator:"\n")
     }
-    private static func payDigest(_ accept: [String: Any]) -> String? {
-        var rows: [String] = []
-        for role in ["cv","cV","ev","eV"] {
-            guard let pay = accept[role + "_pay"] as? [String: Any], let temp = string(pay,"temp"),
-                  let after = number(pay,"notAfter"), let bytes = number(pay,"maxBytes"),
-                  let seconds = number(pay,"maxSeconds"), let sig = string(pay,"sig") else { return nil }
-            rows.append("role:\(role) temp:\(temp) notAfter:\(after) maxBytes:\(bytes) maxSeconds:\(seconds) sig:\(sig)")
-        }
-        return digest(rows.joined(separator:"\n"))
-    }
     public static func acceptCanonical(_ accept: [String: Any], offer: [String: Any]) -> String? {
         guard let call = string(accept,"callId"), let session = string(accept,"sessionId"),
               let from = string(accept,"from"), let to = string(accept,"to"),
               let created = number(accept,"createdAt"), let expires = number(accept,"expiresAt"),
-              let offerSig = string(offer,"sig"), let chans = channelsDigest(accept, roles:["ev","eV"]),
-              let pays = payDigest(accept) else { return nil }
+              let offerSig = string(offer,"sig"), let chans = channelsDigest(accept, roles:["ev","eV"]) else { return nil }
         return ["CoNET voice_call_accept_v4",line("callId",call),line("sessionId",session),line("from",from),line("to",to),
-                line("offerSigSha256",digest(offerSig)),line("chansDigest",chans),line("payDigest",pays),
+                line("offerSigSha256",digest(offerSig)),line("chansDigest",chans),
                 line("createdAt",String(created)),line("expiresAt",String(expires))].joined(separator:"\n")
     }
 
     private static func validChannel(_ channel: [String: Any], role: String, call: String, session: String,
                                      owner: String, expires: Int64, now: Int64) -> Bool {
-        guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
+        guard channelFieldsOK(channel), relayArmorText(channel) != nil,
               let sid = string(channel,"sid"), hex(sid,count:32), base64(string(channel,"key")), base64(string(channel,"wk")),
               address(string(channel,"temp")), let fpr = string(channel,"tempPgpFpr"),
               let auth = channel["auth"] as? [String: Any], keys(auth,["from","validUntil","sig"]),
@@ -221,15 +215,11 @@ public enum BeamioVoiceV4 {
             let source = role.hasPrefix("c") ? offer : accept
             guard let channel = source[role] as? [String: Any], let sid = string(channel,"sid"), seen.insert(sid).inserted else { return false }
             if role.hasPrefix("e"), !validChannel(channel,role:role,call:call,session:session,owner:callee,expires:expires,now:nowMs) { return false }
-            guard let pay = accept[role + "_pay"] as? [String: Any], keys(pay,payKeys), string(pay,"role") == role,
-                  string(pay,"temp") == string(channel,"temp"), let after = number(pay,"notAfter"),
-                  after >= nowMs / 1000, after <= expires / 1000,
-                  signed(payCanonical(pay),signature:string(pay,"sig"),expected:callee) else { return false }
         }
         let verified = signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee)
         // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
         if verified, let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
-           let voice = string(ev,"relay"), let video = string(eV,"relay") {
+           let voice = relayKeyID(ev), let video = relayKeyID(eV) {
             BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, callee: callee, nowMs: nowMs)
         }
         return verified
@@ -268,11 +258,11 @@ public enum BeamioVoiceV4 {
               createdAt >= 0, createdAt <= safeMax, createdAt <= nowMs + 300_000,
               createdAt <= expires, nowMs <= expires else { return .failure(.invalidOffer) }
         let unsignedKeys: Set<String> = ["sid", "key", "wk", "temp", "tempPgpFpr", "tempPgpArmor"]
-        // `relay` is carried in ev/eV (PROTOCOL-B6); a missing or invalid relay is its own refusal, other key drift is invalidChannels.
-        guard Set(ev.keys).subtracting(["relay"]) == unsignedKeys, Set(eV.keys).subtracting(["relay"]) == unsignedKeys else {
+        // `relayArmor` is carried in ev/eV; a missing or unusable armor is its own refusal, other key drift is invalidChannels.
+        guard Set(ev.keys).subtracting(["relayArmor"]) == unsignedKeys, Set(eV.keys).subtracting(["relayArmor"]) == unsignedKeys else {
             return .failure(.invalidChannels)
         }
-        guard validRelay(string(ev, "relay")), validRelay(string(eV, "relay")) else { return .failure(.relay) }
+        guard relayArmorText(ev) != nil, relayArmorText(eV) != nil else { return .failure(.relay) }
         guard let evSid = string(ev, "sid"), let eVSid = string(eV, "sid"),
               hex(evSid, count: 32), hex(eVSid, count: 32), evSid != eVSid,
               let cv = offer["cv"] as? [String: Any], let cV = offer["cV"] as? [String: Any],
@@ -290,7 +280,6 @@ public enum BeamioVoiceV4 {
                 return .failure(.invalidChannels)
             }
         }
-        let expiresSeconds = expires / 1000
         var accept: [String: Any] = ["type": "voice_call_accept_v1", "proto": 4,
             "callId": call, "sessionId": session, "from": callee, "to": caller,
             "createdAt": createdAt, "expiresAt": expires]
@@ -306,22 +295,6 @@ public enum BeamioVoiceV4 {
             guard currentGeneration() == generation else { return .failure(.staleGeneration) }
             channel["auth"] = ["from": callee, "validUntil": expires, "sig": sig]
             accept[role] = channel
-        }
-        for role in ["cv", "cV", "ev", "eV"] {
-            let source = role.hasPrefix("c") ? offer : accept
-            guard let channel = source[role] as? [String: Any], let temp = string(channel, "temp") else {
-                return .failure(.invalidChannels)
-            }
-            var pay: [String: Any] = ["role": role, "temp": temp,
-                "notAfter": expiresSeconds, "maxBytes": 0, "maxSeconds": 0]
-            guard let canonical = payCanonical(pay) else { return .failure(.invalidChannels) }
-            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
-            guard let sig = sign(canonical), signed(canonical, signature: sig, expected: callee) else {
-                return .failure(.signingFailed)
-            }
-            guard currentGeneration() == generation else { return .failure(.staleGeneration) }
-            pay["sig"] = sig
-            accept[role + "_pay"] = pay
         }
         guard let canonical = acceptCanonical(accept, offer: offer) else { return .failure(.invalidAccept) }
         guard currentGeneration() == generation else { return .failure(.staleGeneration) }
@@ -368,10 +341,7 @@ public enum BeamioVoiceV4 {
             !(string(object,"codec") ?? "").isEmpty && !(string(object,"codec") ?? "").contains("\n") &&
             number(object,"timestamp") == number(object,"createdAt") && offerCanonical(object) != nil && structuralChannels(object,["cv","cV"]) }
         if type == "voice_call_accept_v1" { return keys(object,acceptKeys) && signature(string(object,"sig")) &&
-            structuralChannels(object,["ev","eV"]) && ["cv","cV","ev","eV"].allSatisfy { role in
-            guard let pay = object[role + "_pay"] as? [String: Any] else { return false }
-            return keys(pay,payKeys) && string(pay,"role") == role && address(string(pay,"temp")) && number(pay,"notAfter") != nil && number(pay,"maxBytes") != nil && number(pay,"maxSeconds") != nil && signature(string(pay,"sig"))
-        } }
+            structuralChannels(object,["ev","eV"]) }
         var expected = controlKeys
         if type == "voice_call_reject_v1" || type == "voice_call_timeout_v1" { expected.insert("reason") }
         guard keys(object,expected), number(object,"timestamp") != nil else { return false }
@@ -395,18 +365,11 @@ public enum BeamioVoiceV4 {
         else { return false }
         for role in ["ev", "eV"] {
             guard let channel = accept[role] as? [String: Any] else { return false }
-            guard channelFieldsOK(channel, role: role), relayOK(channel, role: role),
+            guard channelFieldsOK(channel), relayArmorText(channel) != nil,
                   let sid = string(channel, "sid"), hex(sid, count: 32),
                   address(string(channel, "temp")),
                   base64(string(channel, "key")), base64(string(channel, "wk")),
                   let auth = channel["auth"] as? [String: Any], keys(auth, ["from", "validUntil", "sig"])
-            else { return false }
-        }
-        for role in ["cv", "cV", "ev", "eV"] {
-            guard let pay = accept[role + "_pay"] as? [String: Any], keys(pay, payKeys),
-                  string(pay, "role") == role, address(string(pay, "temp")),
-                  number(pay, "notAfter") != nil, number(pay, "maxBytes") != nil,
-                  number(pay, "maxSeconds") != nil, signature(string(pay, "sig"))
             else { return false }
         }
         return true
@@ -471,7 +434,7 @@ public enum BeamioVoiceV4 {
         roles.allSatisfy { role in
             guard let channel = object[role] as? [String: Any], let sid = string(channel,"sid"),
                   let auth = channel["auth"] as? [String: Any], let fpr = string(channel,"tempPgpFpr") else { return false }
-            return channelFieldsOK(channel, role: role) && relayOK(channel, role: role) && hex(sid,count:32) &&
+            return channelFieldsOK(channel) && relayArmorText(channel) != nil && hex(sid,count:32) &&
                 base64(string(channel,"key")) && base64(string(channel,"wk")) && address(string(channel,"temp")) &&
                 keys(auth,["from","validUntil","sig"]) && address(string(auth,"from")) && number(auth,"validUntil") != nil &&
                 signature(string(auth,"sig")) && (channel["tempPgpArmor"] == nil ? fpr.isEmpty : hex(fpr,count:40)) &&

@@ -2,10 +2,22 @@ import XCTest
 import CryptoKit
 @testable import ConetChatSDK
 
-/// PROTOCOL-B6 relay announcement, iOS SDK segment: accept channels carry `relay`, offer channels reject it,
-/// ready carries voiceRelay and videoRelay, end keeps its seven keys. Shared vectors from spec/voice-v4 (ca07339).
+/// PROTOCOL-B6 relay announcement, iOS SDK segment, in the r7 form: every offer `cv`/`cV` and accept `ev`/`eV` channel is a closed
+/// set carrying `relayArmor` (the sender's receiving relay public key); no channel carries a relay label; no pay appears in offer or
+/// accept; ready carries voiceRelay and videoRelay as the keyID of the announced armor; end keeps its nine keys.
+/// Shared vectors from spec/voice-v4 (r7 export).
 final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
     private let nowMs: Int64 = 1_796_256_001_000
+
+    override func setUp() {
+        super.setUp()
+        VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+    }
+
+    override func tearDown() {
+        VoiceV4R7RelayFixture.uninstall()
+        super.tearDown()
+    }
 
     private func fixture(_ name: String) throws -> [String: Any] {
         let parts = name.split(separator: "/").map(String.init)
@@ -21,62 +33,109 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         return (offer, accept)
     }
 
-    /// b6_offer_relay_rejected: offer cv/cV channels are a closed set without relay.
-    func testB6OfferRelayRejected() throws {
-        let (offer, _) = try wireOfferAndAccept()
-        let recipient = try XCTUnwrap(offer["to"] as? String)
-        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs),
-                     "baseline shared offer must pass before the relay probe")
-        var tampered = offer
-        var cv = try XCTUnwrap(offer["cv"] as? [String: Any])
-        cv["relay"] = "TESTRELAY1"
-        tampered["cv"] = cv
-        XCTAssertNotNil(BeamioVoiceV4.verifyOfferFailureCode(tampered, recipient: recipient, nowMs: nowMs),
-                        "an offer cv channel carrying relay must be refused")
-        XCTAssertFalse(BeamioVoiceV4.verifyOffer(tampered, recipient: recipient, nowMs: nowMs))
-    }
-
-    /// Accept ev/eV require a relay that is an eligible node identifier, and the shared accept verifies with it.
-    func testB6AcceptRelayRequiredAndEligible() throws {
+    /// The shared offer and accept verify with their relayArmor channels; both are checked against the same node table.
+    func testR7SharedOfferAndAcceptVerify() throws {
         let (offer, accept) = try wireOfferAndAccept()
+        let recipient = try XCTUnwrap(offer["to"] as? String)
+        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs))
         let caller = try XCTUnwrap(offer["from"] as? String)
         XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs),
-                      "shared accept with relay on ev/eV must verify")
+                      "shared accept with relayArmor on ev/eV must verify")
         XCTAssertTrue(BeamioVoiceV4.acceptShape(accept, localEoa: try XCTUnwrap(accept["to"] as? String), nowMs: nowMs))
+    }
 
+    /// An offer channel without relayArmor is a closed-set failure; a relay label on an offer channel is an extra key.
+    func testR7OfferChannelNeedsRelayArmorAndNoRelayLabel() throws {
+        let (offer, _) = try wireOfferAndAccept()
+        let recipient = try XCTUnwrap(offer["to"] as? String)
+        var missing = offer
+        var cv = try XCTUnwrap(offer["cv"] as? [String: Any])
+        cv.removeValue(forKey: "relayArmor")
+        missing["cv"] = cv
+        XCTAssertNotNil(BeamioVoiceV4.verifyOfferFailureCode(missing, recipient: recipient, nowMs: nowMs),
+                        "an offer cv channel without relayArmor must be refused")
+
+        var labelled = offer
+        var cvLabel = try XCTUnwrap(offer["cv"] as? [String: Any])
+        cvLabel["relay"] = "TESTNODE1"
+        labelled["cv"] = cvLabel
+        XCTAssertNotNil(BeamioVoiceV4.verifyOfferFailureCode(labelled, recipient: recipient, nowMs: nowMs),
+                        "an offer cv channel carrying a relay label must be refused")
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(labelled, recipient: recipient, nowMs: nowMs))
+    }
+
+    /// Accept ev/eV need relayArmor; a relay label is refused on the accept as well.
+    func testR7AcceptChannelNeedsRelayArmor() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let caller = try XCTUnwrap(offer["from"] as? String)
+        let callee = try XCTUnwrap(accept["to"] as? String)
         var missing = accept
         var ev = try XCTUnwrap(accept["ev"] as? [String: Any])
-        ev.removeValue(forKey: "relay")
+        ev.removeValue(forKey: "relayArmor")
         missing["ev"] = ev
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(missing, offer: offer, recipient: caller, nowMs: nowMs),
-                       "an accept ev channel without relay must be refused")
-        XCTAssertFalse(BeamioVoiceV4.acceptShape(missing, localEoa: try XCTUnwrap(accept["to"] as? String), nowMs: nowMs))
+                       "an accept ev channel without relayArmor must be refused")
+        XCTAssertFalse(BeamioVoiceV4.acceptShape(missing, localEoa: callee, nowMs: nowMs))
 
-        var ineligible = accept
+        var labelled = accept
         var eV = try XCTUnwrap(accept["eV"] as? [String: Any])
-        eV["relay"] = "bad_host"
-        ineligible["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(ineligible, offer: offer, recipient: caller, nowMs: nowMs),
-                       "a non-conforming relay identifier must be refused")
-        XCTAssertFalse(BeamioVoiceV4.validRelay("bad_host"))
-        XCTAssertFalse(BeamioVoiceV4.validRelay("-EDGE"))
-        XCTAssertTrue(BeamioVoiceV4.validRelay("TESTRELAY1"))
+        eV["relay"] = "TESTNODE1"
+        labelled["eV"] = eV
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(labelled, offer: offer, recipient: caller, nowMs: nowMs),
+                       "an accept eV channel carrying a relay label must be refused")
     }
 
-    /// b6_vectors: ready canonical bytes and sha256 match the shared relay-announce vector.
-    func testB6VectorsReadyCanonicalMatches() throws {
-        let vector = try fixture("wire/relay-announce.json")
-        let ready = try XCTUnwrap(vector["ready"] as? [String: Any])
-        let caller = try XCTUnwrap(ready["caller"] as? [String: Any])
-        let body = try XCTUnwrap(caller["body"] as? [String: Any])
-        let canonical = try XCTUnwrap(caller["canonical"] as? String)
-        XCTAssertEqual(BeamioVoiceV4.frameCanonical(body), canonical)
-        let sha = SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
-        XCTAssertEqual(sha, caller["canonicalSha256"] as? String)
+    /// r7 P1′: no pay object exists in offer or accept; each *_pay key is outside the closed set.
+    func testR7AcceptRefusesEveryPayKey() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let caller = try XCTUnwrap(offer["from"] as? String)
+        let callee = try XCTUnwrap(accept["to"] as? String)
+        for key in ["cv_pay", "cV_pay", "ev_pay", "eV_pay"] {
+            var withPay = accept
+            withPay[key] = ["role": "ev", "temp": "0x" + String(repeating: "1", count: 40), "notAfter": 1,
+                            "maxBytes": 0, "maxSeconds": 0, "sig": "0x" + String(repeating: "2", count: 130)]
+            XCTAssertFalse(BeamioVoiceV4.verifyAccept(withPay, offer: offer, recipient: caller, nowMs: nowMs), key)
+            XCTAssertFalse(BeamioVoiceV4.acceptShape(withPay, localEoa: callee, nowMs: nowMs), key)
+            XCTAssertFalse(BeamioVoiceV4.validChatShape(withPay), key)
+        }
     }
 
-    /// ready is nine keys with both relays; end keeps seven keys. Verified ready hands its relays to the host.
-    func testB6ReadyAndEndKeySets() throws {
+    /// r7 accept canonical is nine lines and has no payDigest line; the first line stays `_v4`.
+    func testR7AcceptCanonicalHasNineLinesAndNoPayDigest() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let canonical = try XCTUnwrap(BeamioVoiceV4.acceptCanonical(accept, offer: offer))
+        let lines = canonical.components(separatedBy: "\n")
+        XCTAssertEqual(lines.count, 9)
+        XCTAssertEqual(lines.first, "CoNET voice_call_accept_v4")
+        XCTAssertFalse(canonical.contains("payDigest"))
+    }
+
+    /// relayArmor is covered by the accept signature: changing it breaks verification (channel summary carries relayArmorSha256).
+    func testR7AcceptRelayArmorIsCoveredBySignature() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let caller = try XCTUnwrap(offer["from"] as? String)
+        var changed = accept
+        var eV = try XCTUnwrap(accept["eV"] as? [String: Any])
+        let ev = try XCTUnwrap(accept["ev"] as? [String: Any])
+        eV["relayArmor"] = ev["relayArmor"]
+        changed["eV"] = eV
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(changed, offer: offer, recipient: caller, nowMs: nowMs),
+                       "a changed accept relayArmor must fail the accept signature")
+    }
+
+    /// ready carries the keyID of the announced armor: the offer's cv and cV armors give the shared ready values.
+    func testR7ReadyValueIsKeyIDOfAnnouncedArmor() throws {
+        let (offer, accept) = try wireOfferAndAccept()
+        let cv = try XCTUnwrap(offer["cv"] as? [String: Any])
+        let cV = try XCTUnwrap(offer["cV"] as? [String: Any])
+        XCTAssertEqual(BeamioVoiceV4.relayKeyID(cv), "EEE5F14679F8B461")
+        XCTAssertEqual(BeamioVoiceV4.relayKeyID(cV), "B9E7CF24948FDA17")
+        let ev = try XCTUnwrap(accept["ev"] as? [String: Any])
+        XCTAssertEqual(BeamioVoiceV4.relayKeyID(ev), "1C6E08F30B2C01CE")
+    }
+
+    /// ready is nine keys with both relays; end keeps its nine keys. A verified ready hands its relays to the host.
+    func testR7ReadyAndEndKeySets() throws {
         let vector = try fixture("wire/relay-announce.json")
         let ready = try XCTUnwrap(vector["ready"] as? [String: Any])
         let caller = try XCTUnwrap(ready["caller"] as? [String: Any])
@@ -89,7 +148,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
 
         let seq = BeamioVoiceV4.FrameSequence(callId: callId, sessionId: sessionId, peer: peer, channelSid: sid, direction: "incoming")
         XCTAssertEqual(seq.admitControl(body, channelSid: sid, direction: "incoming", nowMs: at), .ready)
-        XCTAssertEqual(seq.readyRelays(), BeamioVoiceV4.ReadyRelays(voiceRelay: "TESTRELAY1", videoRelay: "TESTRELAY2"))
+        XCTAssertEqual(seq.readyRelays(), BeamioVoiceV4.ReadyRelays(voiceRelay: "EEE5F14679F8B461", videoRelay: "B9E7CF24948FDA17"))
 
         var noVoice = body
         noVoice.removeValue(forKey: "voiceRelay")
@@ -110,7 +169,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
                      "end carrying ready relay keys must be refused")
     }
 
-    /// Builder: accept ev/eV relay is read from the channel dict; missing or non-conforming relay is refused as `.relay`.
+    /// Builder: accept ev/eV carry relayArmor and no pay; a missing or unusable relayArmor is refused as `.relay`.
     private func builderInputs() throws -> (offer: [String: Any], ev: [String: Any], eV: [String: Any], callee: String) {
         let (offer, accept) = try wireOfferAndAccept()
         let ev = try XCTUnwrap(accept["ev"] as? [String: Any]).filter { $0.key != "auth" }
@@ -129,54 +188,47 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
             createdAt: nowMs, nowMs: nowMs, sign: sign)
     }
 
-    /// b6 builder: a valid relay on both accept channels builds; the built accept carries relay on ev/eV.
-    func testB6BuilderAcceptsRelayOnEvAndEV() throws {
+    /// The built accept carries relayArmor on ev/eV and no pay key.
+    func testR7BuilderAcceptsRelayArmorAndNoPay() throws {
         let inputs = try builderInputs()
         let accept = try buildAccept(inputs).get()
         let evChannel = try XCTUnwrap(accept["ev"] as? [String: Any])
         let eVChannel = try XCTUnwrap(accept["eV"] as? [String: Any])
-        XCTAssertEqual(evChannel["relay"] as? String, inputs.ev["relay"] as? String)
-        XCTAssertEqual(eVChannel["relay"] as? String, inputs.eV["relay"] as? String)
+        XCTAssertEqual(evChannel["relayArmor"] as? String, inputs.ev["relayArmor"] as? String)
+        XCTAssertEqual(eVChannel["relayArmor"] as? String, inputs.eV["relayArmor"] as? String)
+        for key in ["cv_pay", "cV_pay", "ev_pay", "eV_pay"] {
+            XCTAssertNil(accept[key], key)
+        }
     }
 
-    /// b6 builder: missing relay on ev or eV is refused with `.relay`.
-    func testB6BuilderRefusesMissingRelay() throws {
+    /// Builder: a missing relayArmor on ev or eV is refused with `.relay`.
+    func testR7BuilderRefusesMissingRelayArmor() throws {
         let inputs = try builderInputs()
-        var evNoRelay = inputs.ev
-        evNoRelay.removeValue(forKey: "relay")
-        guard case .failure(let evFailure) = buildAccept(inputs, ev: evNoRelay) else { return XCTFail("ev without relay must fail") }
+        var evNoArmor = inputs.ev
+        evNoArmor.removeValue(forKey: "relayArmor")
+        guard case .failure(let evFailure) = buildAccept(inputs, ev: evNoArmor) else { return XCTFail("ev without relayArmor must fail") }
         XCTAssertEqual(evFailure, .relay)
 
-        var eVNoRelay = inputs.eV
-        eVNoRelay.removeValue(forKey: "relay")
-        guard case .failure(let eVFailure) = buildAccept(inputs, eV: eVNoRelay) else { return XCTFail("eV without relay must fail") }
+        var eVNoArmor = inputs.eV
+        eVNoArmor.removeValue(forKey: "relayArmor")
+        guard case .failure(let eVFailure) = buildAccept(inputs, eV: eVNoArmor) else { return XCTFail("eV without relayArmor must fail") }
         XCTAssertEqual(eVFailure, .relay)
     }
 
-    /// b6 builder: a non-conforming relay on ev or eV is refused with `.relay`.
-    func testB6BuilderRefusesInvalidRelay() throws {
+    /// Builder: an empty relayArmor on ev or eV is refused with `.relay`.
+    func testR7BuilderRefusesEmptyRelayArmor() throws {
         let inputs = try builderInputs()
-        var evBad = inputs.ev
-        evBad["relay"] = "bad_host"
-        guard case .failure(let evFailure) = buildAccept(inputs, ev: evBad) else { return XCTFail("ev with invalid relay must fail") }
+        var evEmpty = inputs.ev
+        evEmpty["relayArmor"] = ""
+        guard case .failure(let evFailure) = buildAccept(inputs, ev: evEmpty) else { return XCTFail("ev with empty relayArmor must fail") }
         XCTAssertEqual(evFailure, .relay)
-
-        var eVBad = inputs.eV
-        eVBad["relay"] = "-EDGE"
-        guard case .failure(let eVFailure) = buildAccept(inputs, eV: eVBad) else { return XCTFail("eV with invalid relay must fail") }
-        XCTAssertEqual(eVFailure, .relay)
     }
 
-    /// b6_announce_signed: changing an accept relay value after signing breaks the accept signature.
-    func testB6AnnounceSignedRelayIsCoveredBySignature() throws {
-        let (offer, accept) = try wireOfferAndAccept()
-        let caller = try XCTUnwrap(offer["from"] as? String)
-        XCTAssertTrue(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
-        var changed = accept
-        var eV = try XCTUnwrap(accept["eV"] as? [String: Any])
-        eV["relay"] = "TESTRELAY9"
-        changed["eV"] = eV
-        XCTAssertFalse(BeamioVoiceV4.verifyAccept(changed, offer: offer, recipient: caller, nowMs: nowMs),
-                       "a changed accept relay must fail the accept signature")
+    /// Relay identifiers keep the B6 node-identifier form: validRelay is the ready-value check, unchanged in r7.
+    func testR7ReadyValueFormIsUnchanged() {
+        XCTAssertFalse(BeamioVoiceV4.validRelay("bad_host"))
+        XCTAssertFalse(BeamioVoiceV4.validRelay("-EDGE"))
+        XCTAssertTrue(BeamioVoiceV4.validRelay("EEE5F14679F8B461"))
+        XCTAssertFalse(BeamioVoiceV4.validRelay("eee5f14679f8b461"))
     }
 }

@@ -39,12 +39,16 @@ final class VoiceV4ColdCancelRetainTests: SecurityFakeTestCase {
 		String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
 	}
 
+	/// The announced relay armor of a self-built channel: one row of the r7 node table (the closed set needs the field present).
+	private static let relayArmor: String = ((try? VoiceV4R7RelayFixture.infrastructureNodes())?.first?.armoredPublicKey) ?? ""
+
 	/// An offer from `key` to `to`, signed with the SDK's canonical forms. It passes `BeamioVoiceV4.verifyOffer` at its creation time.
 	private static func signedOffer(callId: String, sessionId: String, key: [UInt8], to: String, createdAt: Int64) -> [String: Any] {
 		let from = address(of: key)
 		let expires = createdAt + 120_000
 		func channel(_ role: String, sid: String) -> [String: Any] {
-			var ch: [String: Any] = ["sid": sid, "key": "AAAA", "wk": "AAAA", "temp": "0x" + String(repeating: "d", count: 40), "tempPgpFpr": ""]
+			var ch: [String: Any] = ["sid": sid, "key": "AAAA", "wk": "AAAA", "temp": "0x" + String(repeating: "d", count: 40), "tempPgpFpr": "",
+			                         "relayArmor": relayArmor]
 			var auth: [String: Any] = ["from": from, "validUntil": expires]
 			ch["auth"] = auth
 			let canonical = BeamioVoiceV4.authCanonical(callId: callId, sessionId: sessionId, role: role, channel: ch)!
