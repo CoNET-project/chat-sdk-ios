@@ -334,16 +334,18 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 
 	func testF7EndToAnotherAccountIsRefusedAfterActive() {
 		activeFixture()
-		XCTAssertEqual(admitCode(endFrame(to: stranger), recoveredFrom: from, recipient: to), "not_preconnect")
+		// Shared vector end_after_active_to_not_local → recipient (peer OK, to ≠ local).
+		XCTAssertEqual(admitCode(endFrame(to: stranger), recoveredFrom: from, recipient: to), "recipient")
 	}
 
 	func testF7OutsideTheWindowIsRefusedAfterActive() {
 		activeFixture()
+		// Shared vector end_after_active_expired / ahead → time (peer + shape OK).
 		XCTAssertEqual(
-			admitCode(endFrame(at: now + 400_000), recoveredFrom: from, recipient: to), "not_preconnect", "created more than 300 s ahead"
+			admitCode(endFrame(at: now + 400_000), recoveredFrom: from, recipient: to), "time", "created more than 300 s ahead"
 		)
 		XCTAssertEqual(
-			admitCode(endFrame(extra: ["expiresAt": now - 1]), recoveredFrom: from, recipient: to), "not_preconnect", "expired"
+			admitCode(endFrame(extra: ["expiresAt": now - 1]), recoveredFrom: from, recipient: to), "time", "expired"
 		)
 	}
 
@@ -357,7 +359,8 @@ final class VoiceV4InboundAdmissionTests: XCTestCase {
 			("no expiresAt", endFrame(drop: ["expiresAt"])),
 		]
 		for (label, body) in refused {
-			XCTAssertEqual(admitCode(body, recoveredFrom: from, recipient: to), "not_preconnect", label)
+			// Shared vector end_after_active_* shape cases → shape (peer OK).
+			XCTAssertEqual(admitCode(body, recoveredFrom: from, recipient: to), "shape", label)
 		}
 		XCTAssertNil(admitCode(endFrame(), recoveredFrom: from, recipient: to), "the nine-key frame of the peer is admitted")
 	}

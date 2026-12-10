@@ -12,11 +12,12 @@ final class VoiceMailboxGuardTestsIndependent: XCTestCase {
 	private let manifest: [String: Any] = ["type": "voice_message_v1", "key": "AAECAwQFBgcICQoLDA0ODw==", "iv": "AAECAwQFBgcICQoL", "mime": "audio/mp4", "durationMs": 4200, "sizeBytes": 31337,
 	                                         "fragmentHash": "0x" + String(repeating: "ab", count: 32)]
 
-	/// V4 is a hard cutover; a type name alone cannot admit an incomplete or old call.
+	/// Name membership only (Android BeamioVoiceInboundGuard): incomplete offer/accept of an allowed name pass the discard Guard;
+	/// shape / proto are judged by admission / verifyOffer. Media fields beside the name are still refused.
 	func testOldOrIncompleteOfferAndAcceptAreRefused() {
 		for proto in [3, 4] {
-			XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "accept proto \(proto)")
-			XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_offer_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "offer proto \(proto)")
+			XCTAssertFalse(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "accept proto \(proto) name-only")
+			XCTAssertFalse(Guard.refusesChatText(line(["type": "voice_call_offer_v1", "proto": proto, "callId": "c1", "sessionId": "s1", "from": "0x01"])), "offer proto \(proto) name-only")
 		}
 		// the same names still refuse any media field
 		XCTAssertTrue(Guard.refusesChatText(line(["type": "voice_call_accept_v1", "proto": 4, "blob": "x"])))

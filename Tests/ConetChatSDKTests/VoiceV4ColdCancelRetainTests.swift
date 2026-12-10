@@ -10,6 +10,8 @@ final class VoiceV4ColdCancelRetainTests: SecurityFakeTestCase {
 	private let callee = "0x" + String(repeating: "a", count: 40)
 	override func setUp() {
 		super.setUp()
+		// verifyOffer's relay-key check needs the r7 infrastructure table; without it an on-demand refresh hits the network and fails retain.
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		BeamioVoiceV4CallStage.clear()
 	}
 
@@ -17,6 +19,7 @@ final class VoiceV4ColdCancelRetainTests: SecurityFakeTestCase {
 		BeamioNativeAccountPointer.clear()
 		_ = BeamioChatPgpKeychain.removeRecord(eoa: callee)
 		BeamioVoiceV4CallStage.clear()
+		VoiceV4R7RelayFixture.uninstall()
 		super.tearDown()
 	}
 

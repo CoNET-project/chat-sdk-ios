@@ -244,8 +244,11 @@ final class VoiceV4ContractTests: XCTestCase {
         let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
         let valid = String(data: try JSONSerialization.data(withJSONObject: offer), encoding: .utf8)!
         XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(valid))
+        // Name-only Guard: proto 3 still carries an allowed type name, so discard keeps it; verifyOffer refuses shape.
         var old = offer; old["proto"] = 3
-        XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(String(data: try JSONSerialization.data(withJSONObject: old), encoding: .utf8)!))
+        let oldText = String(data: try JSONSerialization.data(withJSONObject: old), encoding: .utf8)!
+        XCTAssertFalse(BeamioVoiceMailboxGuard.refusesChatText(oldText))
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(old, recipient: offer["to"] as! String, nowMs: 1_796_256_001_000))
         var oversized = offer; oversized["codec"] = String(repeating: "a", count: 16_385)
         XCTAssertTrue(BeamioVoiceMailboxGuard.refusesChatText(String(data: try JSONSerialization.data(withJSONObject: oversized), encoding: .utf8)!))
     }
