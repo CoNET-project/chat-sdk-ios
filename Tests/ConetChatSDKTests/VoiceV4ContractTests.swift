@@ -44,8 +44,8 @@ final class VoiceV4ContractTests: XCTestCase {
         let sign: (String) -> String? = {
             BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
         }
-        let verifier = VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign)
-        let made = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
+        let verifier = VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign, admitsAccept: { _, _ in true })
+        let made = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { generation },
             createdAt: now, nowMs: now)
         let accept = try XCTUnwrap(try made.get())
@@ -62,18 +62,18 @@ final class VoiceV4ContractTests: XCTestCase {
 
         var duplicateSid = eV
         duplicateSid["sid"] = ev["sid"]
-        let collision = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: duplicateSid,
+        let collision = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: duplicateSid,
             callee: callee, generation: generation, currentGeneration: { generation },
             createdAt: now, nowMs: now)
         if case .failure(.invalidChannels) = collision {} else { XCTFail("duplicate sid accepted") }
 
         var stale = generation
-        let rejected = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
+        let rejected = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         XCTAssertNoThrow(try rejected.get())
         stale = String(repeating: "b", count: 32)
-        let old = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
+        let old = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         if case .failure(.staleGeneration) = old {} else { XCTFail("old generation accepted") }
@@ -83,12 +83,33 @@ final class VoiceV4ContractTests: XCTestCase {
             signCount += 1
             stale = String(repeating: "c", count: 32)
             return sign(message)
-        })
-        let late = lateVerifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
+        }, admitsAccept: { _, _ in true })
+        let late = lateVerifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         if case .failure(.staleGeneration) = late {} else { XCTFail("generation changed during signing") }
         XCTAssertEqual(signCount, 1)
+    }
+
+    func testR4BuilderRejectsAcceptWithoutCallerAdmission() throws {
+        BeamioCallerKeyJudge.forgetVerdicts()
+        defer { BeamioCallerKeyJudge.forgetVerdicts() }
+        let wire = try fixture("wire/offer-accept.json")
+        let frozen = try XCTUnwrap(wire["accept"] as? [String: Any])
+        let offer = try XCTUnwrap(wire["offer"] as? [String: Any])
+        let callee = try XCTUnwrap(offer["to"] as? String)
+        let ev = try XCTUnwrap(frozen["ev"] as? [String: Any]).filter { $0.key != "auth" }
+        let eV = try XCTUnwrap(frozen["eV"] as? [String: Any]).filter { $0.key != "auth" }
+        let generation = String(repeating: "a", count: 32)
+        let verifier = VoiceV4R7RelayFixture.verifier(nodeWatch, admitsAccept: { localEoa, offer in
+            BeamioCallerKeyJudge.admitsAccept(localEoa: localEoa, offer: offer)
+        })
+
+        let result = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+            callee: callee, generation: generation, currentGeneration: { generation },
+            createdAt: 1_796_256_001_000, nowMs: 1_796_256_001_000)
+
+        guard case .failure(.invalidOffer) = result else { return XCTFail("accept without a kept passing caller verdict must be refused") }
     }
 
     func testR4ReceivedAcceptUsesOriginalOfferAndLiveGeneration() throws {

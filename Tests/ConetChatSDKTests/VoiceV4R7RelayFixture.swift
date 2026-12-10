@@ -37,10 +37,13 @@ enum VoiceV4R7RelayFixture {
         ))
     }
 
-    static func verifier(_ watcher: BeamioGuardianNodeWatch, sign: ((String) -> String?)? = nil) -> BeamioVoiceV4Verifier {
+    static func verifier(_ watcher: BeamioGuardianNodeWatch, sign: ((String) -> String?)? = nil,
+                         admitsAccept: @escaping (String, [String: Any]) -> Bool = { localEoa, offer in
+                             BeamioCallerKeyJudge.admitsAccept(localEoa: localEoa, offer: offer)
+                         }) -> BeamioVoiceV4Verifier {
         BeamioVoiceV4Verifier(watcher: watcher, sign: { message, expectedEoa in
             if let sign { return sign(message) }
             return try? BeamioConetChatSignBroker.requestEip191Sync(message: message, expectedEoa: expectedEoa).get()
-        })
+        }, admitsAccept: admitsAccept)
     }
 }
