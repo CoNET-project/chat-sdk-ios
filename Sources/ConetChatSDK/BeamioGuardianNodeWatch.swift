@@ -143,6 +143,8 @@ public final class BeamioGuardianNodeWatch {
 			NSLog("[BeamioGuardian] table refused: %@", refusal)
 			return
 		}
+		// The table changed: both official RPCs must give the same storage root at the same block before anything is stored (B6 §3 ③).
+		if !root.isEmpty, crossCheckedRoot(at: target) != root { return fail("cross-check") }
 		let nodes = rows.map(\.node)
 		let mailbox = matchMailbox(rows)
 		guard Self.tableStore(nodes, mailbox) else { return fail("store") }
@@ -190,8 +192,51 @@ public final class BeamioGuardianNodeWatch {
 		queue.sync { poll(reason: reason) }
 	}
 
-	/// Relay-key check (internal). Placeholder in this step: always false. The real check follows in the next commit.
-	static func relayKeyPasses(armor: String) -> Bool { false }
+	/// Relay-key check (internal, protocol B6 §3). Is the armor's encryption-subkey keyID a qualified row of the current node table?
+	/// A miss refreshes the table once and waits at most 8 seconds for that refresh, then judges again. The call blocks, so it must
+	/// not run on the watcher's queue. Nothing in the SDK's offer/accept verification calls it yet.
+	static func relayKeyPasses(armor: String) -> Bool {
+		guard let keyID = keyIDHex(armor: armor) else { return false }
+		if qualifiedRowExists(keyID) { return true }
+		shared.refreshOnDemand(timeout: 8)
+		return qualifiedRowExists(keyID)
+	}
+
+	/// The stored table holds a row whose domain is `keyID` and that still passes the row check.
+	private static func qualifiedRowExists(_ keyID: String) -> Bool {
+		tableLoad().contains { $0.domain.lowercased() == keyID && rowQualifies(domain: $0.domain, armor: $0.armoredPublicKey) }
+	}
+
+	/// The key ID of an armor: the last 16 hex digits of its one encryption subkey's v4 fingerprint (the chain writes it as `domain`).
+	static func keyIDHex(armor: String) -> String? {
+		guard let fp = BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor, now: Self.clock()), fp.count == 40 else { return nil }
+		return String(fp.suffix(16))
+	}
+
+	/// A chain row is kept only when its domain is a host label and its PGP key has one usable encryption subkey whose keyID is the domain.
+	static func rowQualifies(domain: String, armor: String) -> Bool {
+		let d = domain.lowercased()
+		guard isHostLabel(d), let id = keyIDHex(armor: armor) else { return false }
+		return id == d
+	}
+
+	/// A DNS-style label: letters and digits, hyphens inside, 1 to 63 characters.
+	static func isHostLabel(_ s: String) -> Bool {
+		let b = Array(s.utf8)
+		guard !b.isEmpty, b.count <= 63 else { return false }
+		func alnum(_ c: UInt8) -> Bool { (48 ... 57).contains(c) || (97 ... 122).contains(c) }
+		return alnum(b[0]) && alnum(b[b.count - 1]) && b.allSatisfy { alnum($0) || $0 == 45 }
+	}
+
+	/// Runs one poll on the queue and waits for it at most `timeout` seconds. A poll that outlives the wait goes on in the background.
+	private func refreshOnDemand(timeout: TimeInterval) {
+		let done = DispatchSemaphore(value: 0)
+		queue.async { [self] in
+			self.poll(reason: "relay check")
+			done.signal()
+		}
+		_ = done.wait(timeout: .now() + timeout)
+	}
 
 	/// Empty is always refused. A drop below half of a 20+ table needs the same
 	/// count again 20 minutes later.
@@ -226,7 +271,11 @@ public final class BeamioGuardianNodeWatch {
 	}
 
 	private func storageRoot(at block: Int) -> RootResult {
-		switch rpc("eth_getProof", [Self.contract, [], hexQuantity(block)]) {
+		rootFrom(rpc("eth_getProof", [Self.contract, [], hexQuantity(block)]))
+	}
+
+	private func rootFrom(_ result: RpcResult) -> RootResult {
+		switch result {
 		case .ok(let any):
 			guard let obj = any as? [String: Any],
 			      let h = obj["storageHash"] as? String,
@@ -238,6 +287,20 @@ public final class BeamioGuardianNodeWatch {
 		case .failed:
 			return .failed
 		}
+	}
+
+	/// The storage root from each official RPC at `block`, or nil unless both answer the same root (B6 §3 ③ cross-check).
+	private func crossCheckedRoot(at block: Int) -> String? {
+		guard case .value(let first) = rootFrom(rpcOn(Self.rpcs[0], "eth_getProof", [Self.contract, [], hexQuantity(block)])),
+		      case .value(let second) = rootFrom(rpcOn(Self.rpcs[1], "eth_getProof", [Self.contract, [], hexQuantity(block)])),
+		      first == second
+		else { return nil }
+		return first
+	}
+
+	/// One call to one endpoint: the test transport when one is installed, else the network.
+	private func rpcOn(_ endpoint: String, _ method: String, _ params: [Any]) -> RpcResult {
+		Self.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
 	}
 
 	/// Fallback detector: any contract log, or (short ranges) any tx to the contract.
@@ -280,23 +343,23 @@ public final class BeamioGuardianNodeWatch {
 		var seen = Set<String>()
 		var start = 0
 		for _ in 0 ..< 100 {
-			var page: [Row]?
+			var page: (count: Int, rows: [Row])?
 			for attempt in 1 ... 3 {
 				let data = "0x" + Self.getAllNodesSelector + hex256(start) + hex256(Self.pageSize)
 				if case .ok(let any) = rpc("eth_call", [["to": Self.contract, "data": data], hexQuantity(block)]),
 				   let hex = any as? String,
 				   let blob = Data(hexString: String(hex.dropFirst(2))),
-				   let rows = decode(blob) {
-					page = rows
+				   let decoded = decode(blob) {
+					page = decoded
 					break
 				}
 				Self.retryPause(attempt)
 			}
-			guard let rows = page else { return nil }
-			if rows.isEmpty { return all }
-			for r in rows where seen.insert(r.node.ip).inserted { all.append(r) }
-			if rows.count < Self.pageSize { return all }
-			start += rows.count
+			guard let decoded = page else { return nil }
+			if decoded.count == 0 { return all }
+			for r in decoded.rows where seen.insert(r.node.ip).inserted { all.append(r) }
+			if decoded.count < Self.pageSize { return all }
+			start += decoded.count
 		}
 		return nil
 	}
@@ -309,7 +372,7 @@ public final class BeamioGuardianNodeWatch {
 
 	private func rpc(_ method: String, _ params: [Any]) -> RpcResult {
 		for endpoint in Self.rpcs {
-			let out = Self.rpcTransport?(endpoint, method, params) ?? networkRpc(endpoint, method, params)
+			let out = rpcOn(endpoint, method, params)
 			if case .failed = out { continue }
 			return out
 		}
@@ -348,12 +411,14 @@ public final class BeamioGuardianNodeWatch {
 
 	// MARK: - ABI
 
-	/// Dynamic `nodeInfo[]`: id, PGP (base64 armor), PGPKey (domain), ip_addr, region.
-	private func decode(_ blob: Data) -> [Row]? {
+	/// Dynamic `nodeInfo[]`: id, PGP (base64 armor), PGPKey (domain), ip_addr, region. Returns the raw row count (paging counts raw rows)
+	/// and the rows that pass the row checks: a domain that is a host label, a PGP key with one usable encryption subkey, that keyID equal
+	/// to the domain, and a valid IP. Rows that fail are dropped; the rest are kept.
+	private func decode(_ blob: Data) -> (count: Int, rows: [Row])? {
 		let bytes = [UInt8](blob)
 		guard let outer = u256(bytes, 0), outer + 32 <= bytes.count else { return nil }
 		guard let n = u256(bytes, outer), n <= 1000 else { return nil }
-		if n == 0 { return [] }
+		if n == 0 { return (0, []) }
 		let heads = outer + 32
 		var out: [Row] = []
 		for i in 0 ..< n {
@@ -365,14 +430,15 @@ public final class BeamioGuardianNodeWatch {
 			      let ipRaw = readString(bytes, tup, word: 3),
 			      let region = readString(bytes, tup, word: 4)
 			else { return nil }
-			guard let ip = BeamioSiCipherPost.normalizeIp(ipRaw) else { continue }
 			let domain = String(pgpKey.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
-			let regionTrim = String(region.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
 			// The row's PGP key is the entry key: it stays with the node, or the senders have nothing to wrap to.
 			let nodeArmor = armorFromBase64(pgp)
+			guard Self.rowQualifies(domain: domain, armor: nodeArmor) else { continue }
+			guard let ip = BeamioSiCipherPost.normalizeIp(ipRaw) else { continue }
+			let regionTrim = String(region.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
 			out.append(Row(node: .init(ip: ip, domain: domain, region: regionTrim, armoredPublicKey: nodeArmor), armor: nodeArmor))
 		}
-		return out
+		return (n, out)
 	}
 
 	private func matchMailbox(_ rows: [Row]) -> String? {
