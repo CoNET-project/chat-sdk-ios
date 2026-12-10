@@ -138,13 +138,15 @@ public enum BeamioVoiceV4CallStage {
 
 	public static func markEnded(callId: String, sessionId: String) {
 		lock.lock()
-		defer { lock.unlock() }
-		guard let k = key(callId: callId, sessionId: sessionId) else { return }
-		active.remove(k)
-		dropRetainedLocked(k)
-		ended.removeAll { $0 == k }
-		ended.append(k)
-		while ended.count > maxEnded { ended.removeFirst() }
+		if let k = key(callId: callId, sessionId: sessionId) {
+			active.remove(k)
+			dropRetainedLocked(k)
+			ended.removeAll { $0 == k }
+			ended.append(k)
+			while ended.count > maxEnded { ended.removeFirst() }
+		}
+		lock.unlock()
+		BeamioVoiceV4.clearUnsignedMediaControlCall(callId: callId, nowMs: clockMs())
 	}
 
 	/// Lifecycle only: not active and not ended. Unknown ids are true for valid hex
@@ -181,7 +183,6 @@ public enum BeamioVoiceV4CallStage {
 	/// Session reset / account switch / clearIdentity: wipe active, ended, retained, and accept relay seeds.
 	public static func clear() {
 		lock.lock()
-		defer { lock.unlock() }
 		active.removeAll()
 		ended.removeAll()
 		retained.removeAll()
@@ -189,5 +190,7 @@ public enum BeamioVoiceV4CallStage {
 		peers.removeAll()
 		retainedOrder.removeAll()
 		acceptRelays.removeAll()
+		lock.unlock()
+		BeamioVoiceV4.clearAllUnsignedMediaControlCalls()
 	}
 }

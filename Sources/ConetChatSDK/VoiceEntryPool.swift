@@ -26,12 +26,14 @@ public let ENTRY_BAND_PROBE_EVERY = 8
 public let ENTRY_POOL_TARGET = 6
 /// Candidates tried per call at most while looking for close entries.
 public let ENTRY_POOL_MAX_TRIED = 12
-/// C1a: cool a transport-failed entry for this many ms (do not pick; do not drop yet).
-public let ENTRY_COOL_MS: Int64 = 3_000
-/// C1a: drop an entry only after this many counted transport fails in one call.
-public let ENTRY_TRANSPORT_FAIL_DROP_AFTER = 3
-/// C1b: at most this many POSTs per entry per rolling second in one call.
+/// Cool a transport-failed entry for this many ms (do not pick; do not drop yet).
+public let ENTRY_TRANSPORT_COOLDOWN_MS: Int64 = 3_000
+/// Drop an entry only after this many counted transport fails in one call.
+public let ENTRY_TRANSPORT_FAIL_LIMIT = 3
+/// At most this many POSTs per entry per rolling second in one call.
 public let ENTRY_MAX_POSTS_PER_SEC = 15
+/// After the per-call try budget, fewer usable entries than this switches to full-table random.
+public let ENTRY_FALLBACK_MIN_AVAILABLE = 2
 
 private let ENTRY_POOL_MIN = 3
 private let EWMA_KEEP = 0.7
@@ -164,7 +166,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		lock.lock()
 		var usable = usableNodesLocked(exclude: exclude, nowMs: now)
-		if usable.count < 2, tried >= ENTRY_POOL_MAX_TRIED {
+		if usable.count < ENTRY_FALLBACK_MIN_AVAILABLE, tried >= ENTRY_POOL_MAX_TRIED {
 			fallbackRandom = true
 		}
 		let useFallback = fallbackRandom
@@ -182,8 +184,8 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		}
 		lock.lock()
 		usable = usableNodesLocked(exclude: exclude, nowMs: now)
-		// C1: after the 12-slot budget, fewer than two usable → full-table random.
-		if usable.count < 2, tried >= ENTRY_POOL_MAX_TRIED {
+		// After the try budget, fewer than ENTRY_FALLBACK_MIN_AVAILABLE usable → full-table random.
+		if usable.count < ENTRY_FALLBACK_MIN_AVAILABLE, tried >= ENTRY_POOL_MAX_TRIED {
 			fallbackRandom = true
 			lock.unlock()
 			return nextFallback(exclude: exclude, nowMs: now)
@@ -208,31 +210,37 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 
 	/// Record one POST outcome for `domain`.
 	///
-	/// Classification (B6 §4 A-1 C1a; derived from raw fields — no new public enum):
-	/// - `ok == true`: success → update EWMA/samples; clear cool.
-	/// - `businessError != nil` or HTTP 200 with a JSON error: business layer → switch only
-	///   (no cool, no fail count, no drop).
-	/// - connect/RST/empty/timeout/network (`httpStatus == nil`) or HTTP 5xx: transport →
-	///   cool `ENTRY_COOL_MS`; count one fail only when `frameHadOtherSuccess`; drop after
-	///   `ENTRY_TRANSPORT_FAIL_DROP_AFTER` counted fails.
-	/// - Other HTTP 4xx without `businessError`: treat as business (switch only).
+	/// Classification is derived from the raw fields:
+	/// - Business only when a response arrived, HTTP status is 200, and `businessError`
+	///   is non-blank after trimming. Switch entry only: no cool, no fail count, no drop,
+	///   no EWMA write (even if `ok` is true).
+	/// - Success when it is not business and `ok` is true: clear cool. Update EWMA and
+	///   samples only when `ms` is finite and ≥ 0 and the domain is still in the pool.
+	/// - Every other `ok == false` is transport (connect/RST/timeout/empty body, HTTP 200
+	///   without a business error, 4xx, 5xx): cool `ENTRY_TRANSPORT_COOLDOWN_MS`; count
+	///   one fail only when `frameHadOtherSuccess`; drop at `ENTRY_TRANSPORT_FAIL_LIMIT`.
 	///
-	/// C1b POST/s counts are taken at `next` (when the uplink is chosen), not here.
+	/// POST/s counts are taken at `next` (when the uplink is chosen), not here.
 	public func record(
 		domain: String,
 		ms: Double,
 		ok: Bool,
 		httpStatus: Int? = nil,
+		gotResponse: Bool = false,
 		businessError: String? = nil,
 		frameHadOtherSuccess: Bool = false,
 		nowMs: Int64? = nil
 	) {
 		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
-		if ok, !ms.isFinite || ms < 0 { return }
 		lock.lock(); defer { lock.unlock() }
+
+		if isBusinessFailure(gotResponse: gotResponse, httpStatus: httpStatus, businessError: businessError) {
+			return
+		}
 
 		if ok {
 			coolUntilMs.removeValue(forKey: domain)
+			if !ms.isFinite || ms < 0 { return }
 			guard nodes.contains(where: { $0.domain() == domain }) else { return }
 			if let prev = ewma[domain] {
 				ewma[domain] = prev * EWMA_KEEP + ms * (1.0 - EWMA_KEEP)
@@ -243,23 +251,18 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 			return
 		}
 
-		if isBusinessFailure(httpStatus: httpStatus, businessError: businessError) {
-			return
-		}
-
-		// Transport / 5xx (C1a): cool; count only if same frame had another success.
-		coolUntilMs[domain] = now + ENTRY_COOL_MS
+		coolUntilMs[domain] = now + ENTRY_TRANSPORT_COOLDOWN_MS
 		guard frameHadOtherSuccess else { return }
 		let fails = (transportFailCount[domain] ?? 0) + 1
 		transportFailCount[domain] = fails
-		if fails >= ENTRY_TRANSPORT_FAIL_DROP_AFTER {
+		if fails >= ENTRY_TRANSPORT_FAIL_LIMIT {
 			dropDomainLocked(domain)
 		}
 	}
 
-	/// C1: entry is no longer qualified (left the node table, became a mailbox or target relay).
+	/// Entry is no longer qualified (left the node table, became a mailbox or target relay).
 	/// Remove immediately; do not cool or count as a transport fail.
-	public func markIneligible(domain: String) {
+	public func disqualify(domain: String) {
 		lock.lock(); defer { lock.unlock() }
 		dropDomainLocked(domain)
 	}
@@ -300,12 +303,10 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		return fallbackRandom
 	}
 
-	private func isBusinessFailure(httpStatus: Int?, businessError: String?) -> Bool {
-		if businessError != nil { return true }
-		guard let status = httpStatus else { return false }
-		if status == 200 { return true }
-		if (400..<500).contains(status) { return true }
-		return false
+	private func isBusinessFailure(gotResponse: Bool, httpStatus: Int?, businessError: String?) -> Bool {
+		guard gotResponse, httpStatus == 200 else { return false }
+		let trimmed = businessError?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		return !trimmed.isEmpty
 	}
 
 	private func dropDomainLocked(_ domain: String) {

@@ -6,11 +6,7 @@ import XCTest
 final class VoiceV4MediaControlAdmissionTests: XCTestCase {
     override func setUp() {
         super.setUp()
-        // Product call-end clears per-call PLI state (no test-only reset hook).
-        if let root = try? loadRoot(), let callId = root["callId"] as? String {
-            let now = (root["now"] as? NSNumber)?.int64Value
-            BeamioVoiceV4.endUnsignedMediaControlCall(callId: callId, nowMs: now)
-        }
+        BeamioVoiceV4CallStage.clear()
     }
 
     private func loadRoot() throws -> [String: Any] {
@@ -303,7 +299,7 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
         XCTAssertEqual(type3, "voice_video_pli_v1")
     }
 
-    func testEndUnsignedMediaControlCallClearsPliGate() throws {
+    func testVoiceV4MarkEndedClearsPliGate() throws {
         let root = try loadRoot()
         let callId = try string(root, "callId")
         let sessionId = try string(root, "sessionId")
@@ -325,7 +321,7 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
         guard case .accepted = first else {
             return XCTFail("first PLI must accept, got \(first)")
         }
-        BeamioVoiceV4.endUnsignedMediaControlCall(callId: callId, nowMs: now + 100)
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callId, sessionId: sessionId)
         let afterEnd = BeamioVoiceV4.admitUnsignedMediaControl(
             text: text,
             callId: callId,

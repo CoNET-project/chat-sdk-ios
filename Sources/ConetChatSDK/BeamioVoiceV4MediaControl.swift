@@ -59,15 +59,22 @@ extension BeamioVoiceV4 {
         return .accepted(type: type)
     }
 
-    /// Hosts call this when a call ends so per-call PLI rate state does not linger.
-    /// Idle gates are also dropped after `unsignedMediaControlPliGateTtlMs` (~15 min).
-    public static func endUnsignedMediaControlCall(callId: String, nowMs: Int64? = nil) {
+    /// Drop one call's PLI rate gate. When `nowMs` is set, also drop gates idle for
+    /// `unsignedMediaControlPliGateTtlMs` (~15 min). Called from call-end, not by hosts.
+    internal static func clearUnsignedMediaControlCall(callId: String, nowMs: Int64? = nil) {
         pliAdmitLock.lock()
         defer { pliAdmitLock.unlock() }
         pliGatesByCallId.removeValue(forKey: callId)
         if let nowMs {
             pruneUnsignedMediaControlPliGatesLocked(nowMs: nowMs)
         }
+    }
+
+    /// Drop every PLI rate gate. Called from session reset.
+    internal static func clearAllUnsignedMediaControlCalls() {
+        pliAdmitLock.lock()
+        defer { pliAdmitLock.unlock() }
+        pliGatesByCallId.removeAll()
     }
 
     /// Caller must hold `pliAdmitLock`.

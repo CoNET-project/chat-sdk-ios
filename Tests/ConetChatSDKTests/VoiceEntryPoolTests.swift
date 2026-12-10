@@ -141,14 +141,14 @@ final class VoiceEntryPoolTests: XCTestCase {
 		XCTAssertTrue(pool.isCooling(domain: victim, nowMs: t0 + 100))
 		XCTAssertEqual(pool.transportFails(domain: victim), 0)
 		// Three counted transport fails (same frame had another success) → drop.
-		for i in 1...ENTRY_TRANSPORT_FAIL_DROP_AFTER {
+		for i in 1...ENTRY_TRANSPORT_FAIL_LIMIT {
 			pool.record(
 				domain: victim,
 				ms: 0,
 				ok: false,
 				httpStatus: 503,
 				frameHadOtherSuccess: true,
-				nowMs: t0 + 100 + Int64(i) * ENTRY_COOL_MS
+				nowMs: t0 + 100 + Int64(i) * ENTRY_TRANSPORT_COOLDOWN_MS
 			)
 		}
 		XCTAssertFalse(pool.snapshot().contains { $0.domain == victim })
@@ -170,6 +170,7 @@ final class VoiceEntryPoolTests: XCTestCase {
 			ms: 0,
 			ok: false,
 			httpStatus: 200,
+			gotResponse: true,
 			businessError: "target_voice_session_not_found",
 			frameHadOtherSuccess: true,
 			nowMs: t0 + 10
@@ -179,14 +180,69 @@ final class VoiceEntryPoolTests: XCTestCase {
 		XCTAssertEqual(pool.transportFails(domain: node.domain()), 0)
 	}
 
-	func testMarkIneligibleDropsWithoutFailCount() {
+	func testEmptyHttp200IsTransport() throws {
+		resetUniverse()
+		seed = 29
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 6_000_000
+		let node = try XCTUnwrap(pool.next(exclude: [], nowMs: t0))
+		pool.record(domain: node.domain(), ms: 300, ok: true, nowMs: t0)
+		pool.record(
+			domain: node.domain(),
+			ms: 0,
+			ok: false,
+			httpStatus: 200,
+			gotResponse: false,
+			nowMs: t0 + 10
+		)
+		XCTAssertTrue(pool.snapshot().contains { $0.domain == node.domain() })
+		XCTAssertTrue(pool.isCooling(domain: node.domain(), nowMs: t0 + 10))
+		XCTAssertEqual(pool.transportFails(domain: node.domain()), 0)
+		pool.record(
+			domain: node.domain(),
+			ms: 0,
+			ok: false,
+			httpStatus: 200,
+			gotResponse: true,
+			businessError: "   ",
+			frameHadOtherSuccess: true,
+			nowMs: t0 + 20
+		)
+		XCTAssertTrue(pool.isCooling(domain: node.domain(), nowMs: t0 + 20))
+		XCTAssertEqual(pool.transportFails(domain: node.domain()), 1)
+		XCTAssertTrue(pool.snapshot().contains { $0.domain == node.domain() })
+	}
+
+	func testHttp4xxIsTransport() throws {
+		resetUniverse()
+		seed = 31
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 7_000_000
+		let node = try XCTUnwrap(pool.next(exclude: [], nowMs: t0))
+		pool.record(domain: node.domain(), ms: 300, ok: true, nowMs: t0)
+		pool.record(
+			domain: node.domain(),
+			ms: 0,
+			ok: false,
+			httpStatus: 404,
+			gotResponse: true,
+			businessError: "not_found",
+			frameHadOtherSuccess: true,
+			nowMs: t0 + 10
+		)
+		XCTAssertTrue(pool.snapshot().contains { $0.domain == node.domain() })
+		XCTAssertTrue(pool.isCooling(domain: node.domain(), nowMs: t0 + 10))
+		XCTAssertEqual(pool.transportFails(domain: node.domain()), 1)
+	}
+
+	func testDisqualifyDropsWithoutFailCount() {
 		resetUniverse()
 		seed = 17
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
 		let t0: Int64 = 3_000_000
 		let node = pool.next(exclude: [], nowMs: t0)!
 		pool.record(domain: node.domain(), ms: 280, ok: true, nowMs: t0)
-		pool.markIneligible(domain: node.domain())
+		pool.disqualify(domain: node.domain())
 		XCTAssertFalse(pool.snapshot().contains { $0.domain == node.domain() })
 		XCTAssertEqual(pool.transportFails(domain: node.domain()), 0)
 	}
@@ -196,7 +252,7 @@ final class VoiceEntryPoolTests: XCTestCase {
 		seed = 19
 		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
 		let t0: Int64 = 4_000_000
-		// Burn the 12-slot budget: each pick → record → markIneligible forces refill
+		// Burn the 12-slot budget: each pick → record → disqualify forces refill
 		// until tried reaches ENTRY_POOL_MAX_TRIED.
 		var burned = Set<String>()
 		for i in 0..<(ENTRY_POOL_MAX_TRIED * 3) {
@@ -204,14 +260,14 @@ final class VoiceEntryPoolTests: XCTestCase {
 			guard let node = pool.next(exclude: [], nowMs: now) else { break }
 			pool.record(domain: node.domain(), ms: means[node.domain()]!, ok: true, nowMs: now)
 			burned.insert(node.domain())
-			pool.markIneligible(domain: node.domain())
+			pool.disqualify(domain: node.domain())
 			if burned.count >= ENTRY_POOL_MAX_TRIED { break }
 		}
 		XCTAssertGreaterThanOrEqual(burned.count, ENTRY_POOL_MAX_TRIED)
 		// Fallback refill may have staged several candidates; drop any leftovers.
 		for domain in pool.snapshot().map(\.domain) {
 			burned.insert(domain)
-			pool.markIneligible(domain: domain)
+			pool.disqualify(domain: domain)
 		}
 		XCTAssertTrue(pool.snapshot().isEmpty)
 		// Budget spent + usable < 2 → C1 full-table random.
@@ -401,9 +457,10 @@ final class VoiceEntryPoolTests: XCTestCase {
 		XCTAssertEqual(ENTRY_BAND_WANT, 3)
 		XCTAssertEqual(ENTRY_BAND_PROBE_EVERY, 8)
 		XCTAssertEqual(ENTRY_POOL_TARGET * ENTRY_BAND_MIN_SAMPLES, 18)
-		XCTAssertEqual(ENTRY_COOL_MS, 3_000)
-		XCTAssertEqual(ENTRY_TRANSPORT_FAIL_DROP_AFTER, 3)
+		XCTAssertEqual(ENTRY_TRANSPORT_COOLDOWN_MS, 3_000)
+		XCTAssertEqual(ENTRY_TRANSPORT_FAIL_LIMIT, 3)
 		XCTAssertEqual(ENTRY_MAX_POSTS_PER_SEC, 15)
+		XCTAssertEqual(ENTRY_FALLBACK_MIN_AVAILABLE, 2)
 	}
 
 	func testNeverReuseSameEntryTwiceInBandWhenAlternativesExist() {
