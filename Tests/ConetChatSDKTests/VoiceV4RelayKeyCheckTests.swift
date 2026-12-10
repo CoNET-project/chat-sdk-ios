@@ -163,4 +163,28 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         let accept = try accept(for: offer, evArmor: "not a key", eVArmor: try tableArmor(3))
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
     }
+
+    // MARK: - Failure values (A1-2)
+
+    func testAcceptRelayOutsideTheTableGivesTheCheckValue() throws {
+        let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
+        let outside = try outsideArmor("accept value outside table").publicArmor
+        let accept = try accept(for: offer, evArmor: outside, eVArmor: try tableArmor(3))
+        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs), "relay_key_check_failed")
+    }
+
+    func testAcceptWithRelaysInTheTableHasNoFailureCode() throws {
+        let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
+        let accept = try accept(for: offer, evArmor: tableArmor(2), eVArmor: tableArmor(3))
+        XCTAssertNil(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs))
+    }
+
+    func testAForgedAcceptSignatureIsNotARelayCheckFailure() throws {
+        let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
+        var accept = try accept(for: offer, evArmor: try outsideArmor("forged accept").publicArmor, eVArmor: try tableArmor(3))
+        accept["sig"] = try XCTUnwrap(BeamioNativeEthSigner.signEip191(privateKey: callerKey, message: "forged"))
+        let code = BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs)
+        XCTAssertNotNil(code, "a refused accept carries a value")
+        XCTAssertNotEqual(code, "relay_key_check_failed", "a signature failure is a silent drop, not the check value")
+    }
 }

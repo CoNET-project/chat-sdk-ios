@@ -228,7 +228,28 @@ public enum BeamioVoiceV4 {
     public static func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
         verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs) == nil
     }
+    /// Accept verification as a failure value: `nil` means accept. `relay_key_check_failed` (A1-2) is the relay-key check of `ev`/`eV`;
+    /// every other refusal, including a signature that does not verify, carries `accept_invalid` (a silent drop for the host).
+    public static func verifyAcceptFailureCode(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+        guard let parts = acceptChannelsVerified(accept, offer: offer, recipient: recipient, nowMs: nowMs) else { return "accept_invalid" }
+        guard relayKeyCheckPasses(parts.ev, recipient: recipient), relayKeyCheckPasses(parts.eV, recipient: recipient) else {
+            return relayKeyCheckFailed
+        }
+        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
+        if let voice = relayKeyID(parts.ev), let video = relayKeyID(parts.eV) {
+            BeamioVoiceV4CallStage.retainAcceptRelays(callId: parts.call, sessionId: parts.session, voice: voice, video: video,
+                                                      callee: parts.callee, nowMs: nowMs)
+        }
+        return nil
+    }
+
     public static func verifyAccept(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
+        verifyAcceptFailureCode(accept, offer: offer, recipient: recipient, nowMs: nowMs) == nil
+    }
+
+    /// The accept checks before the relay-key check: shape, the verified offer, closed channels and the accept signature. Nil when any fails.
+    private static func acceptChannelsVerified(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64)
+        -> (ev: [String: Any], eV: [String: Any], call: String, session: String, callee: String)? {
         guard withinSize(accept), keys(accept,acceptKeys), string(accept,"type") == "voice_call_accept_v1", number(accept,"proto") == 4,
               let caller = string(offer,"from"), let callee = string(offer,"to"),
               verifyOffer(offer,recipient:callee,nowMs:nowMs), string(accept,"from") == callee,
@@ -236,22 +257,17 @@ public enum BeamioVoiceV4 {
               let call = string(offer,"callId"), string(accept,"callId") == call,
               let session = string(offer,"sessionId"), string(accept,"sessionId") == session,
               let expires = number(offer,"expiresAt"), number(accept,"expiresAt") == expires,
-              let created = number(accept,"createdAt"), created <= nowMs + 300_000, created <= expires else { return false }
+              let created = number(accept,"createdAt"), created <= nowMs + 300_000, created <= expires else { return nil }
         var seen = Set([call,session])
         for role in ["cv","cV","ev","eV"] {
             let source = role.hasPrefix("c") ? offer : accept
-            guard let channel = source[role] as? [String: Any], let sid = string(channel,"sid"), seen.insert(sid).inserted else { return false }
-            if role.hasPrefix("e"), !validChannel(channel,role:role,call:call,session:session,owner:callee,expires:expires,now:nowMs) { return false }
+            guard let channel = source[role] as? [String: Any], let sid = string(channel,"sid"), seen.insert(sid).inserted else { return nil }
+            if role.hasPrefix("e"), !validChannel(channel,role:role,call:call,session:session,owner:callee,expires:expires,now:nowMs) { return nil }
         }
         guard signed(acceptCanonical(accept,offer:offer),signature:string(accept,"sig"),expected:callee),
-              let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any],
-              relayKeyCheckPasses(ev, recipient: recipient), relayKeyCheckPasses(eV, recipient: recipient)
-        else { return false }
-        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
-        if let voice = relayKeyID(ev), let video = relayKeyID(eV) {
-            BeamioVoiceV4CallStage.retainAcceptRelays(callId: call, sessionId: session, voice: voice, video: video, callee: callee, nowMs: nowMs)
-        }
-        return true
+              let ev = accept["ev"] as? [String: Any], let eV = accept["eV"] as? [String: Any]
+        else { return nil }
+        return (ev, eV, call, session, callee)
     }
 
     public enum AcceptBuildError: Error, Equatable {
