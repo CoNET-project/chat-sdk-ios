@@ -55,11 +55,14 @@ public enum BeamioVoiceV4 {
     }
     /// The failure value of a relay-key check (A1-2) for offer and accept verification.
     static let relayKeyCheckFailed = "relay_key_check_failed"
-    /// The relay-key check of one channel's `relayArmor`: a usable armor, not the recipient's own mailbox node key, and present in the
-    /// infrastructure node table (the local cache, with one on-demand refresh).
-    static func relayKeyCheckPasses(_ channel: [String: Any], recipient: String) -> Bool {
+    /// The relay-key check of one channel's `relayArmor`: a usable armor, not the recipient's own mailbox node key, not the peer's
+    /// mailbox route key from `setRoutes` when present, and present in the infrastructure node table (local cache, one on-demand refresh).
+    static func relayKeyCheckPasses(_ channel: [String: Any], recipient: String, peer: String? = nil) -> Bool {
         guard let armor = relayArmorText(channel), relayArmorFormatOK(armor) else { return false }
         if let mailbox = ownMailboxArmor(recipient), sameKey(armor, mailbox) { return false }
+        if let peer, let peerMailbox = BeamioConetChatModule.peerMailboxRouteArmor(eoa: peer), sameKey(armor, peerMailbox) {
+            return false
+        }
         return BeamioGuardianNodeWatch.relayKeyPasses(armor: armor)
     }
     /// Format of an announced relay armor: at most 8192 bytes, one public key block, no secret packets, one primary key and one usable encryption subkey.
@@ -189,8 +192,9 @@ public enum BeamioVoiceV4 {
         return signed(authCanonical(callId:call,sessionId:session,role:role,channel:channel),
                       signature:string(auth,"sig"),expected:owner)
     }
- /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
+    /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
     /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
+    /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
         guard withinSize(offer) else { return "too_large" }
         guard keys(offer, offerKeys), string(offer, "type") == "voice_call_offer_v1", number(offer, "proto") == 4
@@ -221,18 +225,25 @@ public enum BeamioVoiceV4 {
               validChannel(cV, role: "cV", call: call, session: session, owner: from, expires: expires, now: nowMs)
         else { return "channel" }
         guard signed(offerCanonical(offer), signature: string(offer, "sig"), expected: from) else { return "signature" }
-        guard relayKeyCheckPasses(cv, recipient: recipient), relayKeyCheckPasses(cV, recipient: recipient) else { return relayKeyCheckFailed }
+        // Peer mailbox = caller's `routerArmoredPublicKey` from setRoutes (when present). Blocks for at most 8 s on table refresh; not for the main thread.
+        guard relayKeyCheckPasses(cv, recipient: recipient, peer: from),
+              relayKeyCheckPasses(cV, recipient: recipient, peer: from) else { return relayKeyCheckFailed }
         return nil
     }
 
+    /// Offer verification as a failure value: `nil` means accept. `relay_key_check_failed` (A1-2) is the relay-key check of `cv`/`cV`.
+    /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyOffer(_ offer: [String: Any], recipient: String, nowMs: Int64) -> Bool {
         verifyOfferFailureCode(offer, recipient: recipient, nowMs: nowMs) == nil
     }
     /// Accept verification as a failure value: `nil` means accept. `relay_key_check_failed` (A1-2) is the relay-key check of `ev`/`eV`;
     /// every other refusal, including a signature that does not verify, carries `accept_invalid` (a silent drop for the host).
+    /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
     public static func verifyAcceptFailureCode(_ accept: [String: Any], offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
         guard let parts = acceptChannelsVerified(accept, offer: offer, recipient: recipient, nowMs: nowMs) else { return "accept_invalid" }
-        guard relayKeyCheckPasses(parts.ev, recipient: recipient), relayKeyCheckPasses(parts.eV, recipient: recipient) else {
+        // Peer mailbox = accept callee's `routerArmoredPublicKey` from setRoutes (when present).
+        guard relayKeyCheckPasses(parts.ev, recipient: recipient, peer: parts.callee),
+              relayKeyCheckPasses(parts.eV, recipient: recipient, peer: parts.callee) else {
             return relayKeyCheckFailed
         }
         // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).

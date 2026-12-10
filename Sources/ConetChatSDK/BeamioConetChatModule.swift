@@ -3832,6 +3832,20 @@ public enum BeamioConetChatModule {
 	static let receiptQueueMax = 128
 	static let receiptQueueTTL: TimeInterval = 600
 
+	/// The peer's mailbox route public key from the last `setRoutes` entry for `eoa`, when present.
+	/// Memory only; a missing route does not fail the lookup alone. Used by Voice V4 relay-key checks (B6 §3).
+	static func peerMailboxRouteArmor(eoa: String) -> String? {
+		guard let s = currentSession() else { return nil }
+		let want = normalizeAddress(eoa)
+		for entry in s.routes {
+			let addr = normalizeAddress(String(entry["eoaAddress"] as? String ?? entry["eoa"] as? String ?? ""))
+			guard addr == want else { continue }
+			let armor = entry["routerArmoredPublicKey"] as? String ?? ""
+			return armor.contains("BEGIN PGP PUBLIC KEY") ? armor : nil
+		}
+		return nil
+	}
+
 	/// `setRoutes`: a full replacement of the peers' routes. `eoa` is required and must be the session's account.
 	/// More than 256 entries, an armor over 32 KB or a non-array answers `bad_request` and changes nothing; an unusable entry is dropped alone.
 	/// Memory only; the log keeps counts. Internal for the tests.

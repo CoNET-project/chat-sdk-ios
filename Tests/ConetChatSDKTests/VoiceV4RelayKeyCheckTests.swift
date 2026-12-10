@@ -19,10 +19,23 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
     }
 
     override func tearDown() {
+        BeamioConetChatModule.setNativeGateForTests(account: nil, sessionReady: false)
         BeamioChatPgpKeychain.keyStore = defaultStore
         BeamioVoiceV4CallStage.clear()
         VoiceV4R7RelayFixture.uninstall()
         super.tearDown()
+    }
+
+    /// A stub user PGP armor that only has to pass the `BEGIN PGP PUBLIC KEY` gate on setRoutes rows.
+    private func stubUserArmor() throws -> String { try tableArmor(0) }
+
+    /// Writes one setRoutes-shaped peer row into the current session (memory only).
+    private func installPeerRoute(eoa: String, routerArmor: String) throws {
+        BeamioConetChatModule.currentSessionForTests()?.routes = [[
+            "eoaAddress": eoa.lowercased(),
+            "userPublicKeyArmored": try stubUserArmor(),
+            "routerArmoredPublicKey": routerArmor,
+        ]]
     }
 
     // MARK: - Fixtures
@@ -128,6 +141,24 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed")
     }
 
+    func testOfferRelayEqualToPeersMailboxFromSetRoutesIsRefused() throws {
+        // Caller mailbox from setRoutes equals cv relayArmor → relay_key_check_failed (B6 §3 / 第 12(2) 条).
+        let peerMailbox = try tableArmor(4)
+        BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
+        try installPeerRoute(eoa: caller, routerArmor: peerMailbox)
+        let offer = try offer(cvArmor: peerMailbox, cVArmor: try tableArmor(1))
+        XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed")
+        XCTAssertFalse(BeamioVoiceV4.verifyOffer(offer, recipient: callee, nowMs: nowMs))
+    }
+
+    func testOfferWithoutPeerRouteKeepsTableRelayAccepted() throws {
+        // No setRoutes peer entry: a table relay is still accepted (missing peer route does not fail alone).
+        BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
+        BeamioConetChatModule.currentSessionForTests()?.routes = []
+        let offer = try offer(cvArmor: try tableArmor(0), cVArmor: try tableArmor(1))
+        XCTAssertNil(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs))
+    }
+
     func testOfferRelayFormatFailuresAreCheckFailures() throws {
         let pair = try outsideArmor("relay format")
         let cases: [(String, String)] = [
@@ -155,6 +186,17 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
         let offer = try offer(cvArmor: tableArmor(0), cVArmor: tableArmor(1))
         let outside = try outsideArmor("accept relay outside table").publicArmor
         let accept = try accept(for: offer, evArmor: outside, eVArmor: try tableArmor(3))
+        XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
+    }
+
+    func testAcceptRelayEqualToPeersMailboxFromSetRoutesIsRefused() throws {
+        // Callee mailbox from setRoutes equals ev relayArmor → relay_key_check_failed when the caller verifies the accept.
+        let peerMailbox = try tableArmor(5)
+        BeamioConetChatModule.setNativeGateForTests(account: caller, sessionReady: true)
+        try installPeerRoute(eoa: callee, routerArmor: peerMailbox)
+        let offer = try offer(cvArmor: try tableArmor(0), cVArmor: try tableArmor(1))
+        let accept = try accept(for: offer, evArmor: peerMailbox, eVArmor: try tableArmor(3))
+        XCTAssertEqual(BeamioVoiceV4.verifyAcceptFailureCode(accept, offer: offer, recipient: caller, nowMs: nowMs), "relay_key_check_failed")
         XCTAssertFalse(BeamioVoiceV4.verifyAccept(accept, offer: offer, recipient: caller, nowMs: nowMs))
     }
 
