@@ -15,17 +15,17 @@ public enum BeamioVoiceV4CallStage {
 	private static var retained: [String: Int64] = [:]
 	/// callId:sessionId → lowercased account (EOA) the entry belongs to.
 	private static var owners: [String: String] = [:]
-	/// callId:sessionId → lowercased other party of the call (protocol 5A F7 sender check).
+	/// callId:sessionId → lowercased other party of the call (after-connect end sender check).
 	private static var peers: [String: String] = [:]
 	private static var retainedOrder = [String]()
 	private static let sid = try! NSRegularExpression(pattern: "^[0-9a-f]{32}$")
 	private static let maxRetained = 1000
 	private static let maxEnded = 1000
-	/// PROTOCOL-B6 §6 seed: callId:sessionId → accept ev/eV relay identifiers and their expiry (ms). Identifiers only, never keys.
+	/// Accept-relay seed: callId:sessionId → accept ev/eV relay identifiers and their expiry (ms). Identifiers only, never keys.
 	private static var acceptRelays: [String: (voice: String, video: String, callee: String, expiresAt: Int64)] = [:]
 	/// Test seam for the lookup clock. Default: wall clock.
 	internal static var clockMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
-	/// The relay seed lives 60 s, the same as the connect deadline (PROTOCOL-B6 §5.6).
+	/// The relay seed lives 60 s, the same as the connect deadline.
 	private static let acceptRelayTTLms: Int64 = 60_000
 
 	private static func key(callId: String, sessionId: String) -> String? {
@@ -54,8 +54,8 @@ public enum BeamioVoiceV4CallStage {
 		retain(callId: callId, sessionId: sessionId, expiresAt: expiresAt, owner: owner, peer: "")
 	}
 
-	/// The same record, with the other party of the call. Internal: the product call sites pass `peer`, so F7 (protocol 5A) can
-	/// check the sender. A retain without a peer refuses F7 for that call (fail closed).
+	/// The same record, with the other party of the call. Internal: the product call sites pass `peer`, so after-connect end
+	/// can check the sender. A retain without a peer refuses after-connect end for that call (fail closed).
 	static func retain(callId: String, sessionId: String, expiresAt: Int64, owner: String, peer: String) {
 		lock.lock()
 		defer { lock.unlock() }
@@ -91,7 +91,7 @@ public enum BeamioVoiceV4CallStage {
 	}
 
 	/// Retained and still preconnect (not active, not ended). Used by inbound control
-	/// admission and outbound preconnect control sends (protocol 5A).
+	/// admission and outbound preconnect control sends.
 	public static func isRetainedPreconnect(callId: String, sessionId: String, nowMs: Int64) -> Bool {
 		lock.lock()
 		defer { lock.unlock() }
@@ -105,7 +105,7 @@ public enum BeamioVoiceV4CallStage {
 		guard let k = key(callId: callId, sessionId: sessionId),
 		      let expiresAt = retained[k]
 		else { return false }
-		// An active call keeps its entry until markEnded or clear: the offer expiresAt bounds only the preconnect window (protocol 5A F7).
+		// An active call keeps its entry until markEnded or clear: the offer expiresAt bounds only the preconnect window.
 		if nowMs > expiresAt, !active.contains(k) {
 			dropRetainedLocked(k)
 			return false
@@ -148,7 +148,7 @@ public enum BeamioVoiceV4CallStage {
 	}
 
 	/// Lifecycle only: not active and not ended. Unknown ids are true for valid hex
-	/// (legacy callers). Prefer `isRetainedPreconnect` for 5A gates.
+	/// (legacy callers). Prefer `isRetainedPreconnect` for preconnect gates.
 	public static func isPreconnect(callId: String, sessionId: String) -> Bool {
 		lock.lock()
 		defer { lock.unlock() }

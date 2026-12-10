@@ -110,62 +110,117 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
     }
 
     /// Four invariants: unsigned admission must not advance signed control seq, flip active,
-    /// switch relays, or hang up. The gate is intentionally independent of FrameSequence.
+    /// switch relays, or hang up. Drives CallStage + FrameSequence; the unsigned gate stays
+    /// independent of FrameSequence (host passes `active:` from the vector).
     func testFourInvariantsHoldAcrossAccept() throws {
         let root = try loadRoot()
         let callId = try string(root, "callId")
         let sessionId = try string(root, "sessionId")
         let peerFrom = try string(root, "peerFrom")
         let now = try int64(root, "now")
+        let vectorActive = try bool(root, "active")
         let positive = try cases(root, "positive")
+        let keyHex = String(repeating: "22", count: 32)
+        let knownSigner = try XCTUnwrap(
+            BeamioNativeEthSigner.address(privateKey: [UInt8](repeating: 0x22, count: 32))
+        ).lowercased()
+        let voiceSeed = "TESTRELAY1"
+        let videoSeed = "TESTRELAY2"
+        let channelSid = String(repeating: "33", count: 16)
 
-        var signedControlSeq: Int64 = 7
-        var active = true
-        var voiceRelay = "RELAYVOICE1"
-        var videoRelay = "RELAYVIDEO1"
-        var hungUp = false
+        BeamioVoiceV4CallStage.clear()
+        BeamioVoiceV4CallStage.clockMs = { now }
+        defer {
+            BeamioVoiceV4CallStage.clear()
+            BeamioVoiceV4CallStage.clockMs = { Int64(Date().timeIntervalSince1970 * 1000) }
+        }
+        BeamioVoiceV4CallStage.retain(
+            callId: callId, sessionId: sessionId, expiresAt: now + 120_000,
+            owner: knownSigner, peer: knownSigner
+        )
+        BeamioVoiceV4CallStage.retainAcceptRelays(
+            callId: callId, sessionId: sessionId,
+            voice: voiceSeed, video: videoSeed, callee: knownSigner, nowMs: now
+        )
+        // FrameSequence peer is the EIP-191 signer (0x22…), not the vector peerFrom placeholder.
         let sequence = BeamioVoiceV4.FrameSequence(
-            callId: callId,
-            sessionId: sessionId,
-            peer: peerFrom,
-            channelSid: String(repeating: "c", count: 32),
-            direction: "incoming"
+            callId: callId, sessionId: sessionId, peer: knownSigner,
+            channelSid: channelSid, direction: "incoming"
         )
 
         for item in positive {
             let id = try string(item, "id")
-            let beforeSeq = signedControlSeq
-            let beforeActive = active
-            let beforeVoice = voiceRelay
-            let beforeVideo = videoRelay
-            let beforeHung = hungUp
+            let beforeRelays = BeamioVoiceV4CallStage.acceptRelays(
+                callId: callId, sessionId: sessionId, peer: knownSigner
+            )
             let result = BeamioVoiceV4.admitUnsignedMediaControl(
                 text: try string(item, "text"),
                 callId: callId,
                 sessionId: sessionId,
                 peerFrom: peerFrom,
-                active: active,
+                active: vectorActive,
                 nowMs: now
             )
             guard case .accepted = result else {
                 XCTFail("\(id): expected accept for invariant check")
                 continue
             }
-            // Host-side state the gate must never mutate:
-            XCTAssertEqual(signedControlSeq, beforeSeq, "\(id) noAdvanceSignedControlSeq")
-            XCTAssertEqual(active, beforeActive, "\(id) noTriggerActive")
-            XCTAssertEqual(voiceRelay, beforeVoice, "\(id) noRelaySwitch voice")
-            XCTAssertEqual(videoRelay, beforeVideo, "\(id) noRelaySwitch video")
-            XCTAssertEqual(hungUp, beforeHung, "\(id) noHangup")
-            // FrameSequence signed control window untouched (still open for first ready).
-            _ = sequence
-            XCTAssertFalse(hungUp)
-            signedControlSeq = beforeSeq
-            active = beforeActive
-            voiceRelay = beforeVoice
-            videoRelay = beforeVideo
-            hungUp = beforeHung
+            // noAdvanceSignedControlSeq — ready window still empty.
+            XCTAssertNil(sequence.readyRelays(), "\(id) noAdvanceSignedControlSeq")
+            // noTriggerActive — CallStage stays preconnect.
+            XCTAssertFalse(BeamioVoiceV4CallStage.isActive(callId: callId, sessionId: sessionId), "\(id) noTriggerActive")
+            XCTAssertTrue(BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId), "\(id) still preconnect")
+            // noRelaySwitch — accept seed unchanged.
+            let afterRelays = BeamioVoiceV4CallStage.acceptRelays(
+                callId: callId, sessionId: sessionId, peer: knownSigner
+            )
+            XCTAssertEqual(afterRelays?.voice, beforeRelays?.voice, "\(id) noRelaySwitch voice")
+            XCTAssertEqual(afterRelays?.video, beforeRelays?.video, "\(id) noRelaySwitch video")
+            XCTAssertEqual(afterRelays?.voice, voiceSeed, "\(id) seed voice")
+            XCTAssertEqual(afterRelays?.video, videoSeed, "\(id) seed video")
+            // noHangup — retain still live.
+            XCTAssertTrue(
+                BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: now),
+                "\(id) noHangup"
+            )
         }
+
+        // After unsigned admits, a matching signed ready then end still drive FrameSequence.
+        func signedReady(seq: Int64) -> [String: Any] {
+            var body: [String: Any] = [
+                "type": "voice_channel_ready_v3", "callId": callId, "sessionId": sessionId,
+                "from": knownSigner, "at": now, "seq": seq,
+                "voiceRelay": voiceSeed, "videoRelay": videoSeed,
+            ]
+            body["sig"] = BeamioNativeEthSigner.signEip191(
+                privateKeyHex: keyHex, message: BeamioVoiceV4.frameCanonical(body)!
+            )
+            return body
+        }
+        func signedEnd(seq: Int64) -> [String: Any] {
+            var body: [String: Any] = [
+                "type": "voice_end_v1", "callId": callId, "sessionId": sessionId,
+                "from": knownSigner, "at": now, "seq": seq,
+            ]
+            body["sig"] = BeamioNativeEthSigner.signEip191(
+                privateKeyHex: keyHex, message: BeamioVoiceV4.frameCanonical(body)!
+            )
+            return body
+        }
+        XCTAssertEqual(
+            sequence.admitControl(signedReady(seq: 1), channelSid: channelSid, direction: "incoming", nowMs: now),
+            .ready,
+            "signed ready after unsigned admits"
+        )
+        XCTAssertEqual(
+            sequence.readyRelays(),
+            BeamioVoiceV4.ReadyRelays(voiceRelay: voiceSeed, videoRelay: videoSeed)
+        )
+        XCTAssertEqual(
+            sequence.admitControl(signedEnd(seq: 2), channelSid: channelSid, direction: "incoming", nowMs: now),
+            .end,
+            "signed end after ready"
+        )
     }
 
     func testPliRateLimitVectors() throws {

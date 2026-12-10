@@ -189,6 +189,22 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		XCTAssertNil(prepare(offer: offer))
 	}
 
+	/// F-1: an offer that fails only the relay-key check still prepares declined / busy (A1-1).
+	/// An empty Guardian table makes the shared wire offer's relayArmor fail the check while the wire signature stays valid.
+	func testRelayKeyCheckFailureStillPreparesDeclinedAndBusy() throws {
+		VoiceV4R7RelayFixture.install([])
+		let offer = try sharedOffer()
+		let nowMs = Int64(fixedNow.timeIntervalSince1970 * 1000)
+		XCTAssertEqual(
+			BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: local, nowMs: nowMs),
+			BeamioVoiceV4.relayKeyCheckFailed
+		)
+		XCTAssertNotNil(prepare(offer: offer, reason: "declined"), "relay_key_check_failed still seals declined")
+		XCTAssertNotNil(prepare(offer: offer, reason: "busy"), "relay_key_check_failed still seals busy")
+		// Restore the infrastructure table for any later assertions in this test method.
+		VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
+	}
+
 	func testAReasonOutsideTheClosedSetPreparesNothing() throws {
 		let offer = try sharedOffer()
 		for reason in ["timeout", "", "Declined", "no_answer"] {

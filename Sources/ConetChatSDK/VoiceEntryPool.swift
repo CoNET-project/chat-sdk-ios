@@ -38,7 +38,7 @@ public protocol VoiceEntryNode {
 
 /// Entries allowed to carry the next frame. `pickIndex` counts picks in this call.
 /// Warm-up (first target × min-samples picks, or fewer than two measured): all.
-public func entryLatencyBand(
+func entryLatencyBand(
 	_ entries: [String],
 	ewma: [String: Double],
 	samples: [String: Int],
@@ -80,7 +80,7 @@ private func closeGroup(_ measured: [String], ewma: [String: Double]) -> [String
 }
 
 /// Measured entries in the band (the close group; one entry when none pairs up).
-public func entriesCloseToFastest(
+func entriesCloseToFastest(
 	_ entries: [String],
 	ewma: [String: Double],
 	samples: [String: Int]
@@ -91,7 +91,7 @@ public func entriesCloseToFastest(
 }
 
 /// Random member of `band`, not `last` when there is a choice.
-public func pickFromBand(
+func pickFromBand(
 	_ band: [String],
 	last: String?,
 	random: () -> Double = { Double.random(in: 0..<1) }
@@ -109,6 +109,7 @@ public func pickFromBand(
 /// healthy-entry picker). Synchronous so unit tests need no concurrency;
 /// hosts may wrap a network picker on a background thread.
 public final class VoiceEntryPool<N: VoiceEntryNode> {
+	private let lock = NSLock()
 	private var nodes: [N] = []
 	private var ewma: [String: Double] = [:]
 	private var samples: [String: Int] = [:]
@@ -129,15 +130,23 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		self.random = random
 	}
 
-	public var size: Int { nodes.count }
+	public var size: Int {
+		lock.lock(); defer { lock.unlock() }
+		return nodes.count
+	}
 
 	/// Entry for the next frame; never one in `exclude` (relay, mailboxes, already tried).
 	public func next(exclude: Set<String>) -> N? {
-		if nodes.filter({ !exclude.contains($0.domain()) }).count < ENTRY_POOL_MIN {
+		lock.lock()
+		let needMin = nodes.filter({ !exclude.contains($0.domain()) }).count < ENTRY_POOL_MIN
+		let needCloser = !needMin && needsCloserEntriesLocked(exclude: exclude)
+		lock.unlock()
+		if needMin {
 			refill(exclude: exclude, closer: false)
-		} else if needsCloserEntries(exclude: exclude) {
+		} else if needCloser {
 			refill(exclude: exclude, closer: true)
 		}
+		lock.lock(); defer { lock.unlock() }
 		let avail = nodes.filter { !exclude.contains($0.domain()) }
 		if avail.isEmpty { return nil }
 		let band = entryLatencyBand(avail.map { $0.domain() }, ewma: ewma, samples: samples, pickIndex: pickIndex)
@@ -149,6 +158,8 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 
 	/// One post through `domain`: its time, or a failure (the entry leaves this call's pool).
 	public func record(domain: String, ms: Double, ok: Bool) {
+		if ok, !ms.isFinite || ms < 0 { return }
+		lock.lock(); defer { lock.unlock() }
 		if !ok {
 			nodes.removeAll { $0.domain() == domain }
 			ewma.removeValue(forKey: domain)
@@ -165,15 +176,16 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		samples[domain] = (samples[domain] ?? 0) + 1
 	}
 
-	public struct Snapshot: Equatable {
-		public let domain: String
-		public let ms: Int?
-		public let samples: Int
+	struct Snapshot: Equatable {
+		let domain: String
+		let ms: Int?
+		let samples: Int
 	}
 
 	/// Diagnostics: entries in the pool with their average post time.
-	public func snapshot() -> [Snapshot] {
-		nodes.map { n in
+	func snapshot() -> [Snapshot] {
+		lock.lock(); defer { lock.unlock() }
+		return nodes.map { n in
 			Snapshot(
 				domain: n.domain(),
 				ms: ewma[n.domain()].map { Int(($0).rounded()) },
@@ -185,7 +197,8 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	/// Fewer than three measured entries close to the fastest, every candidate
 	/// measured, and the per-call budget not used up: try two more. Entries far
 	/// outside the band then leave the pool so it stays small.
-	private func needsCloserEntries(exclude: Set<String>) -> Bool {
+	/// Caller must hold `lock`.
+	private func needsCloserEntriesLocked(exclude: Set<String>) -> Bool {
 		if tried >= ENTRY_POOL_MAX_TRIED { return false }
 		let avail = nodes.filter { !exclude.contains($0.domain()) }.map { $0.domain() }
 		if avail.contains(where: { (samples[$0] ?? 0) < ENTRY_BAND_MIN_SAMPLES }) { return false }
@@ -194,10 +207,14 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	}
 
 	/// Back to the target size, or (`closer`) two more after dropping far entries.
+	/// Candidate picking runs outside the lock so a host picker that re-enters the pool cannot deadlock.
 	private func refill(exclude: Set<String>, closer: Bool) {
-		if refilling { return }
+		lock.lock()
+		if refilling {
+			lock.unlock()
+			return
+		}
 		refilling = true
-		defer { refilling = false }
 		if closer, nodes.count >= ENTRY_POOL_TARGET {
 			let close = Set(entriesCloseToFastest(nodes.map { $0.domain() }, ewma: ewma, samples: samples))
 			let far = nodes
@@ -218,8 +235,14 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		let avail = nodes.filter { !exclude.contains($0.domain()) }.count
 		let target = closer ? avail + 2 : ENTRY_POOL_TARGET
 		let want = min(target - avail, ENTRY_POOL_MAX_TRIED - tried)
-		if want <= 0 { return }
-		let fresh = pickCandidates(want, known)
+		lock.unlock()
+		let fresh = want > 0 ? pickCandidates(want, known) : []
+		lock.lock()
+		defer {
+			refilling = false
+			lock.unlock()
+		}
+		guard want > 0 else { return }
 		for n in fresh {
 			if known.contains(n.domain()) { continue }
 			nodes.append(n)

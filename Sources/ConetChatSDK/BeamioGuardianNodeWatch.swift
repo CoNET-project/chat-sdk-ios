@@ -148,7 +148,7 @@ public final class BeamioGuardianNodeWatch {
 			NSLog("[BeamioGuardian] table refused: %@", refusal)
 			return
 		}
-		// The table changed: both official RPCs must give the same storage root at the same block before anything is stored (B6 §3 ③).
+		// The table changed: both official RPCs must give the same storage root at the same block before anything is stored.
 		if !root.isEmpty, crossCheckedRoot(at: target) != root { return fail("cross-check") }
 		let nodes = rows.map(\.node)
 		let mailbox = matchMailbox(rows)
@@ -179,7 +179,9 @@ public final class BeamioGuardianNodeWatch {
 		NSLog("[BeamioGuardian] %@ failed; retry in %.0fs", what, backoff)
 	}
 
-	/// Clears the check state, in memory and the stored marks. Tests start each case from here.
+	/// Clears the check state, in memory and the stored marks.
+	/// Test-only seam kept intentionally: production never calls this; unit tests reset
+	/// the singleton between cases without a second public API.
 	func resetState() {
 		queue.sync {
 			lastPoll = .distantPast
@@ -192,14 +194,17 @@ public final class BeamioGuardianNodeWatch {
 		for key in [keyRoot, keyBlock, keyBuiltAt, keyNodeKeys] { defaults.removeObject(forKey: key) }
 	}
 
-	/// One poll, run to its end on the queue before returning. Tests drive the reader with it.
+	/// One poll, run to its end on the queue before returning.
+	/// Test-only seam kept intentionally: production never calls this; unit tests drive
+	/// a synchronous refresh without exposing a host-facing API.
 	func pollNow(reason: String) {
 		queue.sync { poll(reason: reason) }
 	}
 
-	/// Relay-key check (internal, protocol B6 §3). Is the armor's encryption-subkey keyID a qualified row of the current node table?
+	/// Relay-key check (internal). Is the armor's encryption-subkey keyID a qualified row of the current node table?
 	/// A miss refreshes the table once and waits at most 8 seconds for that refresh, then judges again. The call blocks, so it must
-	/// not run on the watcher's queue. Nothing in the SDK's offer/accept verification calls it yet.
+	/// not run on the watcher's queue. Offer/accept verification routes through `BeamioVoiceV4.offerRelayKeyCheckPasses` /
+	/// `acceptRelayKeyCheckPasses`, which call this after the format gate.
 	static func relayKeyPasses(armor: String) -> Bool {
 		guard let keyID = keyIDHex(armor: armor) else { return false }
 		if qualifiedRowExists(keyID) { return true }
@@ -218,10 +223,11 @@ public final class BeamioGuardianNodeWatch {
 		return String(fp.suffix(16))
 	}
 
-	/// A chain row is kept only when its domain is a host label and its PGP key has one usable encryption subkey whose keyID is the domain.
+	/// A chain row is kept only when its domain is a host label, the armor passes the five-item relay format check,
+	/// and its PGP key has one usable encryption subkey whose keyID is the domain.
 	static func rowQualifies(domain: String, armor: String) -> Bool {
 		let d = domain.lowercased()
-		guard isHostLabel(d), let id = keyIDHex(armor: armor) else { return false }
+		guard isHostLabel(d), BeamioVoiceV4.relayArmorFormatOK(armor), let id = keyIDHex(armor: armor) else { return false }
 		return id == d
 	}
 
@@ -294,7 +300,7 @@ public final class BeamioGuardianNodeWatch {
 		}
 	}
 
-	/// The storage root from each official RPC at `block`, or nil unless both answer the same root (B6 §3 ③ cross-check).
+	/// The storage root from each official RPC at `block`, or nil unless both answer the same root (cross-check).
 	private func crossCheckedRoot(at block: Int) -> String? {
 		guard case .value(let first) = rootFrom(rpcOn(Self.rpcs[0], "eth_getProof", [Self.contract, [], hexQuantity(block)])),
 		      case .value(let second) = rootFrom(rpcOn(Self.rpcs[1], "eth_getProof", [Self.contract, [], hexQuantity(block)])),
@@ -452,22 +458,21 @@ public final class BeamioGuardianNodeWatch {
 		return rows.first { normalizeArmor($0.armor) == route }?.node.ip
 	}
 
-	/// Decodes one GuardianNodesInfoV6 `PGP` / encodedKey field to OpenPGP armor text
-	/// (CONTRACT-V4 encodedKeyDecode / B6 §3 rule 15 / A3-15). Empty means this row alone is dropped.
-	/// ① strip whitespace ② if length mod 4 equals 1, drop the last character ③ RFC 4648 standard alphabet
-	/// strict decode (trailing `=` pad allowed; non-canonical rejected) ④ reject URL-safe `-`/`_` and other illegal cases.
+	/// Decodes one GuardianNodesInfoV6 `PGP` / encodedKey field to OpenPGP armor text.
+	/// Empty means this row alone is dropped (the rest of the table stays).
+	/// ① strip ASCII whitespace (space, tab, CR, LF) ② if length mod 4 equals 1, drop the last character
+	/// ③ after that, length must be a multiple of 4 (no auto-pad for mod 2/3) ④ RFC 4648 standard alphabet only
+	/// (trailing `=` pad allowed; URL-safe `-`/`_` and non-canonical encodings rejected).
 	static func decodeEncodedKey(_ raw: String) -> String {
-		var s = raw.components(separatedBy: .whitespacesAndNewlines).joined()
-		if s.contains("-") || s.contains("_") { return "" }
+		let asciiWS = CharacterSet(charactersIn: " \t\r\n")
+		var s = raw.unicodeScalars.filter { !asciiWS.contains($0) }.map(String.init).joined()
 		if s.count % 4 == 1 { s = String(s.dropLast()) }
-		guard !s.isEmpty else { return "" }
-		switch s.count % 4 {
-		case 0: break
-		case 2: s += "=="
-		case 3: s += "="
-		default: return ""
-		}
-		guard let data = Data(base64Encoded: s),
+		guard !s.isEmpty, s.count % 4 == 0 else { return "" }
+		guard s.unicodeScalars.allSatisfy({
+			let c = $0.value
+			return (48...57).contains(c) || (65...90).contains(c) || (97...122).contains(c) || c == 43 || c == 47 || c == 61
+		}) else { return "" }
+		guard let data = Data(base64Encoded: s), data.base64EncodedString() == s,
 		      let text = String(data: data, encoding: .utf8)
 		else { return "" }
 		return text

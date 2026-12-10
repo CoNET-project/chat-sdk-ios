@@ -51,8 +51,9 @@ extension BeamioConetChatModule {
 		      let peerFingerprint = cv["tempPgpFpr"] as? String
 		else { return nil }
 		let nowMs = Int64(now.timeIntervalSince1970 * 1000)
-		// verifyOffer also refuses an offer whose expiry has passed.
-		guard BeamioVoiceV4.verifyOffer(offer, recipient: to, nowMs: nowMs) else { return nil }
+		// Offer must verify on wire. A relay-key failure still prepares the sealed reject (A1-1 declined / busy).
+		let fail = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: to, nowMs: nowMs)
+		guard fail == nil || fail == BeamioVoiceV4.relayKeyCheckFailed else { return nil }
 
 		let verdict = BeamioCallerKeyJudge.judge(
 			callerEoa: from, localEoa: local, callId: callId, sessionId: sessionId,

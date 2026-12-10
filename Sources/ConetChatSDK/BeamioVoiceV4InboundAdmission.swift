@@ -42,7 +42,8 @@ public enum BeamioVoiceV4InboundAdmission {
 		guard let claimed = offer["from"] as? String,
 		      claimed.caseInsensitiveCompare(outerFrom) == .orderedSame
 		else { return "inner_from_mismatch" }
-		if let err = BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: localEoa, nowMs: nowMs) {
+		// Wire + closed set only. Infrastructure relay-key check runs after busy/key on a background queue.
+		if let err = BeamioVoiceV4.verifyOfferWireFailureCode(offer, recipient: localEoa, nowMs: nowMs) {
 			return err
 		}
 		if let callId = offer["callId"] as? String,
@@ -81,7 +82,7 @@ public enum BeamioVoiceV4InboundAdmission {
 		if !BeamioVoiceV4CallStage.isOwned(callId: callId, sessionId: sessionId, by: localEoa) {
 			return "session"
 		}
-		// Android VoiceV4InboundAdmission: once not preconnect (answered / active), only F7 answered-end codes apply.
+		// Android VoiceV4InboundAdmission: once not preconnect (answered / active), only after-connect end codes apply.
 		if !BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId) {
 			return admitAnsweredEnd(signal, outerFrom: outerFrom, localEoa: localEoa, callId: callId, sessionId: sessionId, nowMs: nowMs)
 		}
@@ -95,7 +96,7 @@ public enum BeamioVoiceV4InboundAdmission {
 		return "shape"
 	}
 
-	/// Protocol 5A F7 (Android `admitAnsweredEnd`): after answer, only `voice_end_v1` from the peer in window, with closed-set shape.
+	/// After-connect end gate (Android `admitAnsweredEnd`): after answer, only `voice_end_v1` from the peer in window, with closed-set shape.
 	/// Named failure codes match the shared vectors (`recipient` / `time` / `shape` / `not_preconnect`).
 	private static func admitAnsweredEnd(
 		_ signal: [String: Any],

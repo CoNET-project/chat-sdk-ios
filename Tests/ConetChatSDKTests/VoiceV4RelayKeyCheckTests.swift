@@ -161,17 +161,36 @@ final class VoiceV4RelayKeyCheckTests: XCTestCase {
 
     func testOfferRelayFormatFailuresAreCheckFailures() throws {
         let pair = try outsideArmor("relay format")
+        let noEncSubkey = try mutatedRelayArmor(id: "relayArmor-no-encryption-subkey")
+        XCTAssertFalse(BeamioVoiceV4.relayArmorFormatOK(noEncSubkey), "primary-only armor lacks an encryption subkey")
         let cases: [(String, String)] = [
             ("not a key", "plain text"),
             ("private key block", pair.privateArmor),
             ("two primary keys", joinedKeys(pair.publicArmor, try outsideArmor("relay format second").publicArmor)),
             ("over 8192 bytes", pair.publicArmor.replacingOccurrences(of: "-----BEGIN PGP PUBLIC KEY BLOCK-----\n",
                                                                        with: "-----BEGIN PGP PUBLIC KEY BLOCK-----\nComment: " + String(repeating: "a", count: 8200) + "\n")),
+            ("no encryption subkey", noEncSubkey),
         ]
         for (label, armor) in cases {
             let offer = try offer(cvArmor: armor, cVArmor: try tableArmor(1))
             XCTAssertEqual(BeamioVoiceV4.verifyOfferFailureCode(offer, recipient: callee, nowMs: nowMs), "relay_key_check_failed", label)
         }
+    }
+
+    /// `mutatedRelayArmor` for one negative row of the shared relay-announce vector.
+    private func mutatedRelayArmor(id: String) throws -> String {
+        let url = try XCTUnwrap(
+            Bundle.module.url(
+                forResource: "relay-announce",
+                withExtension: "json",
+                subdirectory: "voice-v4/vectors/wire"
+            ),
+            "bundled voice-v4/vectors/wire/relay-announce.json"
+        )
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let negative = try XCTUnwrap(root["negative"] as? [[String: Any]])
+        let row = try XCTUnwrap(negative.first { ($0["id"] as? String) == id }, id)
+        return try XCTUnwrap(row["mutatedRelayArmor"] as? String, "\(id).mutatedRelayArmor")
     }
 
     // MARK: - Accept (caller)

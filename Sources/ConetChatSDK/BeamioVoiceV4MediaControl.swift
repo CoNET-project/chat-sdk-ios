@@ -43,7 +43,7 @@ extension BeamioVoiceV4 {
         return .rejected(reason: validated.reason ?? "unknown_type")
     }
 
-    /// Pure validator aligned with `validateMediaControl` in media-codec-vectors.mjs (r15/r16).
+    /// Pure validator aligned with `validateMediaControl` in media-codec-vectors.mjs.
     static func validateUnsignedMediaControl(
         text: String,
         callId: String,
@@ -55,15 +55,15 @@ extension BeamioVoiceV4 {
         if !active { return (false, nil, "before_active") }
         let byteCount = text.utf8.count
         if byteCount > unsignedMediaControlMaxBytes { return (false, nil, "oversize") }
-        guard let data = text.data(using: .utf8),
-              let raw = try? JSONSerialization.jsonObject(with: data),
-              let obj = raw as? [String: Any],
-              !(raw is NSArray) else {
-            // Distinguish parse failure vs non-object: JSONSerialization throws → not_json;
-            // array/primitive → not_object. Vectors only cover structured rejects after parse.
-            if (try? JSONSerialization.jsonObject(with: Data(text.utf8))) == nil {
-                return (false, nil, "not_json")
-            }
+        guard let data = text.data(using: .utf8) else { return (false, nil, "not_json") }
+        let raw: Any
+        do {
+            // fragmentsAllowed: top-level primitives become not_object (not not_json).
+            raw = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        } catch {
+            return (false, nil, "not_json")
+        }
+        guard let obj = raw as? [String: Any], !(raw is NSArray) else {
             return (false, nil, "not_object")
         }
         guard let type = obj["type"] as? String, unsignedMediaControlTypes.contains(type) else {
@@ -104,35 +104,35 @@ extension BeamioVoiceV4 {
         guard let video = mediaControlSafeInt(obj["video"]), video == 2 || video == 3 else {
             return "bad_video_version"
         }
-        if let audioCodecs = obj["audioCodecs"] {
+        if let audioCodecs = obj["audioCodecs"], !(audioCodecs is NSNull) {
             guard let items = audioCodecs as? [Any] else { return "bad_audio_codecs" }
             for item in items {
                 if let bad = checkCodecItem(item, itemReason: "bad_audio_codecs_item") { return bad }
             }
         }
-        if let videoCodecs = obj["videoCodecs"] {
+        if let videoCodecs = obj["videoCodecs"], !(videoCodecs is NSNull) {
             guard let items = videoCodecs as? [Any] else { return "bad_video_codecs" }
             for item in items {
                 if let bad = checkCodecItem(item, itemReason: "bad_video_codecs_item") { return bad }
             }
         }
-        if obj.index(forKey: "opusFrameMsMax") != nil {
-            guard let v = mediaControlSafeInt(obj["opusFrameMsMax"]), [20, 40, 60].contains(v) else {
+        if let raw = obj["opusFrameMsMax"], !(raw is NSNull) {
+            guard let v = mediaControlSafeInt(raw), [20, 40, 60].contains(v) else {
                 return "bad_opus_frame_ms_max"
             }
         }
-        if obj.index(forKey: "opusBitrateMaxBps") != nil {
-            guard let v = mediaControlSafeInt(obj["opusBitrateMaxBps"]), (16_000...24_000).contains(v) else {
+        if let raw = obj["opusBitrateMaxBps"], !(raw is NSNull) {
+            guard let v = mediaControlSafeInt(raw), (16_000...24_000).contains(v) else {
                 return "bad_opus_bitrate_max"
             }
         }
-        if obj.index(forKey: "videoMaxFrag") != nil {
-            guard let v = mediaControlSafeInt(obj["videoMaxFrag"]), (1...4).contains(v) else {
+        if let raw = obj["videoMaxFrag"], !(raw is NSNull) {
+            guard let v = mediaControlSafeInt(raw), (1...4).contains(v) else {
                 return "bad_video_max_frag"
             }
         }
-        if obj.index(forKey: "videoMaxEdge") != nil {
-            guard let v = mediaControlSafeInt(obj["videoMaxEdge"]), (1...1920).contains(v) else {
+        if let raw = obj["videoMaxEdge"], !(raw is NSNull) {
+            guard let v = mediaControlSafeInt(raw), (1...1920).contains(v) else {
                 return "bad_video_max_edge"
             }
         }
@@ -145,7 +145,7 @@ extension BeamioVoiceV4 {
         guard dict["codec"] is String else { return itemReason }
         if dict.index(forKey: "frameMs") != nil { return "forbidden_codec_frame_ms" }
         if dict.index(forKey: "bitrateMaxBps") != nil { return "forbidden_codec_bitrate_max" }
-        if let fmtp = dict["fmtp"] {
+        if let fmtp = dict["fmtp"], !(fmtp is NSNull) {
             if fmtp is [Any] || !(fmtp is [String: Any]) { return "bad_fmtp" }
         }
         return nil
@@ -166,12 +166,13 @@ extension BeamioVoiceV4 {
     private static func mediaControlSafeInt(_ value: Any?) -> Int64? {
         guard let n = value as? NSNumber, CFGetTypeID(n as CFTypeRef) != CFBooleanGetTypeID(),
               n.doubleValue.rounded() == n.doubleValue,
-              n.doubleValue >= Double(Int64.min), n.doubleValue <= Double(9_007_199_254_740_991),
+              n.doubleValue >= Double(-9_007_199_254_740_991), n.doubleValue <= Double(9_007_199_254_740_991),
               let raw = Int64(n.stringValue) else { return nil }
         return raw
     }
 
-    /// PLI rate gate (§3A.3 D5): at most one accept / force_keyframe per role per 1000 ms.
+    /// PLI rate gate (§3A.3): at most one accept / force_keyframe per role per 1000 ms.
+    /// Visibility remains public pending product confirmation (needs approval).
     public final class MediaControlPliGate {
         public enum Role: String {
             case recv

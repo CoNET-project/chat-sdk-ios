@@ -55,32 +55,11 @@ enum BeamioVoiceMailboxGuard {
 		return String(data: data, encoding: .utf8)
 	}
 
-	/// Private-use sentinel: Foundation `JSONSerialization` strips U+FEFF from string values (Android `org.json` keeps it).
-	/// Protect before parse, restore after, so a BOM before standard base64 still fails the alphabet check.
-	private static let bomSentinel = "\u{E000}"
-
-	private static func protectBOM(_ text: String) -> String {
-		text.replacingOccurrences(of: "\u{FEFF}", with: bomSentinel)
-	}
-
-	private static func restoreBOMInTree(_ value: Any) -> Any {
-		if let text = value as? String {
-			return text.replacingOccurrences(of: bomSentinel, with: "\u{FEFF}")
-		}
-		if let array = value as? [Any] {
-			return array.map { restoreBOMInTree($0) }
-		}
-		if let object = value as? [String: Any] {
-			return Dictionary(uniqueKeysWithValues: object.map { ($0.key, restoreBOMInTree($0.value)) })
-		}
-		return value
-	}
-
-	/// The JSON value of `text` (an object or an array), or nil. Preserves U+FEFF inside string values.
+	/// The JSON value of `text` (an object or an array), or nil. Preserves leading U+FEFF inside
+	/// string literals (raw and `\uFEFF`), using the shared CallSignal stand-in (dynamic private-use
+	/// scalar, not a hard-coded `\u{E000}`).
 	private static func jsonValue(_ text: String) -> Any? {
-		guard let data = protectBOM(text).data(using: .utf8) else { return nil }
-		guard let parsed = try? JSONSerialization.jsonObject(with: data) else { return nil }
-		return restoreBOMInTree(parsed)
+		BeamioConetChatCallSignal.parseStrict(text)
 	}
 
 	/// ASCII space / tab / CR / LF only. Foundation's `.whitespacesAndNewlines` also strips U+FEFF, which must stay for the

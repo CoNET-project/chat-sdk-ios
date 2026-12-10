@@ -111,6 +111,23 @@ final class CallKeyListenGateTests: XCTestCase {
 		onAnnounced = nil
 	}
 
+	/// After a passing key verdict the module still runs the relay-key check on a background queue before it stores the offer.
+	/// Wait until that hop has written the inbox row (or delivered it silentBusy after a relay failure).
+	private func awaitInboxRecord(armorHash: String) {
+		let done = expectation(description: "inbox holds the offer")
+		func poll() {
+			if BeamioConetChatInboxStore.hasRecord(armorHash: armorHash) {
+				done.fulfill()
+				return
+			}
+			BeamioInboxIO.perform(generation: BeamioInboxIO.generation, { true }) { _ in
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { poll() }
+			}
+		}
+		poll()
+		wait(for: [done], timeout: 15)
+	}
+
 	private func settle(rounds: Int = 6) {
 		for _ in 0..<rounds {
 			let done = expectation(description: "inbox IO round")
@@ -171,10 +188,14 @@ final class CallKeyListenGateTests: XCTestCase {
 		recordNames(CallKeySynthetic.singleSubkeyKey())
 		var hash = ""
 		awaitVerdict { hash = routeOffer(offer) }
-		XCTAssertEqual(announced.map { $0.verdict }, ["pass_first_contact"])
+		XCTAssertEqual(announced.first?.verdict, "pass_first_contact")
 		XCTAssertEqual(announced.first?.from, caller)
-		settle()
+		awaitInboxRecord(armorHash: hash)
 		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
+		XCTAssertFalse(
+			announced.contains(where: { $0.verdict == BeamioVoiceV4.relayKeyCheckFailed }),
+			"a fixture offer with infrastructure relays must pass the relay-key check"
+		)
 	}
 
 	// MARK: - accept entry

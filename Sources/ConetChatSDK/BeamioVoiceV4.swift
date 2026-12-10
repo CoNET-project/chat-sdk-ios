@@ -22,7 +22,7 @@ public enum BeamioVoiceV4 {
     private static let readyType = "voice_channel_ready_v3"
     private static let endType = "voice_end_v1"
 
-    /// PROTOCOL-B6 §1 node identifier: upper-case host label, 1 to 63 bytes, no leading or trailing hyphen.
+    /// Relay node identifier: upper-case host label, 1 to 63 bytes, no leading or trailing hyphen.
     public static func validRelay(_ text: String?) -> Bool {
         guard let text, (1...63).contains(text.utf8.count) else { return false }
         let bytes = Array(text.utf8)
@@ -30,7 +30,7 @@ public enum BeamioVoiceV4 {
         return bytes.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || $0 == 45 }
     }
 
-    /// PROTOCOL-B6 §6 relay table verdict for one signed ready announcement. Same order and rules as the Android shell table:
+    /// Relay table verdict for one signed ready announcement. Same order and rules as the Android shell table:
     /// invalid identifiers are INVALID; a seq not above the adopted seq is STALE; while nothing is adopted yet, a seeded
     /// accept relay must match the first announcement (§5.4), otherwise INVALID; everything else is ADOPT.
     enum RelayVerdict: Equatable { case adopt, stale, invalid }
@@ -65,13 +65,20 @@ public enum BeamioVoiceV4 {
         }
         return BeamioGuardianNodeWatch.relayKeyPasses(armor: armor)
     }
-    /// Format of an announced relay armor: at most 8192 bytes, one public key block, no secret packets, one primary key and one usable encryption subkey.
+    /// Format of an announced relay armor: at most 8192 bytes, exactly one public key block, no secret packets, one primary key and one usable encryption subkey.
     static func relayArmorFormatOK(_ armor: String) -> Bool {
-        guard armor.utf8.count <= 8192, !armor.contains("PRIVATE KEY BLOCK"), armor.contains("-----BEGIN PGP PUBLIC KEY BLOCK-----"),
+        let beginPublic = "-----BEGIN PGP PUBLIC KEY BLOCK-----"
+        let endPublic = "-----END PGP PUBLIC KEY BLOCK-----"
+        let beginCount = armor.components(separatedBy: beginPublic).count - 1
+        let endCount = armor.components(separatedBy: endPublic).count - 1
+        guard armor.utf8.count <= 8192,
+              !armor.contains("PRIVATE KEY"),
+              beginCount == 1, endCount == 1,
+              armor.contains(beginPublic),
               let packets = BeamioPGPFingerprint.publicKeyPackets(armor: armor)
         else { return false }
         guard packets.filter({ $0.tag == 6 }).count == 1, packets.allSatisfy({ $0.tag != 5 && $0.tag != 7 }) else { return false }
-        return BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor) != nil
+        return BeamioPGPFingerprint.encryptionSubkeyFingerprint(armor: armor, now: BeamioGuardianNodeWatch.clock()) != nil
     }
     /// The recipient's own mailbox route key, when this device holds it.
     private static func ownMailboxArmor(_ recipient: String) -> String? {
@@ -192,10 +199,9 @@ public enum BeamioVoiceV4 {
         return signed(authCanonical(callId:call,sessionId:session,role:role,channel:channel),
                       signature:string(auth,"sig"),expected:owner)
     }
-    /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
-    /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
-    /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
-    public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+    /// Wire shape, closed set and EIP-191 only — no infrastructure relay-key check.
+    /// Safe on any queue (including the main thread). Internal for inbound admission and preconnect reject.
+    static func verifyOfferWireFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
         guard withinSize(offer) else { return "too_large" }
         guard keys(offer, offerKeys), string(offer, "type") == "voice_call_offer_v1", number(offer, "proto") == 4
         else { return "shape" }
@@ -225,9 +231,26 @@ public enum BeamioVoiceV4 {
               validChannel(cV, role: "cV", call: call, session: session, owner: from, expires: expires, now: nowMs)
         else { return "channel" }
         guard signed(offerCanonical(offer), signature: string(offer, "sig"), expected: from) else { return "signature" }
-        // Peer mailbox = caller's `routerArmoredPublicKey` from setRoutes (when present). Blocks for at most 8 s on table refresh; not for the main thread.
-        guard relayKeyCheckPasses(cv, recipient: recipient, peer: from),
-              relayKeyCheckPasses(cV, recipient: recipient, peer: from) else { return relayKeyCheckFailed }
+        return nil
+    }
+
+    /// Relay-key check of an offer's `cv`/`cV` after wire verification has passed.
+    /// Blocks for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
+    static func offerRelayKeyCheckPasses(_ offer: [String: Any], recipient: String) -> Bool {
+        guard let from = string(offer, "from"),
+              let cv = offer["cv"] as? [String: Any],
+              let cV = offer["cV"] as? [String: Any]
+        else { return false }
+        return relayKeyCheckPasses(cv, recipient: recipient, peer: from)
+            && relayKeyCheckPasses(cV, recipient: recipient, peer: from)
+    }
+
+    /// Named reject codes align with Android `VoiceV4Wire.verifyOffer` for shared admission vectors.
+    /// `nil` means accept. Wire fields and the EIP-191 sign domain are unchanged.
+    /// May block for at most 8 seconds on an on-demand infrastructure-table refresh; must not be called on the main thread.
+    public static func verifyOfferFailureCode(_ offer: [String: Any], recipient: String, nowMs: Int64) -> String? {
+        if let err = verifyOfferWireFailureCode(offer, recipient: recipient, nowMs: nowMs) { return err }
+        guard offerRelayKeyCheckPasses(offer, recipient: recipient) else { return relayKeyCheckFailed }
         return nil
     }
 
@@ -246,7 +269,7 @@ public enum BeamioVoiceV4 {
               relayKeyCheckPasses(parts.eV, recipient: recipient, peer: parts.callee) else {
             return relayKeyCheckFailed
         }
-        // PROTOCOL-B6 §6 seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
+        // Accept-relay seed: a verified accept leaves its ev/eV relay identifiers in the SDK, for the caller's first ready (seeded only to the accept's callee).
         if let voice = relayKeyID(parts.ev), let video = relayKeyID(parts.eV) {
             BeamioVoiceV4CallStage.retainAcceptRelays(callId: parts.call, sessionId: parts.session, voice: voice, video: video,
                                                       callee: parts.callee, nowMs: nowMs)
@@ -480,7 +503,7 @@ public enum BeamioVoiceV4 {
         return true
     }
 
-    /// After-connect `voice_end_v1` gate (protocol 5A F7, 2026-12-09 Peter). Handed over only when the authenticated sender is the other
+    /// After-connect `voice_end_v1` gate. Handed over only when the authenticated sender is the other
     /// party of this call (`peer`), `to` is this account, and the window holds, with the pre-connect closed set (nine keys, proto 4, no reason).
     /// The call ids are matched by the caller through the retained row. Ringing, reject and timeout are never admitted here.
     static func afterConnectEndValid(
@@ -640,7 +663,7 @@ public enum BeamioVoiceV4 {
             self.peer = peer
             self.channelSid = channelSid
             self.direction = direction
-            // PROTOCOL-B6 §6: the seed is the accept relays this SDK verified for the same call and session, and only when peer is that accept's callee (internal).
+            // The seed is the accept relays this SDK verified for the same call and session, and only when peer is that accept's callee (internal).
             if let seed = BeamioVoiceV4CallStage.acceptRelays(callId: callId, sessionId: sessionId, peer: peer) {
                 peerSeed = ReadyRelays(voiceRelay: seed.voice, videoRelay: seed.video)
             }
@@ -704,7 +727,7 @@ public enum BeamioVoiceV4 {
                 ended = true
                 return .end
             }
-            // PROTOCOL-B6 §6: only an ADOPT verdict changes the table; STALE and INVALID leave all state unchanged.
+            // Only an ADOPT verdict changes the table; STALE and INVALID leave all state unchanged.
             guard BeamioVoiceV4.relayVerdict(announceSeq: seq, adoptedSeq: accepted,
                                              voiceRelay: string(frame,"voiceRelay"), videoRelay: string(frame,"videoRelay"),
                                              seedVoice: peerSeed?.voiceRelay, seedVideo: peerSeed?.videoRelay) == .adopt else { return nil }

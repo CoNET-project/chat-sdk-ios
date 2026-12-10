@@ -3833,7 +3833,7 @@ public enum BeamioConetChatModule {
 	static let receiptQueueTTL: TimeInterval = 600
 
 	/// The peer's mailbox route public key from the last `setRoutes` entry for `eoa`, when present.
-	/// Memory only; a missing route does not fail the lookup alone. Used by Voice V4 relay-key checks (B6 §3).
+	/// Memory only; a missing route does not fail the lookup alone. Used by Voice V4 relay-key checks.
 	static func peerMailboxRouteArmor(eoa: String) -> String? {
 		guard let s = currentSession() else { return nil }
 		let want = normalizeAddress(eoa)
@@ -5342,7 +5342,7 @@ public enum BeamioConetChatModule {
 		   let offer = BeamioConetChatListenSession.jsonObject(text),
 		   offer["callId"] as? String == callId, offer["sessionId"] as? String == sessionId,
 		   offer["from"] as? String == envelope["from"] as? String,
-		   BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)),
+		   BeamioVoiceV4.verifyOfferWireFailureCode(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)) == nil,
 		   let expiresAt = (offer["expiresAt"] as? NSNumber)?.int64Value
 		{
 			BeamioVoiceV4CallStage.retain(
@@ -5361,7 +5361,7 @@ public enum BeamioConetChatModule {
 		      let offer = BeamioConetChatListenSession.jsonObject(text),
 		      offer["callId"] as? String == callId, offer["sessionId"] as? String == sessionId,
 		      offer["from"] as? String == envelope["from"] as? String,
-		      BeamioVoiceV4.verifyOffer(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+		      BeamioVoiceV4.verifyOfferWireFailureCode(offer, recipient: eoa, nowMs: Int64(Date().timeIntervalSince1970 * 1000)) == nil
 		else { return false }
 		let hash = BeamioConetChatListenSession.armorHash(armor)
 		var line = envelope
@@ -5456,8 +5456,9 @@ public enum BeamioConetChatModule {
 		)
 	}
 
-	/// The caller key judgement of an admitted offer, on a background queue. The verdict is announced first; only a passing one hands the
-	/// offer to the page. A frame that is not handed over is neither stored nor acked here.
+	/// The caller key judgement of an admitted offer, on a background queue. The verdict is announced first; only a passing one continues
+	/// to the infrastructure relay-key check (also off the main thread). A relay failure announces `relay_key_check_failed` on I-1 and
+	/// delivers the offer as silentBusy so the host can run A1-1 declined. A frame that is not handed over is neither stored nor acked here.
 	private static func judgeAdmittedOffer(
 		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String, generation gen: Int,
 		hit: BeamioConetChatCallSignal.Hit
@@ -5472,10 +5473,41 @@ public enum BeamioConetChatModule {
 			guard gen == BeamioInboxIO.generation else { return }
 			announceCallKeyVerdict(verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: createdAt)
 			guard verdict.passes else { return }
-			acceptVerifiedInbound(
-				session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
-			)
+			DispatchQueue.global(qos: .userInitiated).async {
+				let relayOk = BeamioVoiceV4.offerRelayKeyCheckPasses(hit.object, recipient: s.eoa)
+				DispatchQueue.main.async {
+					guard gen == BeamioInboxIO.generation else { return }
+					guard relayOk else {
+						announceRelayKeyCheckFailed(
+							localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from,
+							session: s, plaintext: plaintext, armorHash: armorHash, armor: armor, viaDomain: viaDomain,
+							generation: gen, hit: hit
+						)
+						return
+					}
+					acceptVerifiedInbound(
+						session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain, generation: gen, hit: hit
+					)
+				}
+			}
 		}
+	}
+
+	/// A1-1: relay-key failure after a passing key verdict. Ends the retained call, announces `relay_key_check_failed` on I-1, and
+	/// delivers the offer as silentBusy so the host can seal `declined` via I-6 without ringing.
+	private static func announceRelayKeyCheckFailed(
+		localEoa: String, callId: String, sessionId: String, from: String,
+		session s: Session, plaintext: String, armorHash: String, armor: String, viaDomain: String,
+		generation gen: Int, hit: BeamioConetChatCallSignal.Hit
+	) {
+		BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId)
+		BeamioCallKeyVerdictQueue.announce(
+			callId: callId, sessionId: sessionId, from: from, verdict: BeamioVoiceV4.relayKeyCheckFailed, to: callKeyVerdictObserver
+		)
+		acceptVerifiedInbound(
+			session: s, plaintext: plaintext, from: from, armorHash: armorHash, armor: armor, viaDomain: viaDomain,
+			generation: gen, hit: hit, silentBusy: true
+		)
 	}
 
 	/// The verdict goes to the shell with the call it is about. A verdict that does not pass ends the call here: its call stage is ended,
