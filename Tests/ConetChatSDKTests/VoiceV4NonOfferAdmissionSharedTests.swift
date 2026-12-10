@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// (item 1): the shared non-offer admission vector (Android 6b1d7af, byte copy under Resources/voice-v4/vectors/wire), read case by case
+/// (item 1): the shared non-offer admission vector (Android main, commits 2bf4041 and aed64ca, byte copy under Resources/voice-v4/vectors/wire), read case by case
 /// against the iOS gates. The bytes and the sha256 are not changed here.
 ///
 /// The known differences are listed exactly. Each listed case must still disagree, with the listed iOS result, and no other case may disagree:
@@ -21,10 +21,6 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 		"accept_bom_known_signal_control": (
 			ios: "discard=true",
 			reason: "the iOS guard applies validChatShape to the minimal voice_call_offer_v1 object (BeamioVoiceMailboxGuard.swift:117); Android keeps it. Compliant signals are not affected."
-		),
-		"reject_chat_end_after_active": (
-			ios: "accept",
-			reason: "stale row, pending the r3 vector split: since Peter 2026-12-09 (protocol 5A F7) a voice_end_v1 of an active call is handed over when the sender is the other party, the ids match, to is this account and the window holds. This row meets all four, so iOS accepts it. Remove this line when the row is split."
 		),
 	]
 
@@ -58,7 +54,7 @@ final class VoiceV4NonOfferAdmissionSharedTests: XCTestCase {
 
 	func testTheBundledVectorIsTheAndroidBytes() throws {
 		let (data, root) = try load()
-		XCTAssertEqual(digest(data), Self.expectedSHA256, "the bundled copy is the Android 6b1d7af file, byte for byte")
+		XCTAssertEqual(digest(data), Self.expectedSHA256, "the bundled copy is the Android main file (2bf4041, aed64ca), byte for byte")
 		let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
 		XCTAssertEqual(cases.count, 32)
 	}
