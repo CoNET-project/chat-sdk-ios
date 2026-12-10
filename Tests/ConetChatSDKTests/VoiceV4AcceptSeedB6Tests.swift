@@ -188,7 +188,7 @@ final class VoiceV4AcceptSeedB6Tests: XCTestCase {
         let generation = String(repeating: "a", count: 32)
         let key = keyHex
         let sign: (String) -> String? = { BeamioNativeEthSigner.signEip191(privateKeyHex: key, message: $0) }
-        return try VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAccept(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
+        return try VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV, callee: callee, generation: generation,
             currentGeneration: { generation }, createdAt: nowMs, nowMs: nowMs).get()
     }
 

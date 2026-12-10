@@ -45,7 +45,7 @@ final class VoiceV4ContractTests: XCTestCase {
             BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
         }
         let verifier = VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign)
-        let made = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+        let made = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { generation },
             createdAt: now, nowMs: now)
         let accept = try XCTUnwrap(try made.get())
@@ -62,18 +62,18 @@ final class VoiceV4ContractTests: XCTestCase {
 
         var duplicateSid = eV
         duplicateSid["sid"] = ev["sid"]
-        let collision = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: duplicateSid,
+        let collision = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: duplicateSid,
             callee: callee, generation: generation, currentGeneration: { generation },
             createdAt: now, nowMs: now)
         if case .failure(.invalidChannels) = collision {} else { XCTFail("duplicate sid accepted") }
 
         var stale = generation
-        let rejected = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+        let rejected = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         XCTAssertNoThrow(try rejected.get())
         stale = String(repeating: "b", count: 32)
-        let old = verifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+        let old = verifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         if case .failure(.staleGeneration) = old {} else { XCTFail("old generation accepted") }
@@ -84,7 +84,7 @@ final class VoiceV4ContractTests: XCTestCase {
             stale = String(repeating: "c", count: 32)
             return sign(message)
         })
-        let late = lateVerifier.buildVerifiedAccept(offer: offer, ev: ev, eV: eV,
+        let late = lateVerifier.buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV,
             callee: callee, generation: generation, currentGeneration: { stale },
             createdAt: now, nowMs: now)
         if case .failure(.staleGeneration) = late {} else { XCTFail("generation changed during signing") }

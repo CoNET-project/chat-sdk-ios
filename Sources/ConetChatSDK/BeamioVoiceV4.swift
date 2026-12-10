@@ -42,6 +42,13 @@ struct BeamioVoiceV4Verifier {
             generation: generation, currentGeneration: currentGeneration, createdAt: createdAt, nowMs: nowMs,
             sign: { message in sign(message, callee) }, watcher: watcher)
     }
+    func buildVerifiedAcceptWithSigner(offer: [String: Any], ev: [String: Any], eV: [String: Any], callee: String,
+                                       generation: String, currentGeneration: () -> String?, createdAt: Int64, nowMs: Int64)
+        -> Result<[String: Any], BeamioVoiceV4.AcceptBuildError> {
+        BeamioVoiceV4.buildVerifiedAcceptWithSignerImpl(offer: offer, ev: ev, eV: eV, callee: callee,
+            generation: generation, currentGeneration: currentGeneration, createdAt: createdAt, nowMs: nowMs,
+            sign: { message in sign(message, callee) }, watcher: watcher)
+    }
     func verifyReceivedAccept(originalOffer: [String: Any], bridgedOffer: [String: Any], accept: [String: Any],
                               localEoa: String, generation: String, currentGeneration: () -> String?, nowMs: Int64) -> Bool {
         BeamioVoiceV4.verifyReceivedAcceptImpl(originalOffer: originalOffer, bridgedOffer: bridgedOffer,
@@ -396,13 +403,13 @@ public enum BeamioVoiceV4 {
         // The accept is built only for a call whose caller key verdict passed (the listen path or the shell's entry). Otherwise it is refused
         // with the offer's own refusal, so no new refusal value is needed on this side.
         guard BeamioCallerKeyJudge.admitsAccept(localEoa: callee, offer: offer) else { return .failure(.invalidOffer) }
-        return buildVerifiedAcceptWithSigner(offer: offer, ev: ev, eV: eV, callee: callee,
+        return buildVerifiedAcceptWithSignerImpl(offer: offer, ev: ev, eV: eV, callee: callee,
             generation: generation, currentGeneration: currentGeneration, createdAt: createdAt,
             nowMs: nowMs, sign: sign, watcher: watcher)
     }
 
     /// Internal implementation used by the injected verifier for production and vector signing.
-    fileprivate static func buildVerifiedAcceptWithSigner(offer: [String: Any], ev: [String: Any], eV: [String: Any],
+    fileprivate static func buildVerifiedAcceptWithSignerImpl(offer: [String: Any], ev: [String: Any], eV: [String: Any],
                                     callee: String, generation: String,
                                     currentGeneration: () -> String?, createdAt: Int64,
                                     nowMs: Int64, sign: (String) -> String?,

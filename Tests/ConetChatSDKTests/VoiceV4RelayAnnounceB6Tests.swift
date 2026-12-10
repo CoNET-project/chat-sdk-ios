@@ -184,7 +184,7 @@ final class VoiceV4RelayAnnounceB6Tests: XCTestCase {
         let sign: (String) -> String? = {
             BeamioNativeEthSigner.signEip191(privateKeyHex: String(repeating: "22", count: 32), message: $0)
         }
-        return VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAccept(offer: inputs.offer, ev: ev ?? inputs.ev, eV: eV ?? inputs.eV,
+        return VoiceV4R7RelayFixture.verifier(nodeWatch, sign: sign).buildVerifiedAcceptWithSigner(offer: inputs.offer, ev: ev ?? inputs.ev, eV: eV ?? inputs.eV,
             callee: inputs.callee, generation: generation, currentGeneration: { generation },
             createdAt: nowMs, nowMs: nowMs)
     }
