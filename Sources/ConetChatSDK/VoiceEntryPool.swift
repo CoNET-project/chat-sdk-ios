@@ -36,6 +36,14 @@ public let ENTRY_MAX_POSTS_PER_SEC = 15
 private let ENTRY_POOL_MIN = 3
 private let EWMA_KEEP = 0.7
 
+/// C1b dynamic band floor: max(2, ceil(callPostsPerSec / 15)).
+/// Rate is the call-wide POST count in the last wall-clock second.
+func entryRateBandMinKeep(callPostsPerSec: Int) -> Int {
+	let rate = max(0, callPostsPerSec)
+	let need = Int(ceil(Double(rate) / Double(ENTRY_MAX_POSTS_PER_SEC)))
+	return max(ENTRY_BAND_MIN_KEEP, need)
+}
+
 /// Entry that carries a domain identity (IP or roster key).
 public protocol VoiceEntryNode {
 	func domain() -> String
@@ -129,6 +137,8 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	private var transportFailCount: [String: Int] = [:]
 	/// C1b: recent POST timestamps (ms) per domain for the rolling 1 s window.
 	private var recentPostMs: [String: [Int64]] = [:]
+	/// C1b: call-wide POST timestamps (ms) for the rolling 1 s window (band floor).
+	private var callPostMs: [Int64] = []
 	/// When usable entries stay below 2 after the 12-slot budget, fall back to full-table random.
 	private var fallbackRandom = false
 
@@ -192,6 +202,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		pickIndex += 1
 		guard let domain = pickFromBand(band, last: last, random: random) else { return nil }
 		last = domain
+		notePostLocked(domain: domain, nowMs: now)
 		return avail.first { $0.domain() == domain }
 	}
 
@@ -206,7 +217,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	///   `ENTRY_TRANSPORT_FAIL_DROP_AFTER` counted fails.
 	/// - Other HTTP 4xx without `businessError`: treat as business (switch only).
 	///
-	/// Every recorded attempt (success or fail) counts toward C1b's per-entry POST/s cap.
+	/// C1b POST/s counts are taken at `next` (when the uplink is chosen), not here.
 	public func record(
 		domain: String,
 		ms: Double,
@@ -219,7 +230,6 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		if ok, !ms.isFinite || ms < 0 { return }
 		lock.lock(); defer { lock.unlock() }
-		notePostLocked(domain: domain, nowMs: now)
 
 		if ok {
 			coolUntilMs.removeValue(forKey: domain)
@@ -308,6 +318,11 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		dropped.insert(domain)
 	}
 
+	private func callPostsInLastSecondLocked(nowMs: Int64) -> Int {
+		callPostMs = callPostMs.filter { nowMs - $0 < 1_000 }
+		return callPostMs.count
+	}
+
 	private func isCoolingLocked(_ domain: String, nowMs: Int64) -> Bool {
 		guard let until = coolUntilMs[domain] else { return false }
 		if nowMs >= until {
@@ -321,6 +336,8 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		var stamps = (recentPostMs[domain] ?? []).filter { nowMs - $0 < 1_000 }
 		stamps.append(nowMs)
 		recentPostMs[domain] = stamps
+		callPostMs = callPostMs.filter { nowMs - $0 < 1_000 }
+		callPostMs.append(nowMs)
 	}
 
 	private func postsInLastSecondLocked(_ domain: String, nowMs: Int64) -> Int {
@@ -337,39 +354,23 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		}
 	}
 
-	/// C1b: when band members approach or hit `ENTRY_MAX_POSTS_PER_SEC`, grow
-	/// the latency band with the next-fastest measured entries. Do not widen
-	/// the band preemptively — that would undo A-1's out-of-order reduction.
+	/// C1b: enlarge `band` so it has at least the dynamic floor
+	/// (max(2, ceil(callPosts/s / 15))), then keep expanding with the
+	/// next-fastest candidates until at least one member is still under
+	/// `ENTRY_MAX_POSTS_PER_SEC` in the last second.
 	/// Caller holds `lock`.
 	private func expandBandForRateLimitLocked(band: [String], avail: [N], nowMs: Int64) -> [String] {
 		var out = band
 		if out.isEmpty { return out }
 		let availDomains = avail.map { $0.domain() }
-		let measuredSorted = sortedByTime(
-			availDomains.filter { (samples[$0] ?? 0) >= ENTRY_BAND_MIN_SAMPLES },
-			ewma: ewma
-		)
-		// Expand only under rate pressure. Threshold: any member already at the
-		// cap, or every member at ≥ half the cap (about to saturate under 80 ms
-		// audio + video). Opus 20 ms alone (~50 POST/s) then pulls in more
-		// next-fastest until ceil(55/15)=4 members when needed.
-		let pressure = out.contains(where: { postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC })
-			|| out.allSatisfy({ postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC / 2 })
-		guard pressure else { return out }
-		let targetMinSize = max(out.count + 1, Int(ceil(55.0 / Double(ENTRY_MAX_POSTS_PER_SEC))))
-		for d in measuredSorted {
-			if out.count >= targetMinSize { break }
-			if out.contains(d) { continue }
-			if isCoolingLocked(d, nowMs: nowMs) { continue }
-			if postsInLastSecondLocked(d, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC { continue }
-			out.append(d)
+		let ordered = sortedByTime(availDomains, ewma: ewma)
+		let minKeep = entryRateBandMinKeep(callPostsPerSec: callPostsInLastSecondLocked(nowMs: nowMs))
+		while out.count < minKeep {
+			guard let next = ordered.first(where: { !out.contains($0) }) else { break }
+			out.append(next)
 		}
 		while !out.isEmpty, out.allSatisfy({ postsInLastSecondLocked($0, nowMs: nowMs) >= ENTRY_MAX_POSTS_PER_SEC }) {
-			guard let next = measuredSorted.first(where: {
-				!out.contains($0)
-					&& !isCoolingLocked($0, nowMs: nowMs)
-					&& postsInLastSecondLocked($0, nowMs: nowMs) < ENTRY_MAX_POSTS_PER_SEC
-			}) else { break }
+			guard let next = ordered.first(where: { !out.contains($0) }) else { break }
 			out.append(next)
 		}
 		return out
@@ -395,6 +396,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		guard let domain = pickFromBand(domains, last: last, random: random) else { return nil }
 		last = domain
 		pickIndex += 1
+		notePostLocked(domain: domain, nowMs: nowMs)
 		return avail.first { $0.domain() == domain }
 	}
 

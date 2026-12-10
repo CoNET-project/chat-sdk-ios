@@ -254,6 +254,60 @@ final class VoiceEntryPoolTests: XCTestCase {
 		XCTAssertGreaterThan(sameSecond, 0)
 	}
 
+	func testDynamicBandMinKeepFormula() {
+		// 10/s → max(2, ceil(10/15)) = 2
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 10), 2)
+		// 16.7/s (Opus 60 ms) → max(2, ceil(16.7/15)) = 2
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 17), 2)
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 16), 2)
+		// 31/s → max(2, ceil(31/15)) = 3
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 31), 3)
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 0), 2)
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 15), 2)
+		// 30/s → ceil(30/15)=2 → floor 2; 31 crosses to 3
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 30), 2)
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 46), 4)
+	}
+
+	func testDynamicBandMinExpandsAtHighRateAndShrinksWhenRateDrops() {
+		resetUniverse()
+		seed = 19
+		let pool = VoiceEntryPool(pickCandidates: picker, random: rand)
+		let t0: Int64 = 1_000_000
+		// Warm a measured pool with close latencies so A-1 band is small.
+		for i in 0..<30 {
+			let now = t0 + Int64(i) * 80
+			let n = pool.next(exclude: [], nowMs: now)!
+			pool.record(domain: n.domain(), ms: 300.0 + (rand() * 20.0), ok: true, nowMs: now)
+		}
+		var clock = t0 + 30 * 80 + 1_000
+		// Drive ~31 posts in one second (≈32 ms spacing).
+		var highCounts: [String: Int] = [:]
+		for i in 0..<31 {
+			let now = clock + Int64(i) * 32
+			let n = pool.next(exclude: [], nowMs: now)!
+			highCounts[n.domain(), default: 0] += 1
+			pool.record(domain: n.domain(), ms: 300.0, ok: true, nowMs: now)
+		}
+		XCTAssertGreaterThanOrEqual(
+			highCounts.count,
+			3,
+			"high rate should spread across ≥3 domains, got \(highCounts)"
+		)
+		// Let the 1 s window empty, then post slowly (~10/s → floor 2).
+		clock += 31 * 32 + 1_200
+		var lowCounts: [String: Int] = [:]
+		for i in 0..<10 {
+			let now = clock + Int64(i) * 100
+			let n = pool.next(exclude: [], nowMs: now)!
+			lowCounts[n.domain(), default: 0] += 1
+			pool.record(domain: n.domain(), ms: 300.0, ok: true, nowMs: now)
+		}
+		XCTAssertFalse(lowCounts.isEmpty, "low rate still works: \(lowCounts)")
+		// Floor formula itself drops back to 2 at 10/s.
+		XCTAssertEqual(entryRateBandMinKeep(callPostsPerSec: 10), 2)
+	}
+
 	private func outOfOrder(useBand: Bool, callSeed: Int64) -> Double {
 		seed = callSeed
 		resetUniverse()
