@@ -606,16 +606,16 @@ public final class BeamioConetChatHistoryStore {
 
 	private func readOnchainPointer() -> PointerRead {
 		guard let result = ethCall(to: registryAddress, data: Self.selGetPointer + padAddress(eoa)),
-		      result.hasPrefix("0x"), result.count == 2 + 64 * 3
+		      result.hasPrefix("0x"), result.count == 2 + 64 * 4
 		else { return .unavailable }
 		let hex = Array(result.dropFirst(2))
-		guard hex.allSatisfy({ $0.isHexDigit }) else { return .unavailable }
+		guard hex.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return .unavailable }
 		let indexWord = String(hex[0..<64])
 		func u64(_ offset: Int) -> UInt64? {
 			let digits = String(hex[offset..<offset + 64]).drop(while: { $0 == "0" })
 			return UInt64(digits.isEmpty ? "0" : String(digits), radix: 16)
 		}
-		guard let ts = u64(64), let seq = u64(128) else { return .unavailable }
+		guard let ts = u64(64), let seq = u64(128), u64(192) != nil else { return .unavailable }
 		if indexWord == String(repeating: "0", count: 64) { return .available(nil) }
 		return .available(Pointer(indexHash: "0x" + indexWord, ts: ts, seq: seq))
 	}

@@ -12,6 +12,12 @@ final class StubChatBackend: URLProtocol {
 	private static let lock = NSLock()
 	private static var uploadsByHash: [String: String] = [:]
 	private static var rpcUnavailable = false
+	private struct RpcOverride {
+		let statusCode: Int?
+		let body: Data?
+		let error: Error?
+	}
+	private static var rpcResponder: ((String) -> RpcOverride?)?
 	/// The request record for the source coverage of the log scan (SRC-8,): method and path only, never a body.
 	private static var requests: [String] = []
 
@@ -19,6 +25,7 @@ final class StubChatBackend: URLProtocol {
 		lock.lock()
 		uploadsByHash = [:]
 		rpcUnavailable = false
+		rpcResponder = nil
 		requests = []
 		lock.unlock()
 	}
@@ -33,6 +40,25 @@ final class StubChatBackend: URLProtocol {
 		lock.lock()
 		defer { lock.unlock() }
 		return rpcUnavailable
+	}
+
+	static func setRpcResponder(_ responder: ((String) -> (statusCode: Int?, body: Data?, error: Error?)?)?) {
+		lock.lock()
+		if let responder {
+			rpcResponder = { call in
+				guard let value = responder(call) else { return nil }
+				return RpcOverride(statusCode: value.statusCode, body: value.body, error: value.error)
+			}
+		} else {
+			rpcResponder = nil
+		}
+		lock.unlock()
+	}
+
+	private static func responseOverride(_ call: String) -> RpcOverride? {
+		lock.lock()
+		defer { lock.unlock() }
+		return rpcResponder?(call)
 	}
 
 	/// The requests this stub answered, as `METHOD path`, in order. Bodies are not recorded.
@@ -58,6 +84,10 @@ final class StubChatBackend: URLProtocol {
 		lock.lock()
 		defer { lock.unlock() }
 		return uploadsByHash.count
+	}
+
+	static func seedUpload(_ hash: String, image: String) {
+		store(image)
 	}
 
 	private static func store(_ image: String) {
@@ -90,7 +120,15 @@ final class StubChatBackend: URLProtocol {
 			case "/api/setChatIndexPointer":
 				break
 			case "/rpc":
-				if Self.rpcIsUnavailable() {
+				let call = ((json["params"] as? [Any])?.first as? [String: Any])?["data"] as? String ?? ""
+				if let override = Self.responseOverride(call) {
+					if let error = override.error {
+						client?.urlProtocol(self, didFailWithError: error)
+						return
+					}
+					status = override.statusCode ?? 200
+					data = override.body ?? Data()
+				} else if Self.rpcIsUnavailable() {
 					status = 503
 					data = Data()
 				} else {
@@ -143,7 +181,7 @@ final class StubChatBackend: URLProtocol {
 		let call = (params?.first as? [String: Any])?["data"] as? String ?? ""
 		let result: String
 		if call.hasPrefix("0x6bd15a9f") {
-			result = "0x" + String(repeating: "0", count: 64 * 3)
+			result = "0x" + String(repeating: "0", count: 64 * 4)
 		} else {
 			result = "0x" + String(repeating: "0", count: 64)
 		}
