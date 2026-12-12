@@ -76,7 +76,9 @@ final class OnchainPointerReadTests: XCTestCase {
 		let indexCipher = try BeamioConetChatHistoryStore.aesGcmEncrypt(key: BeamioConetChatHistoryStore.hkdf(master: master, info: "index-enc", length: 32), plaintext: json)
 		let indexHash = Keccak256.hexUtf8(indexCipher)
 		StubChatBackend.seedUpload(indexHash, image: indexCipher)
-		setPointer(pointer([indexHash, word(0), word(0), word(9)]))
+		let assembled = pointer([String(indexHash.dropFirst(2)), word(0), word(0), word(9)])
+		XCTAssertEqual(assembled.count, 258, "assembled pointer must be 258 characters")
+		setPointer(assembled)
 		guard case .available(let parsed?) = store.readOnchainPointer() else { return XCTFail("four-word pointer should be available") }
 		XCTAssertEqual(parsed.indexHash, indexHash)
 		XCTAssertEqual(parsed.ts, 0)
