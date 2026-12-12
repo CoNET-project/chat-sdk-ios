@@ -64,7 +64,7 @@ final class OnchainPointerReadTests: XCTestCase {
 
 	func testOnchainPointer258NormalHistoryRestoresRecords() throws {
 		let store = try readyStore()
-		let master = try XCTUnwrap(store.localLibraryMaster())
+		let master = try XCTUnwrap(BeamioNativeWallet.historyMaster(eoa: eoa, chainId: 224422))
 		let prev = "0x" + BeamioChatLocalCrypto.hex(BeamioConetChatHistoryStore.hkdf(master: master, info: "frag-genesis", length: 32))
 		let body = "synthetic history record"
 		let fragKey = BeamioFragmentKeys.key(master: master, seq: 0, prevCid: prev)
