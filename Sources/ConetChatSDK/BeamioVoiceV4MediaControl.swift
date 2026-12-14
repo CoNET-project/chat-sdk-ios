@@ -20,7 +20,10 @@ extension BeamioVoiceV4 {
     static let unsignedMediaControlPliGateTtlMs: Int64 = 15 * 60 * 1_000
     /// Per-call PLI rate gates used only inside `admitUnsignedMediaControl` (≤1 / call / 1000 ms).
     private static let pliAdmitLock = NSLock()
-    private static var pliGatesByCallId: [String: MediaControlPliGate] = [:]
+    /// The PLI rate gate belongs to one call session: the key is the call id together with the session id,
+    /// so an old call's end or a late callback of it cannot touch the gate of another session that reuses the call id.
+    private struct PliGateKey: Hashable { let callId: String; let sessionId: String }
+    private static var pliGatesBySession: [PliGateKey: MediaControlPliGate] = [:]
 
     /// After the call is active, admit one unsigned media-control JSON body.
     /// Naming: mirrors `admitControl` / `admitDecodedControl` for signed kind=2 frames, with
@@ -50,8 +53,9 @@ extension BeamioVoiceV4 {
             pliAdmitLock.lock()
             defer { pliAdmitLock.unlock() }
             pruneUnsignedMediaControlPliGatesLocked(nowMs: nowMs)
-            let gate = pliGatesByCallId[callId] ?? MediaControlPliGate()
-            pliGatesByCallId[callId] = gate
+            let gateKey = PliGateKey(callId: callId, sessionId: sessionId)
+            let gate = pliGatesBySession[gateKey] ?? MediaControlPliGate()
+            pliGatesBySession[gateKey] = gate
             if gate.admit(role: .recv, atMs: nowMs) == .ignore {
                 return .rejected(reason: "pli_rate_limited")
             }
@@ -59,12 +63,12 @@ extension BeamioVoiceV4 {
         return .accepted(type: type)
     }
 
-    /// Drop one call's PLI rate gate. When `nowMs` is set, also drop gates idle for
-    /// `unsignedMediaControlPliGateTtlMs` (~15 min). Called from call-end, not by hosts.
-    internal static func clearUnsignedMediaControlCall(callId: String, nowMs: Int64? = nil) {
+    /// Drop the PLI rate gate of this one call session. When `nowMs` is set, also drop gates idle for
+    /// `unsignedMediaControlPliGateTtlMs` (~15 min), which are expired whichever session owns them. Called from call-end, not by hosts.
+    internal static func clearUnsignedMediaControlCall(callId: String, sessionId: String, nowMs: Int64? = nil) {
         pliAdmitLock.lock()
         defer { pliAdmitLock.unlock() }
-        pliGatesByCallId.removeValue(forKey: callId)
+        pliGatesBySession.removeValue(forKey: PliGateKey(callId: callId, sessionId: sessionId))
         if let nowMs {
             pruneUnsignedMediaControlPliGatesLocked(nowMs: nowMs)
         }
@@ -74,16 +78,16 @@ extension BeamioVoiceV4 {
     internal static func clearAllUnsignedMediaControlCalls() {
         pliAdmitLock.lock()
         defer { pliAdmitLock.unlock() }
-        pliGatesByCallId.removeAll()
+        pliGatesBySession.removeAll()
     }
 
     /// Caller must hold `pliAdmitLock`.
     private static func pruneUnsignedMediaControlPliGatesLocked(nowMs: Int64) {
-        let stale = pliGatesByCallId.filter { _, gate in
+        let stale = pliGatesBySession.filter { _, gate in
             nowMs - gate.lastTouchMs >= unsignedMediaControlPliGateTtlMs
         }.map(\.key)
         for key in stale {
-            pliGatesByCallId.removeValue(forKey: key)
+            pliGatesBySession.removeValue(forKey: key)
         }
     }
 

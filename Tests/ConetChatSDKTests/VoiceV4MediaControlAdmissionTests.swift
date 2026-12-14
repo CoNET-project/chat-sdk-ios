@@ -347,6 +347,49 @@ final class VoiceV4MediaControlAdmissionTests: XCTestCase {
         return try XCTUnwrap(String(data: out, encoding: .utf8))
     }
 
+    func testVoiceV4MarkEndedDoesNotClearSameCallIdOtherSessionPliGate() throws {
+        BeamioVoiceV4CallStage.clear()
+        let prevClock = BeamioVoiceV4CallStage.clockMs
+        defer {
+            BeamioVoiceV4CallStage.clockMs = prevClock
+            BeamioVoiceV4CallStage.clear()
+        }
+        let root = try loadRoot()
+        let callId = try string(root, "callId")
+        let sessionA = try string(root, "sessionId")
+        let sessionB = String(repeating: "b", count: 32)
+        XCTAssertNotEqual(sessionA, sessionB)
+        let peerFrom = try string(root, "peerFrom")
+        let now = try int64(root, "now")
+        let pli = try XCTUnwrap(
+            try cases(root, "positive").first { ($0["id"] as? String) == "pli" },
+            "positive pli case"
+        )
+        let base = try string(pli, "text")
+        let textA = try rewritePliText(base, callId: callId, sessionId: sessionA, at: now)
+        let textB = try rewritePliText(base, callId: callId, sessionId: sessionB, at: now)
+        // The new session B of the same call id takes its PLI and is then rate limited.
+        guard case .accepted = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: textB, callId: callId, sessionId: sessionB, peerFrom: peerFrom, active: true, nowMs: now
+        ) else { return XCTFail("session B first PLI must accept") }
+        guard case .rejected(let r1) = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: textB, callId: callId, sessionId: sessionB, peerFrom: peerFrom, active: true, nowMs: now + 100
+        ) else { return XCTFail("session B second PLI must be rate limited") }
+        XCTAssertEqual(r1, "pli_rate_limited")
+        BeamioVoiceV4CallStage.clockMs = { now + 100 }
+        // The old session A of that call id ends, and a late end callback of A arrives again.
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callId, sessionId: sessionA)
+        BeamioConetChatModule.voiceV4MarkEnded(callId: callId, sessionId: sessionA)
+        // Session B keeps its own gate: it is still rate limited, not reset by the old session's end.
+        guard case .rejected(let r2) = BeamioVoiceV4.admitUnsignedMediaControl(
+            text: textB, callId: callId, sessionId: sessionB, peerFrom: peerFrom, active: true, nowMs: now + 100
+        ) else { return XCTFail("session B must stay rate limited after the old session ended") }
+        XCTAssertEqual(r2, "pli_rate_limited")
+        // Session B is not ended, and session A stays ended: the replay guard is unchanged.
+        XCTAssertFalse(BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionA))
+        _ = textA
+    }
+
     func testVoiceV4MarkEndedDoesNotClearOtherCallPliGate() throws {
         BeamioVoiceV4CallStage.clear()
         let prevClock = BeamioVoiceV4CallStage.clockMs

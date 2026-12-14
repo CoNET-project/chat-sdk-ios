@@ -138,7 +138,7 @@ public enum BeamioVoiceV4CallStage {
 			while ended.count > maxEnded { ended.removeFirst() }
 		}
 		lock.unlock()
-		BeamioVoiceV4.clearUnsignedMediaControlCall(callId: callId, nowMs: clockMs())
+		BeamioVoiceV4.clearUnsignedMediaControlCall(callId: callId, sessionId: sessionId, nowMs: clockMs())
 	}
 
 	/// Lifecycle only: not active and not ended. Unknown ids are true for valid hex
