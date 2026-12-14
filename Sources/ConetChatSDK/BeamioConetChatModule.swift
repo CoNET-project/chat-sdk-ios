@@ -1289,14 +1289,15 @@ public enum BeamioConetChatModule {
 		// takes it over as it is. No reconnect; the messages it holds unconfirmed
 		// are handed to the page below.
 		let seen = currentSession()
-		let attach = seen != nil && !idEoa.isEmpty && seen?.eoa == idEoa && listen.isRunning()
+		let attachCandidate = seen != nil && !idEoa.isEmpty && seen?.eoa == idEoa && listen.isRunning()
 		let s: Session
 		// The attach decision above read the session without the lock. It is checked again under the lock: if the session was replaced, destroyed
 		// or its listen stopped in between, this init does not attach to a session that is no longer the current one; it takes the replace path.
 		lock.lock()
 		let running = session?.destroyed == false ? session : nil
-		let stillAttached = attach && seen != nil && running === seen && listen.isRunning()
-		if stillAttached, let running {
+		// The final decision: every later step of this init (finishInit, the route check) uses `attach`, never the candidate above.
+		let attach = attachCandidate && seen != nil && running === seen && listen.isRunning()
+		if attach, let running {
 			lock.unlock()
 			s = running
 		} else {
