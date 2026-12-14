@@ -1288,13 +1288,18 @@ public enum BeamioConetChatModule {
 		// A listen started without the page (VoIP push) for this wallet: the page
 		// takes it over as it is. No reconnect; the messages it holds unconfirmed
 		// are handed to the page below.
-		let running = currentSession()
-		let attach = running != nil && !idEoa.isEmpty && running?.eoa == idEoa && listen.isRunning()
+		let seen = currentSession()
+		let attach = seen != nil && !idEoa.isEmpty && seen?.eoa == idEoa && listen.isRunning()
 		let s: Session
-		if attach, let running {
+		// The attach decision above read the session without the lock. It is checked again under the lock: if the session was replaced, destroyed
+		// or its listen stopped in between, this init does not attach to a session that is no longer the current one; it takes the replace path.
+		lock.lock()
+		let running = session?.destroyed == false ? session : nil
+		let stillAttached = attach && seen != nil && running === seen && listen.isRunning()
+		if stillAttached, let running {
+			lock.unlock()
 			s = running
 		} else {
-			lock.lock()
 			listen.stop()
 			session?.history?.destroy()
 			session?.history = nil
@@ -1654,9 +1659,11 @@ public enum BeamioConetChatModule {
 		s.deferAck = true
 		s.noPageWalletReady = true
 		lock.lock()
-		if session != nil {
+		if let existing = session {
 			lock.unlock()
-			return true
+			// A session that is already there is a success only for the same account. One that belongs to another account (installed by a start
+			// that ran in between) is not this account's session: the caller is told it did not start.
+			return normalizeAddress(existing.eoa) == normalizeAddress(account)
 		}
 		session = s
 		lock.unlock()
@@ -1665,14 +1672,33 @@ public enum BeamioConetChatModule {
 		prepareHistory(session: s)
 		BeamioFirstIdentityScheduler.kick(eoa: account, token: s.token)
 		BeamioOpenPgpHost.shared.ensureReady { ok in
-			guard ok, currentSession() === s else { return }
-			startListen(session: s)
+			guard currentSession() === s else { return }
+			if ok {
+				startListen(session: s)
+			} else {
+				// The warm-up failed: this start withdraws its own session (only if it is still the current one), so a later start can build a new
+				// one instead of finding this half-built session and returning at once.
+				withdrawFailedNoPageSession(s)
+			}
 		}
 		DispatchQueue.main.async {
 			pauseOwed = true
 			postIdleCheck()
 		}
 		return true
+	}
+
+	/// Removes the session of a no-page start whose warm-up failed. Only that session: if it is no longer the current one, nothing is touched.
+	private static func withdrawFailedNoPageSession(_ s: Session) {
+		lock.lock()
+		guard session === s, !s.destroyed else { lock.unlock(); return }
+		s.history?.destroy()
+		s.history = nil
+		s.localStore?.lock()
+		session = nil
+		lock.unlock()
+		NSLog("[BeamioConetChat] no-page session withdrawn: warm-up failed")
+		endHistoryWaits(forReplaced: s)
 	}
 
 	/// The session start from a phrase that a sync has just opened in memory. The key is the one the session holds
