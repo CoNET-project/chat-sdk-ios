@@ -29,6 +29,7 @@ public enum BeamioConetChatProtocol {
 		"voice.delegated",
 		"presence.query",
 		"mailbox.command",
+		MailboxProbe.capability,
 		"send.mailboxWrap",
 		"history.local.v1",
 		"history.page.v1",

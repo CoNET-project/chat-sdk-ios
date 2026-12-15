@@ -5,7 +5,7 @@ import Foundation
 /// `postSignedMailboxCommand`) is refused with `not_supported` when
 ///  - a `command` or a `type` of the message starts with `voice`, in any letter case, and is not one of the pre-connection control messages of the exact
 ///    table `allowedChatTypes` (those travel by the chat route, as `send`); or
-///  - an object of the message carries a media field (`frame`, `frameId`, `blob`, `chunk`, `chunkIndex`, `chunkCount`, `mediaKind`), whatever its name, or an
+///  - outside the checked single-image reference (see refusesChatText), an object carries a media field (`frame`, `frameId`, `blob`, `chunk`, `chunkIndex`, `chunkCount`, `mediaKind`), whatever its name, or an
 ///    allowed control message carries a `payload` or a `sid` next to it.
 /// `mailboxCommand` and `ownMailboxCommand` have no allowed name: the pre-connection control messages are chat lines, not router commands.
 enum BeamioVoiceMailboxGuard {
@@ -33,9 +33,106 @@ enum BeamioVoiceMailboxGuard {
 		refuses(object: command, allowChatTypes: false, depth: 0)
 	}
 
-	/// A chat line of `send` or `sendGroup` (its payload or body text): voice names only from the table, and no media field.
+	/// Only the ordinary single-image reference may carry its image marker. Inspect a copy without that
+	/// marker under the no-control rule, including nested strings. The original signed text is untouched.
 	static func refusesChatText(_ text: String) -> Bool {
+		if let root = jsonValue(stripLeadingBOM(text)) as? [String: Any] {
+			if chatImageDirect(root) {
+				return refuses(value: chatImageWithoutMediaKind(root), allowChatTypes: false, depth: 0)
+			}
+			if chatImageEnvelope(root), let signed = root["text"] as? String,
+			   let inner = jsonValue(stripLeadingBOM(signed)) as? [String: Any], chatImageDirect(inner) {
+				guard let data = try? JSONSerialization.data(withJSONObject: chatImageWithoutMediaKind(inner), options: [.sortedKeys]),
+				      let body = String(data: data, encoding: .utf8) else { return true }
+				var copy = root
+				copy["text"] = body
+				return refuses(value: copy, allowChatTypes: false, depth: 0)
+			}
+		}
 		return refuses(value: text, allowChatTypes: true, depth: 0)
+	}
+
+	private static let chatImageMimes: Set<String> = [
+		"jpeg", "jpg", "pjpeg", "png", "apng", "gif", "webp", "avif", "bmp", "tiff",
+		"heic", "heif", "x-icon", "vnd.microsoft.icon"
+	]
+
+	private static func chatImageDirect(_ d: [String: Any]) -> Bool {
+		guard Set(d.keys) == Set(["sendId", "from", "text", "createdAt", "fileMessage"]),
+		      (d["from"] as? String) == "me", (d["text"] as? String) == "",
+		      let sendId = d["sendId"] as? String, sendId.utf8.count == 36, UUID(uuidString: sendId) != nil,
+		      chatImagePositive(d["createdAt"]),
+		      let fm = d["fileMessage"] as? [String: Any] else { return false }
+		return chatImageFileMessage(fm)
+	}
+
+	private static func chatImageEnvelope(_ e: [String: Any]) -> Bool {
+		let required: Set<String> = ["timestamp", "from", "signMessage", "text"]
+		let keys = Set(e.keys)
+		guard keys.isSuperset(of: required), keys.isSubset(of: required.union(["_beamioPgpArmorHash"])),
+		      chatImagePositive(e["timestamp"]),
+		      let from = e["from"] as? String, chatImageHex(from, digits: 40),
+		      let sig = e["signMessage"] as? String, chatImageHex(sig, digits: 130),
+		      e["text"] is String else { return false }
+		guard let hash = e["_beamioPgpArmorHash"] else { return true }
+		return (hash as? String).map { chatImageHex($0, digits: 64) } ?? false
+	}
+
+	private static func chatImageFileMessage(_ fm: [String: Any]) -> Bool {
+		let required: Set<String> = ["type", "mediaKind", "mime", "key", "iv", "fragmentHash", "count", "sizeBytes", "name", "files"]
+		let keys = Set(fm.keys)
+		guard keys.isSuperset(of: required), keys.isSubset(of: required.union(["previewName", "width", "height"])),
+		      (fm["type"] as? String) == "file_message_v1", (fm["mediaKind"] as? String) == "image",
+		      let mime = fm["mime"] as? String, mime.hasPrefix("image/"),
+		      chatImageMimes.contains(String(mime.dropFirst(6))),
+		      let key = fm["key"] as? String, chatImageBase64(key, bytes: 32),
+		      let iv = fm["iv"] as? String, chatImageBase64(iv, bytes: 12),
+		      let fragment = fm["fragmentHash"] as? String, chatImageHex(fragment, digits: 64),
+		      chatImageSafeInt(fm["count"]) == 1,
+		      let size = chatImageSafeInt(fm["sizeBytes"]), size > 0,
+		      let name = fm["name"] as? String, chatImageName(name),
+		      let files = fm["files"] as? [Any], files.count == 1,
+		      let file = files.first as? [String: Any], Set(file.keys) == Set(["name", "sizeBytes"]),
+		      (file["name"] as? String) == name, chatImageSafeInt(file["sizeBytes"]) == size
+		else { return false }
+		if fm["previewName"] != nil, (fm["previewName"] as? String) != "." + name + ".preview.jpg" { return false }
+		let dims = [fm["width"], fm["height"]]
+		return dims.allSatisfy { $0 == nil } || dims.allSatisfy(chatImagePositive)
+	}
+
+	private static func chatImageWithoutMediaKind(_ d: [String: Any]) -> [String: Any] {
+		var copy = d
+		if var fm = d["fileMessage"] as? [String: Any] {
+			fm.removeValue(forKey: "mediaKind")
+			copy["fileMessage"] = fm
+		}
+		return copy
+	}
+
+	private static func chatImageSafeInt(_ v: Any?) -> Int? {
+		guard let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+		let d = n.doubleValue
+		guard d.rounded(.towardZero) == d, abs(d) <= 9007199254740991 else { return nil }
+		return Int(d)
+	}
+
+	private static func chatImagePositive(_ v: Any?) -> Bool {
+		return (chatImageSafeInt(v) ?? 0) > 0
+	}
+
+	private static func chatImageHex(_ s: String, digits: Int) -> Bool {
+		let b = Array(s.utf8)
+		return b.count == digits + 2 && b[0] == 0x30 && b[1] == 0x78
+			&& b.dropFirst(2).allSatisfy { ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x41 && $0 <= 0x46) || ($0 >= 0x61 && $0 <= 0x66) }
+	}
+
+	private static func chatImageBase64(_ s: String, bytes: Int) -> Bool {
+		guard let d = Data(base64Encoded: s) else { return false }
+		return d.count == bytes && d.base64EncodedString() == s
+	}
+
+	private static func chatImageName(_ s: String) -> Bool {
+		return !s.isEmpty && s != "." && s != ".." && !s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7F || $0 == "/" || $0 == "\\" }
 	}
 
 	/// Removes leading byte order marks (U+FEFF) before the JSON parse (Android).

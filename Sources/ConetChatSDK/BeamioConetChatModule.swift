@@ -1,4 +1,5 @@
 import CryptoKit
+import CoreFoundation
 import Foundation
 import Network
 
@@ -242,6 +243,7 @@ public enum BeamioConetChatModule {
 	/// The command table of the bridge: every name `handleCommand` dispatches, the retired names, the not-frozen names and the
 	/// PGP restore names. A name outside it is `unknown_command`, judged before the gate.
 	static let dispatchedCommands: Set<String> = [
+		MailboxProbe.name,
 		"ackInbound", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign", "hello", "historyAppend",
 		"historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync", "historyImportBatch",
 		"historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -258,6 +260,7 @@ public enum BeamioConetChatModule {
 	/// The reference table T: the bridge names that the command table knows. Not the spec names
 	/// (identity.provision is a spec name). A name in this table is refused by the gate, not as unknown.
 	static let noKeyCommandTable: Set<String> = [
+		MailboxProbe.name,
 		"ackInbound", "chatRouteRegister", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign",
 		"hello", "historyAppend", "historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync",
 		"historyImportBatch", "historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -349,6 +352,7 @@ public enum BeamioConetChatModule {
 		return BeamioPwaPhraseOverwrite.settlementLockPending(store: raw)
 	}
 	static let storageLockedFamilies: Set<String> = [
+		MailboxProbe.name,
 		"historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign", "walletAddress", "walletSignTypedData",
 		"walletSignMessage", "walletSendTransaction", "walletTransfer", "walletSignUserOp", "pgpRestoreEvaluate", "pgpRestore", "pgpIdentityCreate",
 	]
@@ -825,7 +829,8 @@ public enum BeamioConetChatModule {
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		// Identity replies belong to the issuing request, not the shared page event route.
 		let identityReply: WebEmit? = type == "nativeIdentityCheck" ? emit : nil
-		if identityReply == nil { self.emit = emit }
+		let isProbe = type == MailboxProbe.name
+		if identityReply == nil && !isProbe { self.emit = emit }
 		DispatchQueue.main.async {
 			self.lock.lock()
 			let account = self.session?.eoa
@@ -838,9 +843,30 @@ public enum BeamioConetChatModule {
 		// is answered here: nothing is read from the store, nothing is written, and the startup steps below do not run.
 		BeamioNativeKeySnapshot.sessionStartIfNeeded()
 		let restoreOwner = isRestoreRequest ? PGPRestoreReplyOwner.capture() : nil
+		let probeOwner = isProbe ? PGPRestoreReplyOwner.capture() : nil
+		let probeGeneration = probeOwner?.account.map { BeamioPasscodeSession.shared.generation(eoa: $0) }
+		func probeCurrent() -> Bool {
+			guard let owner = probeOwner, let account = owner.account, let session = owner.session,
+			      let generation = probeGeneration, session.ready, session.eoa.lowercased() == account,
+			      BeamioNativeAccountPointer.runAccount() == account,
+			      BeamioNativeKeySnapshot.current()?.storageLock == nil,
+			      owner.isCurrent() else { return false }
+			let passcode = BeamioPasscodeSession.shared
+			let state = passcode.appState(eoa: account)
+			return (state == .noPasscode || state == .unlocked) && passcode.generation(eoa: account) == generation
+		}
 		func answer(_ event: [String: Any]) {
 			if let restoreOwner { emitRestoreReply(event, to: restoreReply, owner: restoreOwner) }
-			else if let sink = identityReply {
+			else if let owner = probeOwner {
+				DispatchQueue.main.async {
+					MailboxProbe.deliver(event, current: {
+						guard owner.isCurrent() else { return false }
+						if let account = owner.account, let generation = probeGeneration,
+						   BeamioPasscodeSession.shared.generation(eoa: account) != generation { return false }
+						return (event["ok"] as? Bool) != true || probeCurrent()
+					}, observer: nativeObserver, sink: emit)
+				}
+			} else if let sink = identityReply {
 				let out: [String: Any] = ["action": "chatModuleEvent", "event": event]
 				DispatchQueue.main.async {
 					nativeObserver?(out)
@@ -881,7 +907,7 @@ public enum BeamioConetChatModule {
 		runStartupClearRedoOnce()
 		if clearRedoBlocks(type: type), let echo = BeamioChatRouteRegister.reqIdEcho(body["reqId"]) {
 			let event = BeamioChatRouteRegister.ackEnvelope(reqId: echo, result: nil, error: "not_ready")
-			if isRestoreRequest { answer(event) } else { emit(event) }
+			if isRestoreRequest || isProbe { answer(event) } else { emit(event) }
 			return
 		}
 		// (c): the start-up reconciliation of the import intents runs before any command reads a record (once per process).
@@ -1100,6 +1126,21 @@ public enum BeamioConetChatModule {
 			nativeAccountCreateOpen(body)
 		case "nativeRecoveryOpen":
 			nativeRecoveryOpen(body)
+		case "mailboxProbeSign":
+			guard let account = probeOwner?.account, probeCurrent() else {
+				refuse("not_ready")
+				return
+			}
+			answer(MailboxProbe.reply(body, id: echo, account: account, current: probeCurrent) { message in
+				// The existing wallet gate validates the stored key against the account
+				// and wipes it after use. Check the lease again after the store read.
+				let signed: Result<String, BeamioNativeWallet.Failure> = BeamioNativeWallet.withAccountKey(eoa: account) { key in
+					guard probeCurrent() else { return nil }
+					return BeamioNativeEthSigner.signEip191(privateKey: key, message: message)
+				}
+				guard case .success(let signature) = signed else { return nil }
+				return signature
+			})
 		case "nativeIdentityCheck":
 			// 2.6, v41 s45.5: judged by the gate like any other command (locked answers `locked`), then a yes or no
 			BeamioShellPasscodeCommands.handle(body) { answer($0) }
@@ -6524,4 +6565,70 @@ public enum BeamioConetChatModule {
 		}
 		return nil
 	}
+}
+
+enum MailboxProbe {
+    static let capability = "mailbox.probe.sign.v1"
+    static let name = "mailboxProbeSign"
+    static func reply(_ body: [String: Any], id: Any, account: String,
+                      current: () -> Bool, sign: (String) -> String?) -> [String: Any] {
+        let badRequest: [String: Any] = ["type": "ack", "reqId": id, "ok": false, "error": "bad_request"]
+        let notReady: [String: Any] = ["type": "ack", "reqId": id, "ok": false, "error": "not_ready"]
+
+        guard Set(body.keys) == ["type", "reqId", "command", "targetWallet", "timestamp"],
+              (body["type"] as? String) == name,
+              let command = body["command"] as? String,
+              command == "wallet_online_query" || command == "wallet_native_wake_query",
+              let target = body["targetWallet"] as? String,
+              isPrefixedHex(target, hexCount: 40),
+              let timestamp = safeTimestamp(body["timestamp"])
+        else { return badRequest }
+
+        guard isPrefixedHex(account, hexCount: 40), current() else { return notReady }
+
+        // command is allowlisted, account and target are strict 0x + 40 hex,
+        // timestamp is an integer: no escaping needed, key order is fixed.
+        let message = "{\"command\":\"\(command)\",\"walletAddress\":\"\(account)\",\"targetWallet\":\"\(target)\",\"timestamp\":\(timestamp)}"
+
+        guard let signature = sign(message), isPrefixedHex(signature, hexCount: 130) else {
+            return notReady
+        }
+        guard current() else { return notReady }
+
+        return ["type": "ack", "reqId": id, "ok": true,
+                "result": ["message": message, "signature": signature]]
+    }
+
+    private static func isHex(_ b: UInt8) -> Bool {
+        (b >= 0x30 && b <= 0x39) || (b >= 0x41 && b <= 0x46) || (b >= 0x61 && b <= 0x66)
+    }
+
+    // Strict ASCII: lowercase "0x" prefix followed by exactly `hexCount` hex digits.
+    private static func isPrefixedHex(_ s: String, hexCount: Int) -> Bool {
+        guard s.utf8.count == hexCount + 2 else { return false }
+        let bytes = Array(s.utf8)
+        return bytes[0] == 0x30 && bytes[1] == 0x78
+            && bytes[2...].allSatisfy(isHex)
+    }
+
+    // Positive safe integer NSNumber only; rejects CFBoolean, strings, NaN, fractions, overflow.
+    private static func safeTimestamp(_ value: Any?) -> Int64? {
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        let d = number.doubleValue
+        guard d.isFinite, d >= 1, d <= 9007199254740991, d == d.rounded(.towardZero) else {
+            return nil
+        }
+        return Int64(d)
+    }
+
+    // Re-check after the observer: it can synchronously change the account.
+    static func deliver(_ event: [String: Any], current: () -> Bool,
+                        observer: (([String: Any]) -> Void)?, sink: ([String: Any]) -> Void) {
+        guard current() else { return }
+        let envelope: [String: Any] = ["action": "chatModuleEvent", "event": event]
+        observer?(envelope)
+        guard current() else { return }
+        sink(envelope)
+    }
 }
