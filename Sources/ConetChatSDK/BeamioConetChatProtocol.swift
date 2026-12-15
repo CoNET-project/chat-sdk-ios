@@ -30,6 +30,7 @@ public enum BeamioConetChatProtocol {
 		"presence.query",
 		"mailbox.command",
 		MailboxProbe.capability,
+		ChatImageUpload.capability,
 		"send.mailboxWrap",
 		"history.local.v1",
 		"history.page.v1",

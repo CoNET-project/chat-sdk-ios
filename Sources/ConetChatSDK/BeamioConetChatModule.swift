@@ -244,6 +244,7 @@ public enum BeamioConetChatModule {
 	/// PGP restore names. A name outside it is `unknown_command`, judged before the gate.
 	static let dispatchedCommands: Set<String> = [
 		MailboxProbe.name,
+		ChatImageUpload.name,
 		"ackInbound", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign", "hello", "historyAppend",
 		"historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync", "historyImportBatch",
 		"historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -261,6 +262,7 @@ public enum BeamioConetChatModule {
 	/// (identity.provision is a spec name). A name in this table is refused by the gate, not as unknown.
 	static let noKeyCommandTable: Set<String> = [
 		MailboxProbe.name,
+		ChatImageUpload.name,
 		"ackInbound", "chatRouteRegister", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign",
 		"hello", "historyAppend", "historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync",
 		"historyImportBatch", "historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -353,6 +355,7 @@ public enum BeamioConetChatModule {
 	}
 	static let storageLockedFamilies: Set<String> = [
 		MailboxProbe.name,
+		ChatImageUpload.name,
 		"historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign", "walletAddress", "walletSignTypedData",
 		"walletSignMessage", "walletSendTransaction", "walletTransfer", "walletSignUserOp", "pgpRestoreEvaluate", "pgpRestore", "pgpIdentityCreate",
 	]
@@ -823,15 +826,21 @@ public enum BeamioConetChatModule {
 	}
 
 	/// The command with the record environment the caller passes for `shellRecordRead` and `shellRecordWrite`. `nil` is `production`.
+	public static func handleImageUpload(_ body:[String:Any], document:ChatImageDocument, emit:@escaping WebEmit) {
+		guard body["type"] as? String == ChatImageUpload.name else {return}
+		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document)
+	}
+
 	private static func dispatchCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
-	                                   dependencies: CommandDispatcher.Dependencies) {
+	                                   dependencies: CommandDispatcher.Dependencies, imageDocument:ChatImageDocument? = nil) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		// Identity replies belong to the issuing request, not the shared page event route.
 		let identityReply: WebEmit? = type == "nativeIdentityCheck" ? emit : nil
-		let isProbe = type == MailboxProbe.name
+		let isProbe = type == MailboxProbe.name || type == ChatImageUpload.name
 		if identityReply == nil && !isProbe { self.emit = emit }
 		DispatchQueue.main.async {
+			guard type != ChatImageUpload.name else { return }
 			self.lock.lock()
 			let account = self.session?.eoa
 			self.lock.unlock()
@@ -1126,6 +1135,21 @@ public enum BeamioConetChatModule {
 			nativeAccountCreateOpen(body)
 		case "nativeRecoveryOpen":
 			nativeRecoveryOpen(body)
+		case ChatImageUpload.name:
+			guard let doc = imageDocument, let account = probeOwner?.account, probeCurrent() else {
+				refuse("not_ready"); return
+			}
+			doc.process(body,account:account,current:probeCurrent,sign:{
+				guard probeCurrent() else {throw ChatImageUpload.Failure.stale}
+				let signed:Result<String,BeamioNativeWallet.Failure> = BeamioNativeWallet.withAccountKey(eoa:account) { key in
+					guard probeCurrent() else {return nil}
+					return BeamioNativeEthSigner.signEip191(privateKey:key,message:account)
+				}
+				guard case .success(let signature)=signed,probeCurrent() else {throw ChatImageUpload.Failure.failed}
+				return signature
+			},reply:{ result in
+				answer(BeamioChatRouteRegister.ackEnvelope(reqId:echo,result:result,error:result == nil ? "not_ready":nil))
+			})
 		case "mailboxProbeSign":
 			guard let account = probeOwner?.account, probeCurrent() else {
 				refuse("not_ready")
