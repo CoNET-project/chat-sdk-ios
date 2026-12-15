@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-EXPECTED_PINS_SHA256 = '75df4da750ae82039a7167104a74b3e31dc6756308940489d91862afd9c29974'  # Set only by scripts/gen-freeze-pins.py --mode repin.
+EXPECTED_PINS_SHA256 = '026f1b3aadba278f964ccc3aab025bee62ecf060d19ebf3a8a1708bb4f40edeb'  # Set only by scripts/gen-freeze-pins.py --mode repin.
 POLICY_FILES = {
     "scripts/qa-identifier-list.json": "qa_identifier_list_sha256",
     "scripts/qa-freeze-baseline.json": "baseline_sha256",
@@ -252,7 +252,7 @@ def parse_swift_decls(files):
             if owner_decl and opens > closes:
                 type_access = "public" if re.match(r"(?:public|open)\s+", stripped) else "internal"
                 owner_stack.append((owner_decl.group(2), owner_decl.group(1), depth + opens - closes, type_access))
-            if owner_stack and owner_stack[-1][1] == "enum":
+            if owner_stack and owner_stack[-1][1] == "enum" and depth == owner_stack[-1][2]:
                 case_match = re.match(r"case\s+(.+)$", stripped)
                 if case_match:
                     case_names = re.findall(r"(?:^|,)\s*([A-Za-z_][A-Za-z0-9_]*)", case_match.group(1))

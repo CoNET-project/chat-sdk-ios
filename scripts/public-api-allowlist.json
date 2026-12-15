@@ -13875,6 +13875,70 @@
       "path": "Sources/ConetChatSDK/VoiceEntryPool.swift",
       "status": "approved_addition",
       "symbol_key": "VoiceEntryPool.size"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-15T20:43:22Z",
+        "approver": "project-owner",
+        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioConetChatModule.handleImageUpload(body,String,document,emit)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-15T20:43:22Z",
+        "approver": "project-owner",
+        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+      },
+      "kind": "class",
+      "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": ".ChatImageDocument"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-15T20:43:22Z",
+        "approver": "project-owner",
+        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+      },
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": "ChatImageDocument.init"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-15T20:43:22Z",
+        "approver": "project-owner",
+        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": "ChatImageDocument.invalidate()"
     }
   ],
   "generated_by": "scripts/gen-freeze-pins.py",

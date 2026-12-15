@@ -1094,6 +1094,13 @@
       "path": "Sources/ConetChatSDK/BeamioInboundFrameRule.swift",
       "signature_hint": "armorPresent",
       "symbol": "armorPresent"
+    },
+    {
+      "kind": "func",
+      "owner": "ImageWire",
+      "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
+      "signature_hint": "urlSession(session,task,response)",
+      "symbol": "urlSession"
     }
   ],
   "rule_b_var_seams": [
