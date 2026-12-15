@@ -823,7 +823,9 @@ public enum BeamioConetChatModule {
 	                                   dependencies: CommandDispatcher.Dependencies) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
-		self.emit = emit
+		// Identity replies belong to the issuing request, not the shared page event route.
+		let identityReply: WebEmit? = type == "nativeIdentityCheck" ? emit : nil
+		if identityReply == nil { self.emit = emit }
 		DispatchQueue.main.async {
 			self.lock.lock()
 			let account = self.session?.eoa
@@ -838,7 +840,13 @@ public enum BeamioConetChatModule {
 		let restoreOwner = isRestoreRequest ? PGPRestoreReplyOwner.capture() : nil
 		func answer(_ event: [String: Any]) {
 			if let restoreOwner { emitRestoreReply(event, to: restoreReply, owner: restoreOwner) }
-			else { emitEvent(event) }
+			else if let sink = identityReply {
+				let out: [String: Any] = ["action": "chatModuleEvent", "event": event]
+				DispatchQueue.main.async {
+					nativeObserver?(out)
+					sink(out)
+				}
+			} else { emitEvent(event) }
 		}
 		func refuse(_ error: String, reason: String? = nil) {
 			gateAck(body, error: error, reason: reason, deliver: answer)
@@ -1094,7 +1102,7 @@ public enum BeamioConetChatModule {
 			nativeRecoveryOpen(body)
 		case "nativeIdentityCheck":
 			// 2.6, v41 s45.5: judged by the gate like any other command (locked answers `locked`), then a yes or no
-			BeamioShellPasscodeCommands.handle(body) { emitEvent($0) }
+			BeamioShellPasscodeCommands.handle(body) { answer($0) }
 		case "walletStatus":
 			walletStatus(body)
 		case "walletAddress":
