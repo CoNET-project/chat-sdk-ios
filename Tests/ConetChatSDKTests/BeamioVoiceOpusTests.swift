@@ -67,9 +67,12 @@ final class BeamioVoiceOpusTests: XCTestCase {
     func testOversizeContainerRejectedAndCounted() throws {
         let pipe = try BeamioVoiceOpusPipe(bitrate: 20_000)
         let raw = [UInt8](repeating: 0x42, count: 1_501)
-        XCTAssertFalse(pipe.receive(Data(raw), tickMs: 0, nowMs: 0))
+        XCTAssertFalse(pipe.receive(Data(raw), tickMs: 0, nowMs: 1_000))
         XCTAssertEqual(pipe.stats.invalid, 1)
         XCTAssertEqual(pipe.stats.overflow, 0)
+        // a refused container does not move the clock guard: a valid frame at an earlier clock is still accepted
+        let valid = try BeamioVoiceOpusPipe(bitrate: 20_000).encode(sineFrame(0))
+        XCTAssertTrue(pipe.receive(valid, tickMs: 0, nowMs: 0))
     }
 
     func testProductionPacketAboveTwoHundredBytesRejected() throws {

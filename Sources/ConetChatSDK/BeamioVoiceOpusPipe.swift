@@ -241,7 +241,6 @@ final class BeamioVoiceOpusPipe {
             stats.invalid += 1
             return false
         }
-        lastNowMs = nowMs
 
         let parsed: BeamioBopuCodec.Parsed
         do {
@@ -276,6 +275,8 @@ final class BeamioVoiceOpusPipe {
             stats.overflow += 1
             return false
         }
+        // A refused container leaves the clock guard untouched: only an accepted container advances it.
+        lastNowMs = nowMs
         let at = queue.firstIndex(where: { $0.startSamples > chunk.startSamples }) ?? queue.count
         queue.insert(chunk, at: at)
         return true
