@@ -13,7 +13,7 @@ import Foundation
 /// Single owner: use only on the call's serial media queue. A new call generation creates a new object;
 /// an old object is never reused for another generation.
 public final class BeamioVoiceOpusCallMedia {
-    public let generation: UInt64
+    let generation: UInt64
     let bitrate: Int
     private let pipe: BeamioVoiceOpusPipe
     private var lastOfferTickMs: UInt64?

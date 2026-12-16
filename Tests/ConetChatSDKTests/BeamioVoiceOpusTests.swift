@@ -168,7 +168,16 @@ final class BeamioVoiceOpusTests: XCTestCase {
         // Fifth rule (addendum-rx-buffer-2): a new frame is accepted; the OLDEST audio is dropped, not the new frame.
         XCTAssertTrue(dec.receive(ninth, tickMs: 480, nowMs: 0))
         XCTAssertEqual(dec.stats.overflow, 1, "one container dropped (the oldest)")
-        XCTAssertEqual(dec.bufferedAudioSamples, 8 * 2_880, "buffered audio held at the 480 ms capacity")
+        // Drain from outside: 24 pulls of 60 ms cover the 300 ms prebuffer and the 480 ms held; voiced = pulled - silent.
+        var voiced = 0
+        var now: Int64 = 0
+        for _ in 0..<24 {
+            let before = dec.stats.silentSamples
+            let out = try dec.pull(2_880, nowMs: now)
+            voiced += out.count - (dec.stats.silentSamples - before)
+            now += 60
+        }
+        XCTAssertEqual(voiced, 8 * 2_880, "buffered audio held at the 480 ms capacity")
     }
 
     func testBufferingReturnsZeroFramesCountedAsSilence() throws {

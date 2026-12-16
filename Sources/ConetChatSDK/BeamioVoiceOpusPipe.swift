@@ -167,8 +167,6 @@ final class BeamioVoiceOpusPipe {
     private var lastNowMs: Int64?
 
     private(set) var stats = BeamioVoiceOpusStats()
-    /// Read-only: decoded audio not yet taken plus queued audio, in samples (tests and diagnostics).
-    var bufferedAudioSamples: Int { fifo.count + queuedSamples }
 
     init(bitrate: Int = 20_000) throws {
         guard BopuK.bitrateRange.contains(bitrate) else {
