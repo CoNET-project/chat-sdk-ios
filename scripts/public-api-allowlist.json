@@ -13878,14 +13878,14 @@
     },
     {
       "approval": {
-        "approved_at": "2026-12-15T20:43:22Z",
+        "approved_at": "2026-12-16T14:52:00Z",
         "approver": "project-owner",
-        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
-        "proposal_ref": "internal approval record",
-        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
-        "quote": "approved by the project owner; see internal approval record",
-        "source_doc": "internal approval record",
-        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
       },
       "kind": "func",
       "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
@@ -13894,14 +13894,14 @@
     },
     {
       "approval": {
-        "approved_at": "2026-12-15T20:43:22Z",
+        "approved_at": "2026-12-16T14:52:00Z",
         "approver": "project-owner",
-        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
-        "proposal_ref": "internal approval record",
-        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
-        "quote": "approved by the project owner; see internal approval record",
-        "source_doc": "internal approval record",
-        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
       },
       "kind": "class",
       "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
@@ -13910,14 +13910,14 @@
     },
     {
       "approval": {
-        "approved_at": "2026-12-15T20:43:22Z",
+        "approved_at": "2026-12-16T14:52:00Z",
         "approver": "project-owner",
-        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
-        "proposal_ref": "internal approval record",
-        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
-        "quote": "approved by the project owner; see internal approval record",
-        "source_doc": "internal approval record",
-        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
       },
       "kind": "init",
       "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
@@ -13926,19 +13926,227 @@
     },
     {
       "approval": {
-        "approved_at": "2026-12-15T20:43:22Z",
+        "approved_at": "2026-12-16T14:52:00Z",
         "approver": "project-owner",
-        "decision_id": "ef052fc09071b4e56eeec30ae463ce1cbe3eda9e476cd82bd2c8bb10126a140c",
-        "proposal_ref": "internal approval record",
-        "proposal_sha256": "9cc0e4b69c3da35f2019b329c5041766e65d17cbca466fdb2c76bfeddfc430a3",
-        "quote": "approved by the project owner; see internal approval record",
-        "source_doc": "internal approval record",
-        "source_doc_sha256": "3087c1a3ba58e7cb9a093cfa235ca95c3c8c5330e734e19543531b8ff7fb04e9"
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
       },
       "kind": "func",
       "path": "Sources/ConetChatSDK/ChatImageUpload.swift",
       "status": "approved_addition",
       "symbol_key": "ChatImageDocument.invalidate()"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "class",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": ".BeamioVoiceOpusCallMedia"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.init"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.audioUsesBOPU"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.offerPCM(pcm,rate,tickMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.receive(frame,tickMs,nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.pull(samples,nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.markActive(callId,sessionId,localAddress,nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.capsDue(nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.applyPeerCaps(text,peerFrom,nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.localAudioCodecFailed(nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.frameBoundary()"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.close()"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16T14:52:00Z",
+        "approver": "project-owner",
+        "decision_id": "01a27f58-96b5-74d2-89fc-0e22c39c3037",
+        "proposal_ref": "briefs/brief-ios-r10-gate.md",
+        "proposal_sha256": "9a1e7cb6a845856d662cc457b9f7d407f21f120caff16760b7938190df43c1f3",
+        "quote": "批准将宿主/壳实际引用的公开声明补入清单（iOS 新增 Opus 13 条并核认既有 4 条及 9bfe882 解析修复…）",
+        "source_doc": "briefs/common-r10.md",
+        "source_doc_sha256": "a6093f16a7d3a0436a16aaee76723888a9bfe9c65753c0c37b5c6a55e91ff632"
+      },
+      "kind": "let",
+      "path": "Sources/ConetChatSDK/BeamioVoiceV4.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceV4.DecodedCVC2.captureMs"
     }
   ],
   "generated_by": "scripts/gen-freeze-pins.py",

@@ -13,12 +13,14 @@ import re
 import subprocess
 import sys
 
-EXPECTED_PINS_SHA256 = '026f1b3aadba278f964ccc3aab025bee62ecf060d19ebf3a8a1708bb4f40edeb'  # Set only by scripts/gen-freeze-pins.py --mode repin.
+EXPECTED_PINS_SHA256 = '5227a8cb7986b8d91d74ff5daa1a94902d67320d831a83316ff33cde5793de0a'  # Set only by scripts/gen-freeze-pins.py --mode repin.
 POLICY_FILES = {
     "scripts/qa-identifier-list.json": "qa_identifier_list_sha256",
     "scripts/qa-freeze-baseline.json": "baseline_sha256",
     "scripts/public-api-allowlist.json": "public_api_allowlist_sha256",
 }
+OPUS_ROOT = "Sources/CVoiceOpus/opus/"
+OPUS_MANIFEST = "scripts/opus-upstream-manifest.json"
 APPROVAL_FIELDS = ("decision_id", "approver", "approved_at", "quote", "source_doc",
                    "source_doc_sha256", "proposal_ref", "proposal_sha256")
 CUSTOM_HOOKS = (
@@ -277,10 +279,14 @@ def scan(files):
     second_chain_rule = re.compile(build_rules.get("B2_second_build_chain", r"(?!)"))
     forbidden_define_rule = re.compile(build_rules.get("forbidden_define", r"(?!)"))
     current_round_hooks = set(policy.get("excluded_current_round_hooks", []))
+    # Third-party libopus C sources (r10, Peter 2026-12-16 07:52 order): exempt from the QA identifier scan only when the
+    # file sha256 equals the upstream manifest entry. Anything else under OPUS_ROOT is still scanned and reported as a block.
+    opus_manifest = json.loads(files.get(OPUS_MANIFEST, b"{}").decode("utf-8")).get("files", {})
     findings = {"rule_a_comments": [], "rule_b_internal_symbols": [], "rule_b_var_seams": [],
                 "rule_c_custom_conditionals": [], "rule_r_test_reflection": [], "legacy": [],
                 "public_symbols": [], "c_argon_files": [], "active_test_ref_tokens": 0,
-                "excluded_test_ref_tokens": 0, "build_mode": [], "excluded_current_round_hook_occurrences": []}
+                "excluded_test_ref_tokens": 0, "build_mode": [], "excluded_current_round_hook_occurrences": [],
+                "opus_blocks": [], "opus_exempt_files": 0}
     decls, code_by_path, test_code, excluded_test_code = parse_swift_decls(files)
     source_code = "\n".join(code for path, (_txt, code) in code_by_path.items() if path.startswith("Sources/"))
     source_counts = Counter(re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", source_code))
@@ -323,7 +329,15 @@ def scan(files):
         text = raw.decode("utf-8", "replace")
         gate = path.startswith("Sources/") or path == "Package.swift" or path.startswith("scripts/")
         if path.startswith("Sources/") or path == "Package.swift":
-            for category, rx in old_patterns:
+            opus_exempt = False
+            if path.startswith(OPUS_ROOT):
+                rel = path[len(OPUS_ROOT):]
+                if rel in opus_manifest and opus_manifest[rel] == sha(raw):
+                    opus_exempt = True
+                    findings["opus_exempt_files"] += 1
+                else:
+                    findings["opus_blocks"].append({"path": path, "reason": "hash_mismatch" if rel in opus_manifest else "not_in_manifest"})
+            for category, rx in ([] if opus_exempt else old_patterns):
                 for m in rx.finditer(text):
                     findings["legacy"].append({"key": category + ":" + path + ":" + norm(m.group(0)),
                                                "category": category, "path": path, "token": m.group(0)})
@@ -456,6 +470,8 @@ def check(files, input_name):
         # Legacy M/Q/T/F identifiers are baseline-bound under their stable key.
         allowed = {x.get("key") for x in baseline.get("legacy", [])}
         if hit["key"] not in allowed: errors.append({"category": "legacy_" + hit["category"], "detail": hit["path"] + ":" + hit["token"]})
+    for hit in findings["opus_blocks"]:
+        errors.append({"category": "OPUS_" + hit["reason"].upper(), "detail": hit["path"]})
     for hit in findings["build_mode"]:
         errors.append({"category": hit["category"], "detail": hit["path"] + ":" + hit["token"]})
     c_files = {x["path"]: x["sha256"] for x in baseline.get("c_argon_files", [])}

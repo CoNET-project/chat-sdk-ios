@@ -10,8 +10,8 @@
   },
   "baseline_sha256": "111fe92f48106f7df2c3dead446e955e1493b10fac70d2fde719e4ae7c4ba0ff",
   "generated_by": "scripts/gen-freeze-pins.py",
-  "public_api_allowlist_count": 1255,
-  "public_api_allowlist_sha256": "9e9874057836666b76344925fb47677477412100fc291684d2c7871987102159",
+  "public_api_allowlist_count": 1268,
+  "public_api_allowlist_sha256": "4ea2a91e82491922db3e5b3ada795fbb04dd88769b9ca56457bc0d1e9b250b01",
   "qa_identifier_list_sha256": "78fb1432fc31dc5b3376577074dc10ac924c913ab993a6918600a1cc19ba0583",
   "repo": "chat-sdk-ios",
   "schema_version": 1
