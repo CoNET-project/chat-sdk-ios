@@ -115,6 +115,19 @@ final class BeamioVoiceOpusTests: XCTestCase {
         }
     }
 
+    /// CONTRACT-V4 3A.7 smoke criterion 2: CBR packet bytes must be exactly 120 / 150 / 180 at 16 / 20 / 24 kbps,
+    /// and each packet must parse to 2880 samples at 48 kHz.
+    func testCbrPacketSizesMatchSmokeCriteria() throws {
+        for (kbps, bytes) in [(16_000, 120), (20_000, 150), (24_000, 180)] {
+            let enc = try BeamioVoiceOpusPipe(bitrate: kbps)
+            for i in 0..<5 {
+                let parsed = try BeamioBopuCodec.parse([UInt8](try enc.encode(sineFrame(i))))
+                XCTAssertEqual(parsed.packets[0].count, bytes, "kbps \(kbps) frame \(i)")
+                XCTAssertEqual(BeamioVoiceOpusPipe.opusSamples(parsed.packets[0]), 2_880)
+            }
+        }
+    }
+
     func testOutOfOrderArrivalPlaysInAudioClockOrder() throws {
         let enc = try BeamioVoiceOpusPipe(bitrate: 20_000)
         var containers: [Data] = []

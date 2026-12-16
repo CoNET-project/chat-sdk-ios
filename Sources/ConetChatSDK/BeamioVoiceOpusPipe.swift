@@ -444,7 +444,7 @@ final class BeamioVoiceOpusPipe {
         return [Int16](repeating: 0, count: n)
     }
 
-    private static func opusSamples(_ packet: [UInt8]) -> Int? {
+    static func opusSamples(_ packet: [UInt8]) -> Int? {
         let r: Int32 = packet.withUnsafeBufferPointer { buf in
             cvo_packet_samples(buf.baseAddress, Int32(buf.count))
         }
