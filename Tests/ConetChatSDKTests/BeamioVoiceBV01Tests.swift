@@ -285,4 +285,38 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         }
         print("BV01_RT frames=\(frames) keyframes=\(keyframes) multiFragFrames=\(multiFragFrames) decoded=\(decoded) maxPacket=\(maxPacket)")
     }
+
+    /// Interop decode (xdec): BV01_XDEC_IN = file of 4-byte LE length + BV01 packet records.
+    /// Counts decoded pictures through the SDK receiver. Skipped when the env var is unset.
+    func testXdecDecodeOfPeerStream() throws {
+        let env = ProcessInfo.processInfo.environment
+        let data: Data
+        if let b64 = env["BV01_XDEC_B64"], let decoded = Data(base64Encoded: b64) {
+            data = decoded
+        } else if let path = env["BV01_XDEC_IN"] {
+            data = try Data(contentsOf: URL(fileURLWithPath: path))
+        } else {
+            throw XCTSkip("BV01_XDEC_IN / BV01_XDEC_B64 not set")
+        }
+        let rx = BeamioVoiceBV01VideoReceiver()
+        var off = 0
+        var packets = 0
+        var pictures = 0
+        var sizes = Set<String>()
+        while off + 4 <= data.count {
+            let n = Int(data[off]) | Int(data[off + 1]) << 8 | Int(data[off + 2]) << 16 | Int(data[off + 3]) << 24
+            off += 4
+            guard n > 0, off + n <= data.count else { break }
+            let pkt = [UInt8](data[off ..< off + n])
+            off += n
+            packets += 1
+            let out = rx.ingest(packet: pkt, callId: "xdec", direction: "peer", atMs: Int64(packets) * 33)
+            for pb in out {
+                pictures += 1
+                sizes.insert("\(CVPixelBufferGetWidth(pb))x\(CVPixelBufferGetHeight(pb))")
+            }
+        }
+        print("BV01_XDEC_IN packets=\(packets) pictures=\(pictures) sizes=\(sizes.sorted())")
+        XCTAssertGreaterThan(pictures, 0)
+    }
 }

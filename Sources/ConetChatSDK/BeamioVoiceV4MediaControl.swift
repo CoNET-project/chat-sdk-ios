@@ -343,7 +343,7 @@ extension BeamioVoiceV4 {
 // MARK: - BV01 enable and PLI builders (CONTRACT-V4 3A.3, unsigned kind=2)
 extension BeamioVoiceV4 {
     /// `voice_video_enable_v1` with `v: 3` (BV01 intent). Unsigned; sent after the call is active.
-    public static func videoEnableText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
+    static func videoEnableText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
         mediaControlJSON([
             "type": "voice_video_enable_v1", "callId": callId, "sessionId": sessionId,
             "from": from, "at": atMs, "v": 3,
@@ -351,7 +351,7 @@ extension BeamioVoiceV4 {
     }
 
     /// `voice_video_pli_v1` (keyframe request). Unsigned; the receiver rate-limits it to one per 1000 ms.
-    public static func videoPliText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
+    static func videoPliText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
         mediaControlJSON([
             "type": "voice_video_pli_v1", "callId": callId, "sessionId": sessionId,
             "from": from, "at": atMs,
