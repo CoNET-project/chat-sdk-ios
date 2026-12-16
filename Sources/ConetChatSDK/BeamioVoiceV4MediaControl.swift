@@ -311,11 +311,12 @@ extension BeamioVoiceV4 {
         sessionId: String,
         from: String,
         atMs: Int64,
-        opusReady: Bool
+        opusReady: Bool,
+        bv01: Bool = BeamioVoiceBV01.advertiseEnabled
     ) -> String {
         var audio: [[String: Any]] = [["codec": "bpcm"]]
         if opusReady { audio.insert(["codec": "opus"], at: 0) }
-        let obj: [String: Any] = [
+        var obj: [String: Any] = [
             "type": "voice_media_caps_v1",
             "callId": callId,
             "sessionId": sessionId,
@@ -327,6 +328,37 @@ extension BeamioVoiceV4 {
             "opusFrameMsMax": 60,
             "opusBitrateMaxBps": 24_000,
         ]
+        if bv01 {
+            // BV01 is announced only while the host's BV01 path is live (CONTRACT-V4 3A.3 / 3A.4).
+            obj["videoCodecs"] = [["codec": "h264"], ["codec": "bjp2"]]
+            obj["video"] = 3
+            obj["videoMaxFrag"] = BeamioVoiceBV01.maxFragCount
+            obj["videoMaxEdge"] = BeamioVoiceBV01VideoSender.edgeLadder[0]
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+}
+
+// MARK: - BV01 enable and PLI builders (CONTRACT-V4 3A.3, unsigned kind=2)
+extension BeamioVoiceV4 {
+    /// `voice_video_enable_v1` with `v: 3` (BV01 intent). Unsigned; sent after the call is active.
+    public static func videoEnableText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
+        mediaControlJSON([
+            "type": "voice_video_enable_v1", "callId": callId, "sessionId": sessionId,
+            "from": from, "at": atMs, "v": 3,
+        ])
+    }
+
+    /// `voice_video_pli_v1` (keyframe request). Unsigned; the receiver rate-limits it to one per 1000 ms.
+    public static func videoPliText(callId: String, sessionId: String, from: String, atMs: Int64) -> String {
+        mediaControlJSON([
+            "type": "voice_video_pli_v1", "callId": callId, "sessionId": sessionId,
+            "from": from, "at": atMs,
+        ])
+    }
+
+    private static func mediaControlJSON(_ obj: [String: Any]) -> String {
         let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data()
         return String(decoding: data, as: UTF8.self)
     }
