@@ -83,10 +83,11 @@
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
+        "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
       "releaseCount": 22,
-      "qaCount": 22,
+      "qaCount": 23,
       "nativeApp": {
         "platform": "ios",
         "version": "1.5.8",
@@ -212,6 +213,7 @@
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
+        "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
       "nativeApp": {
@@ -349,6 +351,7 @@
         "receipt.delivery.v1",
         "identity.first.status.v1",
         "voiceCallV4",
+        "identity.route-register.native.v1",
         "wallet.credential.v1"
       ],
       "nativeApp": {
