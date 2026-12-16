@@ -45,7 +45,8 @@ public final class BeamioVoiceBV01VideoSender {
             frameId &+= 1
             if let packets = BeamioVoiceBV01Packetizer.packetize(
                 codec: BeamioVoiceBV01.codecH264, width: w, height: h, frameId: frameId,
-                captureMs: captureMs, keyframe: out.keyframe, config: out.keyframe, frame: out.annexB
+                captureMs: captureMs, keyframe: out.keyframe, config: out.keyframe,
+                frame: out.keyframe ? BeamioVoiceH264SpsNormalizer.normalizeAnnexB(out.annexB) : out.annexB
             ) {
                 return packets
             }
