@@ -45,7 +45,7 @@ private enum BopuK {
     static let concealMaxSamples = 5_760      // 120 ms
     static let pullMaxSamples = 9_600
     static let fecGridSamples = 120           // 2.5 ms
-    static let timeMax: Int64 = 1 << 40
+    static let timeMax: Int64 = 1 << 52   // holds Unix ms (~1.8e12); tickMs x 48 samples still fits in Int64
     static let bitrateRange = 16_000...24_000 // plan: CBR 16–24 kbps, default 20 kbps
 }
 
