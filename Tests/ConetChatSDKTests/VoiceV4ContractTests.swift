@@ -183,7 +183,7 @@ final class VoiceV4ContractTests: XCTestCase {
                 peer: peer, channelSid: sid, direction: "incoming")
             func decoded(_ sequence: UInt32, sid value: String = sid) -> BeamioVoiceV4.DecodedCVC2 {
                 BeamioVoiceV4.DecodedCVC2(sid: value, channel: "ev", kind: 0, role: 0,
-                                          sequence: sequence, payload: Data())
+                                          sequence: sequence, captureMs: 0, payload: Data())
             }
             for sequence in accepted {
                 XCTAssertTrue(media.admit(sequence), "setup: \(id)")
@@ -201,7 +201,7 @@ final class VoiceV4ContractTests: XCTestCase {
                 var payload = body
                 if !validSignature { payload["sig"] = "0x" + String(repeating: "0", count: 130) }
                 return BeamioVoiceV4.DecodedCVC2(sid: sid, channel: "ev", kind: 2, role: 0,
-                    sequence: sequence, payload: try JSONSerialization.data(withJSONObject: payload))
+                    sequence: sequence, captureMs: 0, payload: try JSONSerialization.data(withJSONObject: payload))
             }
             if id == "invalid-high-no-advance" {
                 XCTAssertFalse(gate.admitDecodedMedia(decoded(candidate, sid: String(repeating: "4", count: 32))), id)
@@ -389,13 +389,13 @@ final class VoiceV4ContractTests: XCTestCase {
             body["sig"] = validSignature ? try XCTUnwrap(BeamioNativeEthSigner.signEip191(
                 privateKeyHex: String(repeating: "11", count: 32), message: try XCTUnwrap(BeamioVoiceV4.frameCanonical(body)))) :
                 "0x" + String(repeating: "0", count: 130)
-            return BeamioVoiceV4.DecodedCVC2(sid: sid, channel: "ev", kind: 2, role: 0, sequence: headerSeq,
+            return BeamioVoiceV4.DecodedCVC2(sid: sid, channel: "ev", kind: 2, role: 0, sequence: headerSeq, captureMs: 0,
                 payload: try JSONSerialization.data(withJSONObject: body))
         }
         let badReady = try packet("voice_channel_ready_v3", controlSeq: 1, headerSeq: 0, validSignature: false)
         let ready = try packet("voice_channel_ready_v3", controlSeq: 1, headerSeq: 0, validSignature: true)
         let wrongSidReady = BeamioVoiceV4.DecodedCVC2(sid: String(repeating: "4", count: 32), channel: "eV",
-            kind: ready.kind, role: ready.role, sequence: ready.sequence, payload: ready.payload)
+            kind: ready.kind, role: ready.role, sequence: ready.sequence, captureMs: ready.captureMs, payload: ready.payload)
         let repeatedHeader = try packet("voice_end_v1", controlSeq: 2, headerSeq: 0, validSignature: true)
         let end = try packet("voice_end_v1", controlSeq: 2, headerSeq: 1, validSignature: true)
         XCTAssertNil(gate.admitDecodedControl(badReady, channelSid: sid, direction: "incoming", nowMs: 1_796_256_002_001))

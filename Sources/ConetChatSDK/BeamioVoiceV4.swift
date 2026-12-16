@@ -639,6 +639,8 @@ public enum BeamioVoiceV4 {
         public let kind: UInt8
         public let role: UInt8
         public let sequence: UInt32
+        /// Authenticated audio time: CVC2 plaintext header bytes 8-15, big-endian (covered by the GCM tag).
+        public let captureMs: UInt64
         public let payload: Data
     }
     private static func hexBytes(_ text: String) -> Data? {
@@ -695,11 +697,12 @@ public enum BeamioVoiceV4 {
               plain[22] == 0, plain[23] == 1 else { return nil }
         let seq = plain[4..<8].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         guard seq < UInt32.max else { return nil }
+        let captureMs = plain[8..<16].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         let payloadLength = plain[24..<28].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         guard payloadLength <= 8904, Int(payloadLength) <= plain.count - 28 else { return nil }
         let end = 28 + Int(payloadLength)
         guard plain[end...].allSatisfy({ $0 == 0 }) else { return nil }
-        return DecodedCVC2(sid: sid, channel: channel, kind: plain[1], role: plain[2], sequence: seq,
+        return DecodedCVC2(sid: sid, channel: channel, kind: plain[1], role: plain[2], sequence: seq, captureMs: captureMs,
                            payload: plain.subdata(in: 28..<end))
     }
     /// Reads only a valid decrypted 24-byte media header. The CVC2 outer chunk has no sequence field.
