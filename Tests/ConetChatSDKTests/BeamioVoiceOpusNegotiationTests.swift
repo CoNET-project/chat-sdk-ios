@@ -46,6 +46,14 @@ final class BeamioVoiceOpusNegotiationTests: XCTestCase {
         XCTAssertNil(m.capsDue(nowMs: 10_000))
     }
 
+    // Legacy `timestamp` is read when `at` is absent; a caps with no time field is rejected.
+    func testLegacyTimestampFieldIsAcceptedAndMissingTimeRejected() throws {
+        let m = try activeMedia()
+        XCTAssertNotNil(m.applyPeerCaps(caps(["timestamp": 1_000], drop: ["at"]), peerFrom: peer, nowMs: 1_000))
+        let n = try activeMedia()
+        XCTAssertNil(n.applyPeerCaps(caps(drop: ["at"]), peerFrom: peer, nowMs: 1_000))
+    }
+
     // Local caps text is a valid caps for the peer: it lists opus while ready, and video stays legacy.
     func testLocalCapsTextListsOpusAndStaysLegacyVideo() throws {
         let m = try activeMedia()

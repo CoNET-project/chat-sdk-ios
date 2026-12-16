@@ -129,7 +129,8 @@ extension BeamioVoiceV4 {
             return (false, nil, "bad_from")
         }
         if let peerFrom, from != peerFrom { return (false, nil, "from_not_peer") }
-        guard let at = mediaControlSafeInt(obj["at"]) else { return (false, nil, "bad_at") }
+        // `at` is the contract field. The legacy `timestamp` field is read only when `at` is absent (r2 compatibility).
+        guard let at = mediaControlSafeInt(obj["at"] ?? obj["timestamp"]) else { return (false, nil, "bad_at") }
         let clock = nowMs ?? at
         if at < clock - framePastToleranceMs || at > clock + frameFutureToleranceMs {
             return (false, nil, "at_stale")
