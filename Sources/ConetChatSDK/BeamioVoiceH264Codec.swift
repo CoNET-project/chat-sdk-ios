@@ -69,6 +69,8 @@ final class BeamioVoiceH264Encoder {
         case sessionCreate(OSStatus)
         case encodeFrame(OSStatus)
         case noOutput
+        case propertyRejected(String, OSStatus)
+        case profileNotBaseline(UInt8)
     }
 
     let width: Int
@@ -99,17 +101,26 @@ final class BeamioVoiceH264Encoder {
             refcon: refcon, compressionSessionOut: &created
         )
         guard status == noErr, let s = created else { throw EncodeError.sessionCreate(status) }
+        // Every property must be accepted: a rejected setting never passes silently.
+        do {
+            try Self.setChecked(s, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue, "RealTime")
+            try Self.setChecked(s, kVTCompressionPropertyKey_ProfileLevel,
+                                kVTProfileLevel_H264_Baseline_AutoLevel, "ProfileLevel")
+            try Self.setChecked(s, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse,
+                                "AllowFrameReordering")
+            try Self.setChecked(s, kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps),
+                                "ExpectedFrameRate")
+            try Self.setChecked(s, kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: bitrateBps),
+                                "AverageBitRate")
+            try Self.setChecked(s, kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
+                                NSNumber(value: keyframeIntervalSec), "MaxKeyFrameIntervalDuration")
+            try Self.setChecked(s, kVTCompressionPropertyKey_MaxKeyFrameInterval,
+                                NSNumber(value: Int(Double(fps) * keyframeIntervalSec)), "MaxKeyFrameInterval")
+        } catch {
+            VTCompressionSessionInvalidate(s)
+            throw error
+        }
         session = s
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel,
-                             value: kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel)
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
-                             value: NSNumber(value: keyframeIntervalSec))
-        VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                             value: NSNumber(value: Int(Double(fps) * keyframeIntervalSec)))
         VTCompressionSessionPrepareToEncodeFrames(s)
     }
 
@@ -135,8 +146,33 @@ final class BeamioVoiceH264Encoder {
         VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid)
         if callbackError != noErr { throw EncodeError.encodeFrame(callbackError) }
         guard let out = pending.first else { throw EncodeError.noOutput }
+        // Keyframes must carry a Baseline SPS (profile_idc 66); anything else is refused, never sent as h264.
+        if out.keyframe {
+            let p = Self.profileIdc(out.annexB)
+            guard p == 66 else { throw EncodeError.profileNotBaseline(p ?? 0) }
+        }
         return out
     }
+
+    private static func setChecked(_ s: VTCompressionSession, _ key: CFString, _ value: CFTypeRef, _ name: String) throws {
+        let st = VTSessionSetProperty(s, key: key, value: value)
+        guard st == noErr else { throw EncodeError.propertyRejected(name, st) }
+    }
+
+    /// profile_idc of the first SPS (the byte after the NAL header), or nil when no SPS is present.
+    static func profileIdc(_ annexB: [UInt8]) -> UInt8? {
+        guard let sps = BeamioVoiceH264Annex.parameterSets(annexB).sps.first, sps.count >= 2 else { return nil }
+        return sps[1]
+    }
+
+    /// Platform self-test, cached: one synthetic keyframe must come out as Baseline. Host advertises video 3 only if true.
+    static let baselineSelfTestPassed: Bool = {
+        guard let enc = try? BeamioVoiceH264Encoder(width: 320, height: 240) else { return false }
+        var pb: CVPixelBuffer?
+        CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_32BGRA, nil, &pb)
+        guard let frame = pb else { return false }
+        return (try? enc.encode(frame, ptsMs: 0, forceKeyframe: true)) != nil
+    }()
 
     fileprivate func collect(status: OSStatus, sample: CMSampleBuffer?) {
         guard status == noErr, let sb = sample else {

@@ -250,6 +250,7 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         var multiFragFrames = 0
         var decoded = 0
         var maxPacket = 0
+        var packetCount = 0
         var stream: [UInt8] = []
         let frames = 30
         for i in 0..<frames {
@@ -266,6 +267,7 @@ final class BeamioVoiceBV01Tests: XCTestCase {
             if packets.count > 1 { multiFragFrames += 1 }
             for p in packets {
                 maxPacket = max(maxPacket, p.count)
+                packetCount += 1
                 XCTAssertLessThanOrEqual(p.count, BeamioVoiceBV01.maxPacketBytes)
                 var rec = UInt32(p.count).littleEndian
                 stream += withUnsafeBytes(of: &rec) { Array($0) }
@@ -279,9 +281,26 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         XCTAssertEqual(decoded, frames, "every encoded frame must decode once, in order")
         XCTAssertLessThanOrEqual(maxPacket, BeamioVoiceBV01.maxPacketBytes)
         if let out = ProcessInfo.processInfo.environment["BV01_XDEC_DIR"] {
-            let url = URL(fileURLWithPath: out).appendingPathComponent("bv01-stream-ios.bin")
-            try? FileManager.default.createDirectory(atPath: out, withIntermediateDirectories: true)
-            try Data(stream).write(to: url)
+            let dir = URL(fileURLWithPath: out, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data(stream).write(to: dir.appendingPathComponent("bv01-stream-ios-r2.bin"))
+            // Parameters come from the SPS bytes the encoder actually emits, never typed by hand.
+            let probe = try BeamioVoiceH264Encoder(width: 640, height: 480)
+            let key = try probe.encode(stripes(width: 640, height: 480, phase: 0), ptsMs: 0, forceKeyframe: true)
+            let sps = BeamioVoiceH264Annex.parameterSets(key.annexB).sps.first ?? []
+            XCTAssertGreaterThanOrEqual(sps.count, 4)
+            let meta: [String: Any] = [
+                "codec": "h264",
+                "encoder": "VideoToolbox, iOS Simulator (software); not iPhone hardware",
+                "width": 640, "height": 480, "fps": 15,
+                "frames": frames, "keyframes": keyframes, "packets": packetCount, "maxPacket": maxPacket,
+                "stream_file": "bv01-stream-ios-r2.bin",
+                "stream_format": "repeated 4-byte LE length + one BV01 packet",
+                "sps_hex": sps.map { String(format: "%02x", $0) }.joined(),
+                "profile_idc": Int(sps[1]), "constraint_flags": Int(sps[2]), "level_idc": Int(sps[3]),
+            ]
+            try JSONSerialization.data(withJSONObject: meta, options: [.prettyPrinted, .sortedKeys])
+                .write(to: dir.appendingPathComponent("meta-r2.json"))
         }
         print("BV01_RT frames=\(frames) keyframes=\(keyframes) multiFragFrames=\(multiFragFrames) decoded=\(decoded) maxPacket=\(maxPacket)")
     }
@@ -384,5 +403,15 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         XCTAssertThrowsError(try dec.decode(annexB: truncated)) { error in
             XCTAssertEqual(error as? BeamioVoiceH264Decoder.DecodeError, .truncatedParameterSets)
         }
+    }
+
+    /// The encoder's own keyframe SPS must be Baseline (profile_idc 66); a non-Baseline output is an error, not h264.
+    func testEncoderKeyframeSpsIsBaseline() throws {
+        let enc = try BeamioVoiceH264Encoder(width: 640, height: 480)
+        let key = try enc.encode(stripes(width: 640, height: 480, phase: 0), ptsMs: 0, forceKeyframe: true)
+        let sps = BeamioVoiceH264Annex.parameterSets(key.annexB).sps
+        XCTAssertEqual(sps.count, 1, "keyframe must carry one SPS")
+        XCTAssertEqual(BeamioVoiceH264Encoder.profileIdc(key.annexB), 66, "profile_idc must be 66 (Baseline)")
+        XCTAssertGreaterThanOrEqual(sps.first?.count ?? 0, 4)
     }
 }

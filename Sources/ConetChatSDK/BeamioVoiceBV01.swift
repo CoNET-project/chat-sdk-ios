@@ -24,6 +24,12 @@ public enum BeamioVoiceBV01 {
     /// Until then the SDK keeps the legacy declaration (video 2, bjp2), so no peer is asked for frames it cannot read.
     public static var advertiseEnabled = false
 
+    /// True only when the host switch is on AND this platform's H.264 encoder produced Baseline (profile_idc 66).
+    /// The host must announce video 3 only through this check.
+    public static func canAdvertise() -> Bool {
+        advertiseEnabled && BeamioVoiceH264Encoder.baselineSelfTestPassed
+    }
+
     struct Fragment: Equatable {
         let codec: UInt8
         let flags: UInt8
