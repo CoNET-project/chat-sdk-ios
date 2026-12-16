@@ -6,11 +6,11 @@ import VideoToolbox
 
 /// System H.264 for BV01 (CONTRACT-V4 §3A.2): Constrained Baseline, realtime, no B-frames.
 /// Output is Annex-B with SPS and PPS inline on every keyframe. iOS uses VideoToolbox only (no libvpx, no VP8).
-public enum BeamioVoiceH264Annex {
+enum BeamioVoiceH264Annex {
     static let startCode: [UInt8] = [0, 0, 0, 1]
 
     /// Splits Annex-B into NAL units (without start codes).
-    public static func nalUnits(_ data: [UInt8]) -> [[UInt8]] {
+    static func nalUnits(_ data: [UInt8]) -> [[UInt8]] {
         var out: [[UInt8]] = []
         var i = 0
         var start: Int? = nil
@@ -34,7 +34,7 @@ public enum BeamioVoiceH264Annex {
     }
 
     /// Joins NAL units into Annex-B with four-byte start codes.
-    public static func annexB(_ nals: [[UInt8]]) -> [UInt8] {
+    static func annexB(_ nals: [[UInt8]]) -> [UInt8] {
         var out: [UInt8] = []
         for nal in nals {
             out.append(contentsOf: startCode)
@@ -44,7 +44,7 @@ public enum BeamioVoiceH264Annex {
     }
 
     /// SPS (type 7) and PPS (type 8) from an Annex-B config payload.
-    public static func parameterSets(_ data: [UInt8]) -> (sps: [[UInt8]], pps: [[UInt8]]) {
+    static func parameterSets(_ data: [UInt8]) -> (sps: [[UInt8]], pps: [[UInt8]]) {
         var sps: [[UInt8]] = []
         var pps: [[UInt8]] = []
         for nal in nalUnits(data) where !nal.isEmpty {
@@ -59,25 +59,25 @@ public enum BeamioVoiceH264Annex {
 }
 
 /// H.264 encoder (VideoToolbox). Synchronous: `encode` returns once the frame is complete.
-public final class BeamioVoiceH264Encoder {
-    public struct Output: Equatable {
-        public let annexB: [UInt8]
-        public let keyframe: Bool
+final class BeamioVoiceH264Encoder {
+    struct Output: Equatable {
+        let annexB: [UInt8]
+        let keyframe: Bool
     }
 
-    public enum EncodeError: Error, Equatable {
+    enum EncodeError: Error, Equatable {
         case sessionCreate(OSStatus)
         case encodeFrame(OSStatus)
         case noOutput
     }
 
-    public let width: Int
-    public let height: Int
+    let width: Int
+    let height: Int
     private var session: VTCompressionSession?
     private var pending: [Output] = []
     private var callbackError: OSStatus = noErr
 
-    public init(width: Int, height: Int, fps: Int32 = 15, bitrateBps: Int = 400_000, keyframeIntervalSec: Double = 2) throws {
+    init(width: Int, height: Int, fps: Int32 = 15, bitrateBps: Int = 400_000, keyframeIntervalSec: Double = 2) throws {
         self.width = width
         self.height = height
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -120,7 +120,7 @@ public final class BeamioVoiceH264Encoder {
     }
 
     /// Encodes one frame. `forceKeyframe` asks for an IDR now (PLI response). Returns the frame's Annex-B output.
-    public func encode(_ pixelBuffer: CVPixelBuffer, ptsMs: Int64, forceKeyframe: Bool) throws -> Output {
+    func encode(_ pixelBuffer: CVPixelBuffer, ptsMs: Int64, forceKeyframe: Bool) throws -> Output {
         guard let s = session else { throw EncodeError.noOutput }
         pending.removeAll()
         callbackError = noErr
@@ -188,8 +188,8 @@ public final class BeamioVoiceH264Encoder {
 }
 
 /// H.264 decoder (VideoToolbox). Output frames are BGRA pixel buffers, handed to the host.
-public final class BeamioVoiceH264Decoder {
-    public enum DecodeError: Error, Equatable {
+final class BeamioVoiceH264Decoder {
+    enum DecodeError: Error, Equatable {
         case noParameterSets
         case formatDescription(OSStatus)
         case sessionCreate(OSStatus)
@@ -203,14 +203,14 @@ public final class BeamioVoiceH264Decoder {
     private var lastImage: CVPixelBuffer?
     private var callbackError: OSStatus = noErr
 
-    public init() {}
+    init() {}
 
     deinit {
         if let s = session { VTDecompressionSessionInvalidate(s) }
     }
 
     /// Decodes one Annex-B access unit. A keyframe carries SPS and PPS; a change of parameter sets rebuilds the session.
-    public func decode(annexB: [UInt8]) throws -> CVPixelBuffer? {
+    func decode(annexB: [UInt8]) throws -> CVPixelBuffer? {
         let nals = BeamioVoiceH264Annex.nalUnits(annexB)
         var sps: [[UInt8]] = []
         var pps: [[UInt8]] = []

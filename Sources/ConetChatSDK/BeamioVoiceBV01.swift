@@ -3,40 +3,40 @@ import Foundation
 /// BV01 video inner frame (CONTRACT-V4 §3A.2, kind=1). Header fields are little-endian.
 /// Pure logic: packet codec, packetizer, reassembler and keyframe gate. No I/O and no clock of its own.
 public enum BeamioVoiceBV01 {
-    public static let magic: [UInt8] = [0x42, 0x56, 0x30, 0x31] // "BV01"
-    public static let headerBytes = 24
-    public static let maxFragPayloadBytes = 8_880
-    public static let maxPacketBytes = 8_904
-    public static let maxFragCount = 4
-    public static let maxFrameBytes = 35_520
-    public static let maxEdge = 1_920
-    public static let reassemblyTimeoutMs: Int64 = 350
-    public static let keepLastIncompleteFrames = 3
-    public static let pliMinIntervalMs: Int64 = 1_000
+    static let magic: [UInt8] = [0x42, 0x56, 0x30, 0x31] // "BV01"
+    static let headerBytes = 24
+    static let maxFragPayloadBytes = 8_880
+    static let maxPacketBytes = 8_904
+    static let maxFragCount = 4
+    static let maxFrameBytes = 35_520
+    static let maxEdge = 1_920
+    static let reassemblyTimeoutMs: Int64 = 350
+    static let keepLastIncompleteFrames = 3
+    static let pliMinIntervalMs: Int64 = 1_000
 
-    public static let codecH264: UInt8 = 1
-    public static let codecVP8: UInt8 = 2
-    public static let flagKeyframe: UInt8 = 0x01
-    public static let flagConfig: UInt8 = 0x02
+    static let codecH264: UInt8 = 1
+    static let codecVP8: UInt8 = 2
+    static let flagKeyframe: UInt8 = 0x01
+    static let flagConfig: UInt8 = 0x02
     static let reservedFlagsMask: UInt8 = 0xFC
 
     /// Host switch. Caps advertise BV01 (video 3, h264) only after the host's BV01 path is live.
     /// Until then the SDK keeps the legacy declaration (video 2, bjp2), so no peer is asked for frames it cannot read.
     public static var advertiseEnabled = false
 
-    public struct Fragment: Equatable {
-        public let codec: UInt8
-        public let flags: UInt8
-        public let fragIdx: Int
-        public let fragCnt: Int
-        public let width: Int
-        public let height: Int
-        public let frameId: UInt32
-        public let captureMs: UInt64
-        public let payload: [UInt8]
+    struct Fragment: Equatable {
+        let codec: UInt8
+        let flags: UInt8
+        let fragIdx: Int
+        let fragCnt: Int
+        let width: Int
+        let height: Int
+        let frameId: UInt32
+        let captureMs: UInt64
+        let payload: [UInt8]
     }
 
-    public enum ParseError: String, Error, Equatable {
+    enum ParseError: String, Error, Equatable {
         case tooShort = "too_short"
         case oversize
         case badMagic = "bad_magic"
@@ -50,7 +50,7 @@ public enum BeamioVoiceBV01 {
     }
 
     /// Parses one kind=1 inner packet (24-byte header plus fragData). Invalid packets are dropped whole by the caller.
-    public static func parse(_ bytes: [UInt8]) -> Result<Fragment, ParseError> {
+    static func parse(_ bytes: [UInt8]) -> Result<Fragment, ParseError> {
         if bytes.count < headerBytes { return .failure(.tooShort) }
         if bytes.count > maxPacketBytes { return .failure(.oversize) }
         if Array(bytes[0..<4]) != magic { return .failure(.badMagic) }
@@ -77,7 +77,7 @@ public enum BeamioVoiceBV01 {
     }
 
     /// Serializes one fragment into a kind=1 inner packet.
-    public static func serialize(_ f: Fragment) -> [UInt8] {
+    static func serialize(_ f: Fragment) -> [UInt8] {
         var out = magic
         out.append(f.codec)
         out.append(f.flags)
@@ -109,11 +109,11 @@ public enum BeamioVoiceBV01 {
 }
 
 /// Sender side: splits one encoded frame into at most `maxFragCount` kind=1 packets.
-public enum BeamioVoiceBV01Packetizer {
+enum BeamioVoiceBV01Packetizer {
     /// Returns nil when the frame cannot fit (empty, over `maxFrameBytes`, or needs more than `maxFragCount` fragments).
     /// The caller then downgrades the resolution (CONTRACT-V4 §3A.2 D6). Flags: keyframe bit on every fragment,
     /// config bit on fragment 0 only, so the reassembler's OR gives the frame flags.
-    public static func packetize(
+    static func packetize(
         codec: UInt8, width: Int, height: Int, frameId: UInt32, captureMs: UInt64,
         keyframe: Bool, config: Bool, frame: [UInt8], maxFragCount: Int = BeamioVoiceBV01.maxFragCount
     ) -> [[UInt8]]? {
@@ -141,21 +141,21 @@ public enum BeamioVoiceBV01Packetizer {
 /// Receiver side (§3A.2 重组): collects fragments per (callId, direction, frameId).
 /// Timeout 350 ms from the first fragment, at most 3 incomplete frames (oldest evicted), duplicates idempotent,
 /// slot or header conflicts drop the frame. Completed frames leave the table at once.
-public final class BeamioVoiceBV01Reassembler {
-    public struct CompletedFrame: Equatable {
-        public let frameId: UInt32
-        public let codec: UInt8
-        public let flags: UInt8
-        public let width: Int
-        public let height: Int
-        public let captureMs: UInt64
-        public let payload: [UInt8]
+final class BeamioVoiceBV01Reassembler {
+    struct CompletedFrame: Equatable {
+        let frameId: UInt32
+        let codec: UInt8
+        let flags: UInt8
+        let width: Int
+        let height: Int
+        let captureMs: UInt64
+        let payload: [UInt8]
     }
 
-    public struct Gap: Equatable {
-        public let frameId: UInt32
-        public let reason: String
-        public let detail: String?
+    struct Gap: Equatable {
+        let frameId: UInt32
+        let reason: String
+        let detail: String?
     }
 
     private struct Key: Hashable {
@@ -183,10 +183,10 @@ public final class BeamioVoiceBV01Reassembler {
     private var slots: [Key: Slot] = [:]
     private var nextSeq: UInt64 = 0
 
-    public init() {}
+    init() {}
 
     /// Feeds one parsed fragment at `atMs`. Expired frames are swept first. Returns completed frames and gaps.
-    public func accept(
+    func accept(
         callId: String, direction: String, fragment f: BeamioVoiceBV01.Fragment, atMs: Int64
     ) -> (completed: [CompletedFrame], gaps: [Gap]) {
         var gaps = expire(nowMs: atMs)
@@ -238,7 +238,7 @@ public final class BeamioVoiceBV01Reassembler {
     }
 
     /// Drops every incomplete frame whose first fragment is `timeout` ms old or more.
-    public func expire(nowMs: Int64) -> [Gap] {
+    func expire(nowMs: Int64) -> [Gap] {
         var gaps: [Gap] = []
         let stale = slots.filter { nowMs - $0.value.firstAtMs >= BeamioVoiceBV01.reassemblyTimeoutMs }
         for (key, _) in stale.sorted(by: { $0.value.seq < $1.value.seq }) {
@@ -249,19 +249,19 @@ public final class BeamioVoiceBV01Reassembler {
     }
 
     /// Frame ids still waiting for fragments, oldest first.
-    public var incompleteFrameIds: [UInt32] {
+    var incompleteFrameIds: [UInt32] {
         slots.sorted(by: { $0.value.seq < $1.value.seq }).map { $0.key.frameId }
     }
 }
 
 /// Decoder gate (§3A.2): a keyframe is handed over only when complete and carrying its config.
 /// A non-key frame without a reference is dropped until the next keyframe.
-public struct BeamioVoiceBV01KeyframeGate {
-    private(set) public var haveReference = false
+struct BeamioVoiceBV01KeyframeGate {
+    private(set) var haveReference = false
 
-    public init() {}
+    init() {}
 
-    public mutating func admit(_ f: BeamioVoiceBV01Reassembler.CompletedFrame) -> Bool {
+    mutating func admit(_ f: BeamioVoiceBV01Reassembler.CompletedFrame) -> Bool {
         let key = f.flags & BeamioVoiceBV01.flagKeyframe != 0
         let config = f.flags & BeamioVoiceBV01.flagConfig != 0
         if key {

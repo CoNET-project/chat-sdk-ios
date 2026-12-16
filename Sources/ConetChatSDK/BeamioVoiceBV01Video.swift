@@ -5,16 +5,16 @@ import CoreImage
 /// BV01 video sender (CONTRACT-V4 §3A.2 / §3A.3 PLI / §3A.4). The host hands in captured pixel buffers and sends
 /// the returned kind=1 packets through its CVC2 channel. The sender owns encoding, resolution ladder and PLI response.
 public final class BeamioVoiceBV01VideoSender {
-    public enum SendError: Error, Equatable {
+    enum SendError: Error, Equatable {
         case scaleBufferCreate(CVReturn)
     }
 
     /// Long-edge ladder (D6): 640 by default, stepped down only when a keyframe still exceeds four fragments.
-    public static let edgeLadder = [640, 480, 320]
+    static let edgeLadder = [640, 480, 320]
 
-    public private(set) var step = 0
-    public private(set) var width = 0
-    public private(set) var height = 0
+    private(set) var step = 0
+    private(set) var width = 0
+    private(set) var height = 0
     private var encoder: BeamioVoiceH264Encoder?
     private var frameId: UInt32 = 0
     private var pendingKeyframe = true
@@ -72,7 +72,7 @@ public final class BeamioVoiceBV01VideoSender {
     }
 
     /// Target size for a long edge. Keeps the aspect ratio, rounds to even numbers, never upscales.
-    public static func target(srcWidth: Int, srcHeight: Int, edge: Int) -> (Int, Int) {
+    static func target(srcWidth: Int, srcHeight: Int, edge: Int) -> (Int, Int) {
         let long = max(srcWidth, srcHeight)
         guard long > edge else { return (even(srcWidth), even(srcHeight)) }
         let s = Double(edge) / Double(long)
@@ -102,7 +102,7 @@ public final class BeamioVoiceBV01VideoReceiver {
     private var pliGate = BeamioVoiceV4.MediaControlPliGate()
     /// Set when a frame was dropped for lack of a reference. The host asks for a keyframe with `takePliIfAllowed`.
     public private(set) var needsKeyframe = false
-    public private(set) var lastGaps: [BeamioVoiceBV01Reassembler.Gap] = []
+    private(set) var lastGaps: [BeamioVoiceBV01Reassembler.Gap] = []
 
     public init() {}
 
@@ -134,7 +134,7 @@ public final class BeamioVoiceBV01VideoReceiver {
     }
 
     /// Sweeps timeouts without a new packet (call on a timer). Returns the gaps found.
-    public func sweep(nowMs: Int64) -> [BeamioVoiceBV01Reassembler.Gap] {
+    func sweep(nowMs: Int64) -> [BeamioVoiceBV01Reassembler.Gap] {
         let gaps = reassembler.expire(nowMs: nowMs)
         lastGaps = gaps
         return gaps
