@@ -20,6 +20,9 @@ final class BeamioVoiceOpusBufferScenarioTests: XCTestCase {
         var pcm: [Int16] = []
         var pullTimes: [Int64] = []
         var pullSilent: [Int] = []
+        var rejected: [Int] = []          // receive returned false (any reason)
+        var bufferAtPull: [Int] = []      // buffered audio before each pull, samples
+        var maxBuffered = 0               // largest buffered audio seen, samples
         var stats = BeamioVoiceOpusStats()
     }
 
@@ -44,7 +47,7 @@ final class BeamioVoiceOpusBufferScenarioTests: XCTestCase {
         return out
     }
 
-    private func simulate(_ events: [Event], endMs: Int64) throws -> Run {
+    private func simulate(_ events: [Event], endMs: Int64, pullPause: ClosedRange<Int64>? = nil) throws -> Run {
         let frames = try containers()
         let pipe = try BeamioVoiceOpusPipe(bitrate: 20_000)
         defer { pipe.close() }
@@ -59,13 +62,20 @@ final class BeamioVoiceOpusBufferScenarioTests: XCTestCase {
                     run.accepted.append(e.idx)
                     run.arrival[e.idx] = t
                     run.tick[e.idx] = e.tick
+                } else {
+                    run.rejected.append(e.idx)
                 }
+                run.maxBuffered = max(run.maxBuffered, pipe.bufferedAudioSamples)
             }
-            if t == nextPull {
+            if t == nextPull, !(pullPause?.contains(t) ?? false) {
                 let before = pipe.stats.silentSamples
+                run.bufferAtPull.append(pipe.bufferedAudioSamples)
                 run.pcm += try pipe.pull(frameSamples, nowMs: t)
                 run.pullSilent.append(pipe.stats.silentSamples - before)
                 run.pullTimes.append(t)
+                run.maxBuffered = max(run.maxBuffered, pipe.bufferedAudioSamples)
+                nextPull += frameMs
+            } else if t == nextPull {
                 nextPull += frameMs
             }
             t += 1
@@ -119,6 +129,12 @@ final class BeamioVoiceOpusBufferScenarioTests: XCTestCase {
         }
         guard let k0 = (afterPull..<r.pullSilent.count).first(where: { r.pullSilent[$0] == 0 }) else { return [] }
         return acc.map { r.pullTimes[k0 + outIdx[$0]! / frameSamples] - r.arrival[$0]! }
+    }
+
+    /// Playout latency proxy for the buffer tests: a FIFO's delay equals the audio held ahead of it, so the
+    /// largest buffered audio (ms) before any pull at or after `fromMs` bounds the stable delay.
+    private func stableBufferMaxMs(_ r: Run, fromMs: Int64) -> Int {
+        zip(r.pullTimes, r.bufferAtPull).filter { $0.0 >= fromMs }.map { $0.1 / 48 }.max() ?? -1
     }
 
     private func silentAfterStart(_ r: Run) -> Int {
@@ -175,6 +191,105 @@ final class BeamioVoiceOpusBufferScenarioTests: XCTestCase {
         XCTAssertEqual(r.stats.concealedSamples, 2 * frameSamples)
         XCTAssertEqual(r.stats.resets, 0)
         XCTAssertEqual(silentAfterStart(r), 0)
+    }
+
+    // S8 delay step: every frame from 100 on arrives 400 ms (and then 1000 ms) later than its slot.
+    // No discard, nothing rejected, the stable delay after the step not above 360 ms.
+    func testS8DelayStepPlaysEverythingAndSettles() throws {
+        for step in [Int64(400), Int64(1_000)] {
+            let ev = (0..<1_000).map { i -> Event in
+                Event(idx: i, tick: base + frameMs * Int64(i), at: frameMs * Int64(i) + 100 + (i >= 100 ? step : 0))
+            }
+            let r = try simulate(ev, endMs: 999 * 60 + 100 + step + 3_100)
+            let stable = stableBufferMaxMs(r, fromMs: r.arrival[300] ?? 0)
+            print("S8 step=\(step) accepted=\(r.accepted.count) overflow=\(r.stats.overflow) late=\(r.stats.late) rejected=\(r.rejected.count) stableDelayMax=\(stable) maxBuffered=\(r.maxBuffered)")
+            XCTAssertEqual(r.stats.overflow, 0, "discard step=\(step)")
+            XCTAssertEqual(r.stats.late, 0, "late step=\(step)")
+            XCTAssertEqual(r.accepted.count, 1_000, "all frames played step=\(step)")
+            XCTAssertLessThanOrEqual(stable, 360, "stable delay step=\(step)")
+        }
+    }
+
+    // S9 jitter spike: frames 100..106 are held 400 ms and arrive together; normal rhythm afterwards.
+    func testS9JitterSpikeAcceptsTheBurstAndSettles() throws {
+        let ev = (0..<1_000).map { i -> Event in
+            let at: Int64 = (100...106).contains(i) ? 6_500 : frameMs * Int64(i) + 100
+            return Event(idx: i, tick: base + frameMs * Int64(i), at: at)
+        }
+        let r = try simulate(ev, endMs: 999 * 60 + 3_100)
+        let stable = stableBufferMaxMs(r, fromMs: r.arrival[300] ?? 0)
+        print("S9 accepted=\(r.accepted.count) overflow=\(r.stats.overflow) late=\(r.stats.late) rejected=\(r.rejected) stableDelayMax=\(stable) maxBuffered=\(r.maxBuffered)")
+        XCTAssertEqual(r.stats.overflow, 0, "no discard")
+        XCTAssertEqual(r.stats.late, 0)
+        XCTAssertEqual(r.rejected, [], "no frame refused after the spike")
+        XCTAssertLessThanOrEqual(stable, 480)
+    }
+
+    // S10 long burst: 2 s without frames, then frames 100..132 arrive together (33 frames = 1980 ms of audio),
+    // then normal rhythm. Buffered audio never above 480 ms, the oldest are dropped, no fill, refusals 0.
+    func testS10LongBurstDropsOldestNoFillNoRefusal() throws {
+        var ev: [Event] = []
+        for i in 0..<1_000 {
+            if i < 100 {
+                ev.append(Event(idx: i, tick: base + frameMs * Int64(i), at: frameMs * Int64(i) + 100))
+            } else if i <= 132 {
+                ev.append(Event(idx: i, tick: base + frameMs * Int64(i), at: 8_100))
+            } else {
+                ev.append(Event(idx: i, tick: base + frameMs * Int64(i), at: frameMs * Int64(i) + 180))
+            }
+        }
+        let r = try simulate(ev, endMs: 999 * 60 + 3_200)
+        let stable = stableBufferMaxMs(r, fromMs: r.arrival[300] ?? 0)
+        print("S10 overflow(drops)=\(r.stats.overflow) resets=\(r.stats.resets) concealed=\(r.stats.concealedSamples) rejected=\(r.rejected) maxBuffered=\(r.maxBuffered) stableDelayMax=\(stable)")
+        XCTAssertLessThanOrEqual(r.maxBuffered, 23_040, "buffered audio never above 480 ms")
+        XCTAssertEqual(r.stats.overflow, 25, "the 25 oldest burst frames are dropped, the newest 8 kept")
+        XCTAssertEqual(r.stats.resets, 1, "a dropped run above 120 ms is an interruption")
+        XCTAssertEqual(r.stats.concealedSamples, 0, "dropped audio is never filled")
+        XCTAssertEqual(r.rejected, [], "no new frame refused")
+        XCTAssertLessThanOrEqual(stable, 480)
+    }
+
+    // S11 sampling stall: frames keep arriving every 60 ms, the sampler stops for 500 ms, then resumes.
+    // One frame per 60 ms on the local clock at most; buffered audio never above 480 ms; no refusal.
+    func testS11SamplingStallOutputsAtMostOneFramePerSixtyMs() throws {
+        let r = try simulate(normal(1_000), endMs: 999 * 60 + 3_100 + 600, pullPause: 3_000...3_480)
+        let spacing = zip(r.pullTimes.dropFirst(), r.pullTimes).map { $0 - $1 }
+        let resume = r.pullTimes.firstIndex(where: { $0 >= 3_540 }) ?? 0
+        let afterResume = Array(spacing.dropFirst(resume))
+        let stable = stableBufferMaxMs(r, fromMs: 3_600)
+        print("S11 pulls=\(r.pullTimes.count) maxSpacingAfterResume=\(afterResume.max() ?? -1) overflow(drops)=\(r.stats.overflow) resets=\(r.stats.resets) concealed=\(r.stats.concealedSamples) rejected=\(r.rejected.count) maxBuffered=\(r.maxBuffered) stableDelayMax=\(stable)")
+        XCTAssertLessThanOrEqual(r.maxBuffered, 23_040)
+        XCTAssertEqual(r.stats.concealedSamples, 0, "dropped audio is skipped, never filled")
+        XCTAssertEqual(afterResume.max() ?? 0, 60, "after resume one 60 ms frame per pull")
+        XCTAssertEqual(r.pcm.count, r.pullTimes.count * frameSamples, "each pull returns exactly one 60 ms frame")
+        XCTAssertEqual(r.rejected, [], "no new frame refused")
+        XCTAssertLessThanOrEqual(stable, 480)
+    }
+
+    // S11b short sampling stall (three pulls, 180 ms): the capacity rule drops at most 120 ms of audio while
+    // playing. The dropped span is skipped, so no fill is produced for it, and the rest plays on the 60 ms grid.
+    func testS11bShortStallDropsSkippedNotFilled() throws {
+        let r = try simulate(normal(1_000), endMs: 999 * 60 + 3_100, pullPause: 3_000...3_230)
+        let stable = stableBufferMaxMs(r, fromMs: 3_600)
+        print("S11b overflow(drops)=\(r.stats.overflow) resets=\(r.stats.resets) concealed=\(r.stats.concealedSamples) fec=\(r.stats.fecDecodes) plc=\(r.stats.plcDecodes) rejected=\(r.rejected.count) maxBuffered=\(r.maxBuffered) stableMs=\(stable)")
+        XCTAssertGreaterThan(r.stats.overflow, 0, "the stall must exceed the 480 ms capacity for this check")
+        XCTAssertEqual(r.stats.concealedSamples, 0, "dropped audio is skipped, never filled")
+        XCTAssertEqual(r.rejected, [], "no new frame refused")
+        XCTAssertLessThanOrEqual(r.maxBuffered, 23_040)
+        XCTAssertLessThanOrEqual(stable, 480)
+    }
+
+    // S12 the two earliest frames arrive swapped before playout starts: both played, output equal to S1.
+    func testS12SwappedFirstTwoFramesBeforeStartPlayInOrder() throws {
+        let s1 = try simulate(normal(1_000), endMs: 999 * 60 + 3_100)
+        var ev = normal(1_000)
+        ev[0] = Event(idx: 0, tick: base, at: 160)
+        ev[1] = Event(idx: 1, tick: base + frameMs, at: 100)
+        let r = try simulate(ev, endMs: 999 * 60 + 3_100)
+        print("S12 accepted=\(r.accepted.count) late=\(r.stats.late) pcmEqualS1=\(r.pcm == s1.pcm)")
+        XCTAssertEqual(r.accepted.count, 1_000)
+        XCTAssertEqual(r.stats.late, 0)
+        XCTAssertTrue(r.pcm == s1.pcm, "output equal to S1 sample for sample")
     }
 
     // S3c frame 100 is concealed (its wait ran out) and then arrives late: dropped and counted as late.

@@ -165,8 +165,10 @@ final class BeamioVoiceOpusTests: XCTestCase {
             XCTAssertTrue(dec.receive(c, tickMs: Int64(i) * 60, nowMs: 0), "frame \(i)")
         }
         let ninth = try enc.encode(sineFrame(8))
-        XCTAssertFalse(dec.receive(ninth, tickMs: 480, nowMs: 0))
-        XCTAssertEqual(dec.stats.overflow, 1)
+        // Fifth rule (addendum-rx-buffer-2): a new frame is accepted; the OLDEST audio is dropped, not the new frame.
+        XCTAssertTrue(dec.receive(ninth, tickMs: 480, nowMs: 0))
+        XCTAssertEqual(dec.stats.overflow, 1, "one container dropped (the oldest)")
+        XCTAssertEqual(dec.bufferedAudioSamples, 8 * 2_880, "buffered audio held at the 480 ms capacity")
     }
 
     func testBufferingReturnsZeroFramesCountedAsSilence() throws {
