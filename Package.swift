@@ -20,6 +20,31 @@ var extraTargets: [Target] = []
 // X-19 is linked on every iOS build from the locked artifact above (one build chain, iOS only).
 sdkDependencies.append(.target(name: "X19", condition: .when(platforms: [.iOS])))
 extraTargets.append(.binaryTarget(name: "X19", url: x19Url, checksum: x19Sha))
+// libopus 1.6.1 fixed point (BSD-3-Clause), vendored from the tarball sha256 6ffcb593 (see Sources/CVoiceOpus/opus/COPYING).
+// Used only by the voice media codec (BOPU v1). Fixed point is mandatory: never mix with a float build.
+extraTargets.append(.target(
+	name: "CVoiceOpus",
+	path: "Sources/CVoiceOpus",
+	exclude: ["opus/COPYING"],
+	publicHeadersPath: "include",
+	cSettings: [
+		.headerSearchPath("opus"),
+		.headerSearchPath("opus/include"),
+		.headerSearchPath("opus/celt"),
+		.headerSearchPath("opus/silk"),
+		.headerSearchPath("opus/silk/fixed"),
+		.define("HAVE_CONFIG_H"),
+		.define("OPUS_BUILD"),
+		.define("FIXED_POINT", to: "1"),
+		.define("VAR_ARRAYS"),
+		.define("DISABLE_DEBUG_FLOAT"),
+		.define("ENABLE_HARDENING"),
+		.define("HAVE_LRINT"),
+		.define("HAVE_LRINTF"),
+		.define("HAVE_ALLOCA_H"),
+	]
+))
+sdkDependencies.append("CVoiceOpus")
 
 let package = Package(
 	name: "ConetChatSDK",
