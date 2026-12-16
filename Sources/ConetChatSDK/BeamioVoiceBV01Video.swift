@@ -126,6 +126,7 @@ public final class BeamioVoiceBV01VideoReceiver {
                         images.append(image)
                     }
                 } catch {
+                    gate.expectKeyframe()
                     needsKeyframe = true
                 }
             }

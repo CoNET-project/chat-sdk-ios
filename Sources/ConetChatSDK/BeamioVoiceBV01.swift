@@ -257,6 +257,11 @@ struct BeamioVoiceBV01KeyframeGate {
 
     init() {}
 
+    /// After a decode failure the reference is lost: wait for the next keyframe with configuration.
+    mutating func expectKeyframe() {
+        haveReference = false
+    }
+
     mutating func admit(_ f: BeamioVoiceBV01Reassembler.CompletedFrame) -> Bool {
         let key = f.flags & BeamioVoiceBV01.flagKeyframe != 0
         let config = f.flags & BeamioVoiceBV01.flagConfig != 0

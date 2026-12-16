@@ -319,4 +319,70 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         print("BV01_XDEC_IN packets=\(packets) pictures=\(pictures) sizes=\(sizes.sorted())")
         XCTAssertGreaterThan(pictures, 0)
     }
+
+    /// SPS-driven format: a keyframe at a new resolution rebuilds the decoder session; the old size comes back at a keyframe.
+    func testSpsResolutionChangeRebuildsDecoderSession() throws {
+        let dec = BeamioVoiceH264Decoder()
+        let encLarge = try BeamioVoiceH264Encoder(width: 640, height: 480)
+        let encSmall = try BeamioVoiceH264Encoder(width: 320, height: 240)
+        let a = try encLarge.encode(stripes(width: 640, height: 480, phase: 0), ptsMs: 0, forceKeyframe: true)
+        let picA = try dec.decode(annexB: a.annexB)
+        XCTAssertEqual(picA.map { CVPixelBufferGetWidth($0) }, 640)
+        XCTAssertEqual(picA.map { CVPixelBufferGetHeight($0) }, 480)
+        let b = try encSmall.encode(stripes(width: 320, height: 240, phase: 0), ptsMs: 0, forceKeyframe: true)
+        let picB = try dec.decode(annexB: b.annexB)
+        XCTAssertEqual(picB.map { CVPixelBufferGetWidth($0) }, 320, "320x240 keyframe must rebuild the session")
+        XCTAssertEqual(picB.map { CVPixelBufferGetHeight($0) }, 240)
+        let a2 = try encLarge.encode(stripes(width: 640, height: 480, phase: 1), ptsMs: 67, forceKeyframe: true)
+        let picA2 = try dec.decode(annexB: a2.annexB)
+        XCTAssertEqual(picA2.map { CVPixelBufferGetWidth($0) }, 640, "back to 640x480 at the next keyframe")
+    }
+
+    /// An IDR without SPS is not decoded against the stale session: it is rejected, PLI is raised, and P-frames
+    /// are dropped until a valid keyframe arrives again.
+    func testIdrWithoutSpsIsRejectedAndAsksForKeyframe() throws {
+        let enc = try BeamioVoiceH264Encoder(width: 640, height: 480)
+        let receiver = BeamioVoiceBV01VideoReceiver()
+        let callId = String(repeating: "b", count: 32)
+        let dir = "caller-to-callee"
+        func send(_ au: [UInt8], frameId: UInt32, key: Bool, config: Bool, at: Int64) -> Int {
+            guard let packets = BeamioVoiceBV01Packetizer.packetize(
+                codec: BeamioVoiceBV01.codecH264, width: 640, height: 480, frameId: frameId,
+                captureMs: UInt64(at), keyframe: key, config: config, frame: au)
+            else { XCTFail("frame \(frameId) must packetize"); return -1 }
+            var pictures = 0
+            for p in packets { pictures += receiver.ingest(packet: p, callId: callId, direction: dir, atMs: at).count }
+            return pictures
+        }
+        let good = try enc.encode(stripes(width: 640, height: 480, phase: 0), ptsMs: 0, forceKeyframe: true)
+        XCTAssertEqual(send(good.annexB, frameId: 1, key: true, config: true, at: 100), 1)
+        let p1 = try enc.encode(stripes(width: 640, height: 480, phase: 1), ptsMs: 67, forceKeyframe: false)
+        XCTAssertEqual(send(p1.annexB, frameId: 2, key: false, config: false, at: 167), 1)
+        // IDR with the SPS NAL removed.
+        let noSps = BeamioVoiceH264Annex.annexB(BeamioVoiceH264Annex.nalUnits(good.annexB).filter { ($0[0] & 0x1F) != 7 })
+        let bad = try enc.encode(stripes(width: 640, height: 480, phase: 2), ptsMs: 134, forceKeyframe: true)
+        let badNoSps = BeamioVoiceH264Annex.annexB(BeamioVoiceH264Annex.nalUnits(bad.annexB).filter { ($0[0] & 0x1F) != 7 })
+        XCTAssertNotEqual(noSps, good.annexB)
+        XCTAssertEqual(send(badNoSps, frameId: 3, key: true, config: true, at: 234), 0, "IDR without SPS must not decode")
+        XCTAssertTrue(receiver.needsKeyframe, "missing SPS must raise the keyframe request")
+        XCTAssertTrue(receiver.takePliIfAllowed(nowMs: 240), "PLI goes out (rate limit is inside the SDK)")
+        XCTAssertFalse(receiver.takePliIfAllowed(nowMs: 241), "second PLI inside 1000 ms is ignored")
+        let p2 = try enc.encode(stripes(width: 640, height: 480, phase: 3), ptsMs: 200, forceKeyframe: false)
+        XCTAssertEqual(send(p2.annexB, frameId: 4, key: false, config: false, at: 300), 0, "P-frame waits for a keyframe")
+        let good2 = try enc.encode(stripes(width: 640, height: 480, phase: 4), ptsMs: 267, forceKeyframe: true)
+        XCTAssertEqual(send(good2.annexB, frameId: 5, key: true, config: true, at: 400), 1, "valid keyframe resumes decode")
+    }
+
+    /// A truncated SPS (profile/constraint/level bytes missing) is rejected before any session change.
+    func testTruncatedSpsIsRejected() throws {
+        let enc = try BeamioVoiceH264Encoder(width: 640, height: 480)
+        let key = try enc.encode(stripes(width: 640, height: 480, phase: 0), ptsMs: 0, forceKeyframe: true)
+        let truncated = BeamioVoiceH264Annex.annexB(BeamioVoiceH264Annex.nalUnits(key.annexB).map { nal in
+            (nal[0] & 0x1F) == 7 ? Array(nal.prefix(2)) : nal
+        })
+        let dec = BeamioVoiceH264Decoder()
+        XCTAssertThrowsError(try dec.decode(annexB: truncated)) { error in
+            XCTAssertEqual(error as? BeamioVoiceH264Decoder.DecodeError, .truncatedParameterSets)
+        }
+    }
 }

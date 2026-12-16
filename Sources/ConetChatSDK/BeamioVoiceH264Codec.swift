@@ -191,6 +191,7 @@ final class BeamioVoiceH264Encoder {
 final class BeamioVoiceH264Decoder {
     enum DecodeError: Error, Equatable {
         case noParameterSets
+        case truncatedParameterSets
         case formatDescription(OSStatus)
         case sessionCreate(OSStatus)
         case decode(OSStatus)
@@ -220,6 +221,14 @@ final class BeamioVoiceH264Decoder {
             case 7: sps.append(nal)
             case 8: pps.append(nal)
             default: slices.append(nal)
+            }
+        }
+        // An IDR must carry its own complete SPS and PPS; never decode it against a stale session.
+        // SPS needs profile, constraint and level bytes after the NAL header (>= 4 bytes); PPS >= 2.
+        if slices.contains(where: { ($0[0] & 0x1F) == 5 }) {
+            guard !sps.isEmpty, !pps.isEmpty else { throw DecodeError.noParameterSets }
+            guard sps.allSatisfy({ $0.count >= 4 }), pps.allSatisfy({ $0.count >= 2 }) else {
+                throw DecodeError.truncatedParameterSets
             }
         }
         if !sps.isEmpty && !pps.isEmpty && (sps != currentSps || pps != currentPps || session == nil) {
