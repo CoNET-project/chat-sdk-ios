@@ -5,20 +5,6 @@ import Foundation
 /// so the receiver does not wait for reordering frames. Every other SPS byte is kept. Internal only (no public symbol).
 /// Any parse problem, a non-66 profile or an SPS that already carries bitstream_restriction returns the input unchanged.
 enum BeamioVoiceH264SpsNormalizer {
-    struct Info: Equatable {
-        var profileIdc: UInt8
-        var constraintFlags: UInt8
-        var levelIdc: UInt8
-        var maxNumRefFrames: Int
-        var vuiPresent: Bool
-        var hrdPresent: Bool
-        var bitstreamRestriction: Bool
-        var maxNumReorderFrames: Int?
-        var maxDecFrameBuffering: Int?
-        /// Bits [0, vui_parameters_present_flag) of the RBSP as 0/1 values, for field-by-field comparison.
-        var preVuiBits: [UInt8]
-    }
-
     private enum Fail: Error { case eof, bad }
 
     private static let highProfiles: Set<UInt8> = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135]
@@ -55,18 +41,11 @@ enum BeamioVoiceH264SpsNormalizer {
         return out
     }
 
-    /// Parses an SPS NAL unit (header byte included) for inspection. Nil when it is not a parsable SPS.
-    static func inspect(nal: [UInt8]) -> Info? {
-        guard nal.count >= 4, nal[0] & 0x1F == 7 else { return nil }
-        let rbsp = unescapeRBSP(nal[1...])
-        return try? layout(rbsp).info
-    }
-
     /// Returns the SPS NAL unit with the Baseline VUI bitstream_restriction, or the input when no rewrite applies.
     static func normalizeSps(_ nal: [UInt8]) -> [UInt8] {
         guard nal.count >= 4, nal[0] & 0x1F == 7 else { return nal }
         let rbsp = unescapeRBSP(nal[1...])
-        guard let lay = try? layout(rbsp), lay.info.profileIdc == 66, !lay.info.bitstreamRestriction else { return nal }
+        guard let lay = try? layout(rbsp), lay.profileIdc == 66, !lay.bitstreamRestriction else { return nal }
         // The rewrite is only safe when the flag is the last syntax element before the stop bit.
         let flagPos = lay.restrictionFlagPos ?? lay.vuiFlagPos
         guard lastOneBit(rbsp) == flagPos + 1 else { return nal }
@@ -85,7 +64,7 @@ enum BeamioVoiceH264SpsNormalizer {
         w.ue(16) // log2_max_mv_length_horizontal
         w.ue(16) // log2_max_mv_length_vertical
         w.ue(0) // max_num_reorder_frames
-        w.ue(max(1, lay.info.maxNumRefFrames)) // max_dec_frame_buffering
+        w.ue(max(1, lay.maxNumRefFrames)) // max_dec_frame_buffering
         w.trailing()
         return [nal[0]] + escapeRBSP(w.bytes())
     }
@@ -93,16 +72,18 @@ enum BeamioVoiceH264SpsNormalizer {
     // MARK: - Layout
 
     private struct Layout {
-        var info: Info
-        var vuiFlagPos: Int
-        var restrictionFlagPos: Int?
+        let profileIdc: UInt8
+        let maxNumRefFrames: Int
+        let bitstreamRestriction: Bool
+        let vuiFlagPos: Int
+        let restrictionFlagPos: Int?
     }
 
     private static func layout(_ r: [UInt8]) throws -> Layout {
         var br = BitReader(bytes: r)
         let profile = UInt8(try br.u(8))
-        let constraint = UInt8(try br.u(8))
-        let level = UInt8(try br.u(8))
+        _ = try br.u(8) // constraint flags
+        _ = try br.u(8) // level_idc
         guard !highProfiles.contains(profile) else { throw Fail.bad }
         _ = try br.ue() // seq_parameter_set_id
         _ = try br.ue() // log2_max_frame_num_minus4
@@ -129,12 +110,10 @@ enum BeamioVoiceH264SpsNormalizer {
             for _ in 0..<4 { _ = try br.ue() } // frame cropping offsets
         }
         let vuiFlagPos = br.pos
-        let vuiPresent = try br.bit() == 1
-        var info = Info(profileIdc: profile, constraintFlags: constraint, levelIdc: level, maxNumRefFrames: maxRef,
-                        vuiPresent: vuiPresent, hrdPresent: false, bitstreamRestriction: false,
-                        maxNumReorderFrames: nil, maxDecFrameBuffering: nil,
-                        preVuiBits: (0..<vuiFlagPos).map { bit(r, $0) })
-        guard vuiPresent else { return Layout(info: info, vuiFlagPos: vuiFlagPos, restrictionFlagPos: nil) }
+        if try br.bit() == 0 {
+            return Layout(profileIdc: profile, maxNumRefFrames: maxRef, bitstreamRestriction: false,
+                          vuiFlagPos: vuiFlagPos, restrictionFlagPos: nil)
+        }
         if try br.bit() == 1 { // aspect_ratio_info_present_flag
             if try br.u(8) == 255 { _ = try br.u(16); _ = try br.u(16) }
         }
@@ -154,18 +133,8 @@ enum BeamioVoiceH264SpsNormalizer {
         _ = try br.bit() // pic_struct_present_flag
         let restrictionPos = br.pos
         let restriction = try br.bit() == 1
-        info.hrdPresent = nalHrd || vclHrd
-        info.bitstreamRestriction = restriction
-        if restriction {
-            _ = try br.bit()
-            _ = try br.ue()
-            _ = try br.ue()
-            _ = try br.ue()
-            _ = try br.ue()
-            info.maxNumReorderFrames = try br.ue()
-            info.maxDecFrameBuffering = try br.ue()
-        }
-        return Layout(info: info, vuiFlagPos: vuiFlagPos, restrictionFlagPos: restrictionPos)
+        return Layout(profileIdc: profile, maxNumRefFrames: maxRef, bitstreamRestriction: restriction,
+                      vuiFlagPos: vuiFlagPos, restrictionFlagPos: restrictionPos)
     }
 
     private static func hrd(_ br: inout BitReader) throws {
