@@ -14147,6 +14147,182 @@
       "path": "Sources/ConetChatSDK/BeamioVoiceV4.swift",
       "status": "approved_addition",
       "symbol_key": "BeamioVoiceV4.DecodedCVC2.captureMs"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "enum",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01.swift",
+      "status": "approved_addition",
+      "symbol_key": ".BeamioVoiceBV01"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01.advertiseEnabled"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioVoiceOpusCallMedia.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceOpusCallMedia.videoUsesBV01"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "class",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": ".BeamioVoiceBV01VideoSender"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoSender.init"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoSender.packets(pixelBuffer,captureMs,nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoSender.respondToPli(nowMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "class",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": ".BeamioVoiceBV01VideoReceiver"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoReceiver.init"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoReceiver.ingest(packet,callId,direction,atMs)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-16",
+        "approver": "project-owner",
+        "decision_id": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d",
+        "proposal_ref": "internal public API symbol check record",
+        "proposal_sha256": "dc4b7d488139ef886fbca6bf486488f2ca797b45e768b51182ee67964075dcb6",
+        "quote": "批准两端最小公开清单与关联钉值",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "967d1979bb577dd2648830da7ad71af4f1374fbad4566e1a9a55d4f44f05306d"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioVoiceBV01VideoReceiver.takePliControlIfAllowed(callId,sessionId,from,nowMs)"
     }
   ],
   "generated_by": "scripts/gen-freeze-pins.py",
