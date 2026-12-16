@@ -3,29 +3,46 @@ import Foundation
 /// One bidirectional audio object per call generation (OPUS-3SDK 方案, iOS 端).
 ///
 /// - `offerPCM` is the capture entry: one 2880-sample, 48 kHz mono frame becomes one BOPU v1 container
-///   that the transport sends. Capture ticks must advance; a repeated or backwards tick is refused.
+///   that the host sends as kind 0. It works only while the committed audio codec is BOPU.
 /// - `receive` takes an authenticated media container; `pull` returns PCM on the playout clock.
+/// - Negotiation (CONTRACT-V4 3A.4): `markActive` starts the caps burst, `capsDue` returns the local caps text
+///   when a burst send is due, `applyPeerCaps` takes an inbound caps text and may return one reply text.
+///   A codec change becomes effective only at `frameBoundary()`, which the host calls before each captured frame.
 /// - `close` revokes the object and releases the codec state. Late results after close are never delivered.
 ///
 /// Single owner: use only on the call's serial media queue. A new call generation creates a new object;
 /// an old object is never reused for another generation.
-final class BeamioVoiceOpusCallMedia {
-    let generation: UInt64
+public final class BeamioVoiceOpusCallMedia {
+    public let generation: UInt64
     let bitrate: Int
     private let pipe: BeamioVoiceOpusPipe
     private var lastOfferTickMs: UInt64?
     private(set) var closed = false
 
-    init(generation: UInt64, bitrate: Int = 20_000) throws {
+    private var callId: String?
+    private var sessionId: String?
+    private var localAddress: String?
+    private var burst: BeamioVoiceMediaNegotiation.CapsBurst?
+    private var local = BeamioVoiceMediaNegotiation.Local()
+    private var remote: BeamioVoiceMediaNegotiation.Declaration?
+    private var pendingAudio: BeamioVoiceMediaNegotiation.AudioCodec = .bpcm
+    private var committedAudio: BeamioVoiceMediaNegotiation.AudioCodec = .bpcm
+    private var repliedToFirstPeerCaps = false
+
+    public init(generation: UInt64, bitrate: Int = 20_000) throws {
         self.generation = generation
         self.bitrate = bitrate
         self.pipe = try BeamioVoiceOpusPipe(bitrate: bitrate)
     }
 
+    /// True only after `frameBoundary()` has committed a switch to BOPU. The host sends BPCM while this is false.
+    public var audioUsesBOPU: Bool { committedAudio == .opus }
+
     /// Capture entry. Returns the one-frame BOPU v1 container to send. Throws on wrong rate, wrong size,
-    /// a non-advancing tick, or after close.
-    func offerPCM(_ pcm: [Int16], rate: Int, tickMs: UInt64) throws -> Data {
+    /// a non-advancing tick, after close, or while the committed audio codec is not BOPU.
+    public func offerPCM(_ pcm: [Int16], rate: Int, tickMs: UInt64) throws -> Data {
         guard !closed else { throw BeamioVoiceOpusError.closed }
+        guard committedAudio == .opus else { throw BeamioVoiceOpusError.badArgument("audio codec is not BOPU") }
         guard rate == 48_000 else { throw BeamioVoiceOpusError.badArgument("rate") }
         guard pcm.count == 2_880 else { throw BeamioVoiceOpusError.badArgument("pcm must be 2880 samples") }
         if let last = lastOfferTickMs, tickMs <= last {
@@ -38,21 +55,75 @@ final class BeamioVoiceOpusCallMedia {
 
     /// Authenticated inbound container at audio time `tickMs`, arriving at monotonic `nowMs`.
     @discardableResult
-    func receive(_ frame: Data, tickMs: UInt64, nowMs: UInt64) -> Bool {
+    public func receive(_ frame: Data, tickMs: UInt64, nowMs: UInt64) -> Bool {
         guard !closed, tickMs <= UInt64(Int64.max), nowMs <= UInt64(Int64.max) else { return false }
         return pipe.receive(frame, tickMs: Int64(tickMs), nowMs: Int64(nowMs))
     }
 
     /// Returns exactly `samples` PCM samples on the playout clock.
-    func pull(_ samples: Int, nowMs: UInt64) throws -> [Int16] {
+    public func pull(_ samples: Int, nowMs: UInt64) throws -> [Int16] {
         guard !closed else { throw BeamioVoiceOpusError.closed }
         guard nowMs <= UInt64(Int64.max) else { throw BeamioVoiceOpusError.badArgument("nowMs") }
         return try pipe.pull(samples, nowMs: Int64(nowMs))
     }
 
-    func close() {
+    /// Call became active. Starts the caps burst at offsets 0/500/1500/4000/8000 ms (contract 3A.4 D2).
+    public func markActive(callId: String, sessionId: String, localAddress: String, nowMs: Int64) {
+        guard !closed else { return }
+        self.callId = callId
+        self.sessionId = sessionId
+        self.localAddress = localAddress
+        burst = BeamioVoiceMediaNegotiation.CapsBurst(activeAtMs: nowMs)
+    }
+
+    /// Returns the local caps text when one burst send is due at `nowMs`, otherwise nil.
+    public func capsDue(nowMs: Int64) -> String? {
+        guard !closed, burst != nil, burst!.due(nowMs: nowMs) else { return nil }
+        return localCapsText(atMs: nowMs)
+    }
+
+    /// Takes one inbound caps text that the host has already received on the kind 2 path.
+    /// Returns the local caps text to send once (on the first valid peer caps), otherwise nil.
+    /// The codec decision is pending until `frameBoundary()`.
+    public func applyPeerCaps(_ text: String, peerFrom: String, nowMs: Int64) -> String? {
+        guard !closed, let callId, let sessionId else { return nil }
+        guard let decl = BeamioVoiceV4.mediaCapsDeclaration(
+            text: text, callId: callId, sessionId: sessionId, peerFrom: peerFrom, active: burst != nil, nowMs: nowMs
+        ) else { return nil }
+        remote = decl
+        pendingAudio = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote).audio
+        if repliedToFirstPeerCaps { return nil }
+        repliedToFirstPeerCaps = true
+        return localCapsText(atMs: nowMs)
+    }
+
+    /// Local Opus codec failed. Drops Opus from the local declaration and returns the caps text to re-announce.
+    public func localAudioCodecFailed(nowMs: Int64) -> String? {
+        guard !closed else { return nil }
+        local.ready = false
+        pendingAudio = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote).audio
+        return localCapsText(atMs: nowMs)
+    }
+
+    /// Applies the pending codec decision. Call before each captured frame. Returns `audioUsesBOPU` after the commit.
+    @discardableResult
+    public func frameBoundary() -> Bool {
+        guard !closed else { return false }
+        committedAudio = pendingAudio
+        return audioUsesBOPU
+    }
+
+    public func close() {
         guard !closed else { return }
         closed = true
+        burst = nil
         pipe.close()
+    }
+
+    private func localCapsText(atMs: Int64) -> String? {
+        guard let callId, let sessionId, let localAddress else { return nil }
+        return BeamioVoiceV4.localMediaCapsText(
+            callId: callId, sessionId: sessionId, from: localAddress, atMs: atMs, opusReady: local.ready
+        )
     }
 }

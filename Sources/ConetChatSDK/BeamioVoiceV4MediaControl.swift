@@ -253,3 +253,80 @@ extension BeamioVoiceV4 {
         }
     }
 }
+
+// MARK: - Media capability negotiation glue (CONTRACT-V4 3A.3 / 3A.4, iOS)
+extension BeamioVoiceV4 {
+    private static let knownCodecNames: Set<String> = ["opus", "bpcm", "h264", "vp8", "bjp2"]
+
+    /// Reads the codec names of an admitted `audioCodecs[]` or `videoCodecs[]`.
+    /// An absent (or null) list returns `absentDefault`; unknown codec names are ignored (contract 3A.3).
+    private static func capsCodecNames(_ raw: Any?, absentDefault: [String]) -> [String] {
+        guard let raw, !(raw is NSNull) else { return absentDefault }
+        guard let items = raw as? [Any] else { return [] }
+        var names: [String] = []
+        for item in items {
+            guard let dict = item as? [String: Any], let codec = dict["codec"] as? String,
+                  knownCodecNames.contains(codec) else { continue }
+            names.append(codec)
+        }
+        return names
+    }
+
+    /// Declaration of an already admitted caps text, or nil when it does not pass `validateUnsignedMediaControl`
+    /// for this call. A missing `audioCodecs` is read as `bpcm` only (D2 legacy). Legacy `audio`／`videoVersion` never reach here.
+    static func mediaCapsDeclaration(
+        text: String,
+        callId: String,
+        sessionId: String,
+        peerFrom: String,
+        active: Bool,
+        nowMs: Int64
+    ) -> BeamioVoiceMediaNegotiation.Declaration? {
+        let validated = validateUnsignedMediaControl(
+            text: text, callId: callId, sessionId: sessionId, peerFrom: peerFrom, active: active, nowMs: nowMs
+        )
+        guard validated.ok, validated.type == "voice_media_caps_v1",
+              let data = text.data(using: .utf8),
+              let obj = (try? JSONSerialization.jsonObject(with: data, options: [])) as? [String: Any],
+              let video = mediaControlSafeInt(obj["video"]), video == 2 || video == 3
+        else { return nil }
+        var frag: Int64?
+        if let raw = obj["videoMaxFrag"], !(raw is NSNull) { frag = mediaControlSafeInt(raw) }
+        var edge: Int64?
+        if let raw = obj["videoMaxEdge"], !(raw is NSNull) { edge = mediaControlSafeInt(raw) }
+        return BeamioVoiceMediaNegotiation.Declaration(
+            videoVersion: Int(video),
+            audioCodecs: capsCodecNames(obj["audioCodecs"], absentDefault: ["bpcm"]),
+            videoCodecs: capsCodecNames(obj["videoCodecs"], absentDefault: []),
+            videoMaxFrag: frag.map { Int($0) },
+            videoMaxEdge: edge.map { Int($0) }
+        )
+    }
+
+    /// Local `voice_media_caps_v1` text. Opus is listed only while the local Opus codec is ready.
+    /// The video part stays legacy (`video` 2, `bjp2`), so this package never asks for BV01.
+    static func localMediaCapsText(
+        callId: String,
+        sessionId: String,
+        from: String,
+        atMs: Int64,
+        opusReady: Bool
+    ) -> String {
+        var audio: [[String: Any]] = [["codec": "bpcm"]]
+        if opusReady { audio.insert(["codec": "opus"], at: 0) }
+        let obj: [String: Any] = [
+            "type": "voice_media_caps_v1",
+            "callId": callId,
+            "sessionId": sessionId,
+            "from": from,
+            "at": atMs,
+            "audioCodecs": audio,
+            "videoCodecs": [["codec": "bjp2"]],
+            "video": 2,
+            "opusFrameMsMax": 60,
+            "opusBitrateMaxBps": 24_000,
+        ]
+        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+}

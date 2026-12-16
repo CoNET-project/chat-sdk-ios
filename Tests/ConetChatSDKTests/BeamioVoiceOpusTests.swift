@@ -236,6 +236,11 @@ final class BeamioVoiceOpusTests: XCTestCase {
     func testCallMediaRoundTripAndTickRules() throws {
         let a = try BeamioVoiceOpusCallMedia(generation: 1)
         let b = try BeamioVoiceOpusCallMedia(generation: 1)
+        // Opus is used only after the peer has declared it and the frame boundary committed the switch (3A.4).
+        a.markActive(callId: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1", sessionId: "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2", localAddress: "0x2222222222222222222222222222222222222222", nowMs: 0)
+        let peerCaps = "{\"type\":\"voice_media_caps_v1\",\"callId\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"sessionId\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"from\":\"0x1111111111111111111111111111111111111111\",\"at\":0,\"video\":2,\"audioCodecs\":[{\"codec\":\"opus\"}],\"videoCodecs\":[]}"
+        _ = a.applyPeerCaps(peerCaps, peerFrom: "0x1111111111111111111111111111111111111111", nowMs: 0)
+        XCTAssertTrue(a.frameBoundary())
         let c0 = try a.offerPCM(sineFrame(0), rate: 48_000, tickMs: 0)
         XCTAssertThrowsError(try a.offerPCM(sineFrame(1), rate: 48_000, tickMs: 0), "tick must advance")
         let c1 = try a.offerPCM(sineFrame(1), rate: 48_000, tickMs: 60)
