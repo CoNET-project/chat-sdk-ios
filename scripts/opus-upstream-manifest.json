@@ -485,10 +485,13 @@
     "tests/test_opus_projection.c": "0f1d21a10b57c56afc03caaf13ac4e910b1e8e0e4a66d78c105a36e039f5e620"
   },
   "package": "libopus",
+  "repo_owned_files": {
+    "config.h": "ab5238f00af819611493a148e074931dccc244c7c246bd8008c42ea3759243cb"
+  },
+  "repo_owned_note": "Files in Sources/CVoiceOpus/opus/ that are not upstream libopus 1.6.1 files. Not exempt: scanned for QA identifiers; reported as a block only on hash mismatch.",
   "root": "Sources/CVoiceOpus/opus/",
   "schema_version": 1,
   "tarball": "opus-1.6.1.tar.gz",
-  "tarball_location": "claudeTemp/d558-20261210/opus-1.6.1.tar.gz (local copy, sha verified against Sources/CVoiceOpus/PROVENANCE.md)",
   "tarball_sha256": "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1",
   "upstream": "Xiph.Org libopus",
   "version": "1.6.1"

@@ -281,7 +281,9 @@ def scan(files):
     current_round_hooks = set(policy.get("excluded_current_round_hooks", []))
     # Third-party libopus C sources (r10, Peter 2026-12-16 07:52 order): exempt from the QA identifier scan only when the
     # file sha256 equals the upstream manifest entry. Anything else under OPUS_ROOT is still scanned and reported as a block.
-    opus_manifest = json.loads(files.get(OPUS_MANIFEST, b"{}").decode("utf-8")).get("files", {})
+    _opus = json.loads(files.get(OPUS_MANIFEST, b"{}").decode("utf-8"))
+    opus_manifest = _opus.get("files", {})
+    opus_owned = _opus.get("repo_owned_files", {})
     findings = {"rule_a_comments": [], "rule_b_internal_symbols": [], "rule_b_var_seams": [],
                 "rule_c_custom_conditionals": [], "rule_r_test_reflection": [], "legacy": [],
                 "public_symbols": [], "c_argon_files": [], "active_test_ref_tokens": 0,
@@ -332,11 +334,18 @@ def scan(files):
             opus_exempt = False
             if path.startswith(OPUS_ROOT):
                 rel = path[len(OPUS_ROOT):]
-                if rel in opus_manifest and opus_manifest[rel] == sha(raw):
-                    opus_exempt = True
-                    findings["opus_exempt_files"] += 1
+                if rel in opus_manifest:
+                    if opus_manifest[rel] == sha(raw):
+                        opus_exempt = True
+                        findings["opus_exempt_files"] += 1
+                    else:
+                        findings["opus_blocks"].append({"path": path, "reason": "hash_mismatch"})
+                elif rel in opus_owned:
+                    # Repo-owned file (not upstream): never exempt, scanned normally; blocks only on hash mismatch.
+                    if opus_owned[rel] != sha(raw):
+                        findings["opus_blocks"].append({"path": path, "reason": "owned_hash_mismatch"})
                 else:
-                    findings["opus_blocks"].append({"path": path, "reason": "hash_mismatch" if rel in opus_manifest else "not_in_manifest"})
+                    findings["opus_blocks"].append({"path": path, "reason": "not_in_manifest"})
             for category, rx in ([] if opus_exempt else old_patterns):
                 for m in rx.finditer(text):
                     findings["legacy"].append({"key": category + ":" + path + ":" + norm(m.group(0)),
