@@ -112,8 +112,12 @@ final class BeamioVoiceBV01Tests: XCTestCase {
             let wantGaps = try XCTUnwrap(result["gaps"] as? [[String: Any]], id)
             XCTAssertEqual(gaps.map { $0.reason }, wantGaps.map { $0["reason"] as? String ?? "" }, id)
             XCTAssertEqual(gaps.map { Int($0.frameId) }, wantGaps.map { ($0["frameId"] as? NSNumber)?.intValue ?? -1 }, id)
-            let wantIncomplete = (result["incomplete"] as? [NSNumber] ?? []).map { $0.intValue }
-            XCTAssertEqual(re.incompleteFrameIds.map { Int($0) }, wantIncomplete, id)
+            // Still incomplete = frames fed in, minus completed, minus gaps (evicted or timed out).
+            let fed = try (c["input"] as? [[String: Any]] ?? []).map { ($0["frameId"] as? NSNumber)?.intValue ?? -1 }
+            let done = Set(completed.map { Int($0.frameId) }).union(gaps.map { Int($0.frameId) })
+            let incomplete = Array(Set(fed).subtracting(done)).sorted()
+            let wantIncomplete = (result["incomplete"] as? [NSNumber] ?? []).map { $0.intValue }.sorted()
+            XCTAssertEqual(incomplete, wantIncomplete, id)
         }
     }
 

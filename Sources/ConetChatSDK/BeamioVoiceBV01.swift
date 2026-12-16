@@ -248,10 +248,6 @@ final class BeamioVoiceBV01Reassembler {
         return gaps
     }
 
-    /// Frame ids still waiting for fragments, oldest first.
-    var incompleteFrameIds: [UInt32] {
-        slots.sorted(by: { $0.value.seq < $1.value.seq }).map { $0.key.frameId }
-    }
 }
 
 /// Decoder gate (§3A.2): a keyframe is handed over only when complete and carrying its config.
