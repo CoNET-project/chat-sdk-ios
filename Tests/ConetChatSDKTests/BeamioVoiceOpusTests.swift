@@ -239,6 +239,74 @@ final class BeamioVoiceOpusTests: XCTestCase {
         XCTAssertFalse(b.receive(c1, tickMs: 60, nowMs: 100))
     }
 
+    // MARK: - caps negotiation and burst (CONTRACT-V4 3A.4)
+
+    private typealias Neg = BeamioVoiceMediaNegotiation
+
+    func testNegotiationWithoutRemoteCapsStartsLegacy() {
+        let r = Neg.negotiate(local: .init(), remote: nil)
+        XCTAssertEqual(r.audio, .bpcm)
+        XCTAssertEqual(r.video, .bjp2)
+        XCTAssertFalse(r.videoFirstFrameMustBeKeyframe)
+    }
+
+    func testNegotiationSwitchesToOpusAndBV01OnlyWhenBothListThem() {
+        let both = Neg.Declaration(videoVersion: 3, audioCodecs: ["opus"], videoCodecs: ["h264", "vp8"],
+                                   videoMaxFrag: 4, videoMaxEdge: 1_280)
+        let r = Neg.negotiate(local: .init(), remote: both)
+        XCTAssertEqual(r.audio, .opus)
+        XCTAssertEqual(r.video, .bv01H264)
+        XCTAssertTrue(r.videoFirstFrameMustBeKeyframe)
+        XCTAssertEqual(r.videoMaxEdge, 1_280, "smaller of the two edge limits")
+        XCTAssertEqual(r.videoMaxFrag, 4)
+    }
+
+    func testLegacyPeerOrVp8OnlyKeepsVideoLegacyWhileAudioFollowsOpus() {
+        let legacyVideo = Neg.Declaration(videoVersion: 2, audioCodecs: ["opus"], videoCodecs: ["h264"],
+                                          videoMaxFrag: nil, videoMaxEdge: nil)
+        let r1 = Neg.negotiate(local: .init(), remote: legacyVideo)
+        XCTAssertEqual(r1.audio, .opus)
+        XCTAssertEqual(r1.video, .bjp2)
+        let vp8Only = Neg.Declaration(videoVersion: 3, audioCodecs: [], videoCodecs: ["vp8"],
+                                      videoMaxFrag: nil, videoMaxEdge: nil)
+        let r2 = Neg.negotiate(local: .init(), remote: vp8Only)
+        XCTAssertEqual(r2.audio, .bpcm, "empty intersection keeps the transitional codec")
+        XCTAssertEqual(r2.video, .bjp2)
+    }
+
+    func testNotReadyLocalNeverSwitches() {
+        let both = Neg.Declaration(videoVersion: 3, audioCodecs: ["opus"], videoCodecs: ["h264"],
+                                   videoMaxFrag: nil, videoMaxEdge: nil)
+        let r = Neg.negotiate(local: .init(ready: false), remote: both)
+        XCTAssertEqual(r.audio, .bpcm)
+        XCTAssertEqual(r.video, .bjp2)
+    }
+
+    func testDegradedDeclarationConvergesOnNextCall() {
+        let first = Neg.Declaration(videoVersion: 3, audioCodecs: ["opus"], videoCodecs: ["h264"],
+                                    videoMaxFrag: nil, videoMaxEdge: nil)
+        XCTAssertEqual(Neg.negotiate(local: .init(), remote: first).audio, .opus)
+        // the peer removed Opus after an encoder failure; the next declaration decides, nothing is kept
+        let degraded = Neg.Declaration(videoVersion: 3, audioCodecs: [], videoCodecs: ["h264"],
+                                       videoMaxFrag: nil, videoMaxEdge: nil)
+        XCTAssertEqual(Neg.negotiate(local: .init(), remote: degraded).audio, .bpcm)
+    }
+
+    func testCapsBurstSendsFiveTimesAtContractOffsets() {
+        XCTAssertEqual(Neg.capsBurstOffsetsMs, [0, 500, 1_500, 4_000, 8_000])
+        var burst = Neg.CapsBurst(activeAtMs: 10_000)
+        XCTAssertFalse(burst.due(nowMs: 9_999))
+        XCTAssertTrue(burst.due(nowMs: 10_000))
+        XCTAssertFalse(burst.due(nowMs: 10_000), "one send per offset per tick")
+        XCTAssertFalse(burst.due(nowMs: 10_499))
+        XCTAssertTrue(burst.due(nowMs: 10_500))
+        XCTAssertTrue(burst.due(nowMs: 11_500))
+        XCTAssertTrue(burst.due(nowMs: 14_000))
+        XCTAssertTrue(burst.due(nowMs: 18_000))
+        XCTAssertTrue(burst.finished)
+        XCTAssertFalse(burst.due(nowMs: 99_999))
+    }
+
     // MARK: - interop vectors (test-only, env gated)
 
     private func loadPCM() throws -> [Int16]? {
