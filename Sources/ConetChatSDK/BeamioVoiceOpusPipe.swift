@@ -160,7 +160,8 @@ final class BeamioVoiceOpusPipe {
     private var playedEnd: Int64?            // timeline end of last decoded chunk (late guard)
     private var playing = false
     private var gapActive = false
-    private var gapWaited = 0                // silent samples produced while a head gap is open
+    private var gapWaited = 0                // samples played out of the reserve while a head gap is open
+    private var gapBudget = 0                // wait allowed for the open gap, frozen when it opens (samples)
     private var lastNowMs: Int64?
 
     private(set) var stats = BeamioVoiceOpusStats()
@@ -313,10 +314,9 @@ final class BeamioVoiceOpusPipe {
         let take = min(samples, fifo.count)
         var out = Array(fifo.prefix(take))
         fifo.removeFirst(take)
+        if gapActive { gapWaited += take }
         if take < samples {
-            let pad = samples - take
-            out += silence(pad)
-            if gapActive { gapWaited += pad }
+            out += silence(samples - take)
         }
         if fifo.isEmpty && queue.isEmpty { enterBuffering() }
         return out
@@ -334,32 +334,38 @@ final class BeamioVoiceOpusPipe {
         return nowMs - oldest >= Int64(BopuK.prebufferMs)
     }
 
-    /// Wait allowed for a head gap: min(180 ms, playable reserve - 60 ms).
-    private func waitLimitSamples() -> Int {
-        let reserveMs = (fifo.count + queuedSamples) / BopuK.msSamples
-        let allowedMs = max(0, reserveMs - BopuK.gapTailMs)
-        return min(BopuK.gapMaxWaitMs, allowedMs) * BopuK.msSamples
+    /// Wait allowed for a head gap: min(180 ms, playable reserve - 60 ms). The reserve is the decoded audio
+    /// before the gap (`fifo`); frames queued behind the gap are not reserve. Frozen when the gap opens.
+    private func openGapBudget() -> Int {
+        let reserveSamples = fifo.count
+        let allowedSamples = max(0, reserveSamples - BopuK.gapTailMs * BopuK.msSamples)
+        return min(BopuK.gapMaxWaitMs * BopuK.msSamples, allowedSamples)
     }
 
     private func drain(need: Int) throws {
-        while fifo.count < need, let head = queue.first {
+        while let head = queue.first {
             let end = decodedEnd ?? head.startSamples
             let gap = head.startSamples - end
             guard gap >= 0 else { throw BeamioVoiceOpusError.failed("timeline overlap") }
             if gap == 0 {
                 gapActive = false
                 gapWaited = 0
+                guard fifo.count < need else { return }
+                try decodeHead()
             } else {
                 if !gapActive {
                     gapActive = true
                     gapWaited = 0
+                    gapBudget = openGapBudget()
                 }
-                guard gapWaited >= waitLimitSamples() else { return }
+                // While the wait holds, this pull is served from the reserve (fifo >= need, no silence).
+                // If this pull would overrun the budget, the gap is concealed now: the fill is appended after the
+                // decoded audio, which is exactly where the gap sits.
+                guard gapWaited + need > gapBudget else { return }
                 gapActive = false
                 gapWaited = 0
                 try concealGap(before: head, gap: Int(gap))
             }
-            try decodeHead()
         }
     }
 
