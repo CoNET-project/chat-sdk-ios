@@ -14,7 +14,7 @@ enum BeamioVoiceOpusError: Error, Equatable {
 
 struct BeamioVoiceOpusStats: Equatable {
     var invalid = 0           // rejected containers, bad time arguments, clock regressions
-    var overflow = 0          // rejected by the 480 ms capacity
+    var overflow = 0          // containers dropped (oldest first) by the 480 ms capacity
     var duplicate = 0         // timestamp already queued (exact or overlapping)
     var late = 0              // starts before the playout position
     var fecDecodes = 0        // decode_fec = 1 fills
@@ -162,6 +162,8 @@ final class BeamioVoiceOpusPipe {
     private var gapActive = false
     private var gapWaited = 0                // samples played out of the reserve while a head gap is open
     private var gapBudget = 0                // wait allowed for the open gap, frozen when it opens (samples)
+    private var droppedRunSamples = 0        // audio dropped by the capacity rule since the last pull
+    private var droppedRunReset = false      // the current dropped run already reset the decoder
     private var lastNowMs: Int64?
 
     private(set) var stats = BeamioVoiceOpusStats()
@@ -274,14 +276,10 @@ final class BeamioVoiceOpusPipe {
             stats.duplicate += 1
             return false
         }
-        if fifo.count + queuedSamples + chunk.durSamples > BopuK.capacityMs * BopuK.msSamples {
-            stats.overflow += 1
-            return false
-        }
-        // A refused container leaves the clock guard untouched: only an accepted container advances it.
         lastNowMs = nowMs
         let at = queue.firstIndex(where: { $0.startSamples > chunk.startSamples }) ?? queue.count
         queue.insert(chunk, at: at)
+        enforceCapacity()
         return true
     }
 
@@ -300,6 +298,8 @@ final class BeamioVoiceOpusPipe {
             throw BeamioVoiceOpusError.badArgument("nowMs moved backwards")
         }
         lastNowMs = nowMs
+        droppedRunSamples = 0
+        droppedRunReset = false
 
         if !playing {
             guard shouldStart(nowMs: nowMs) else { return silence(samples) }
@@ -334,6 +334,37 @@ final class BeamioVoiceOpusPipe {
         if fifo.count + queuedSamples >= BopuK.prebufferMs * BopuK.msSamples { return true }
         guard let oldest = queue.map({ $0.arrivalMs }).min() else { return false }
         return nowMs - oldest >= Int64(BopuK.prebufferMs)
+    }
+
+    /// Keeps buffered audio at or below the 480 ms capacity by dropping the OLDEST audio. New frames are never refused.
+    /// Dropped audio is skipped, never filled. A dropped run above 120 ms is an interruption: decoder reset.
+    /// `stats.overflow` counts the queued containers dropped by this rule.
+    private func enforceCapacity() {
+        var excess = fifo.count + queuedSamples - BopuK.capacityMs * BopuK.msSamples
+        guard excess > 0 else { return }
+        var dropped = 0
+        while excess > 0 {
+            if !fifo.isEmpty {
+                let k = min(excess, fifo.count)
+                fifo.removeFirst(k)
+                dropped += k
+                excess -= k
+            } else if let head = queue.first {
+                queue.removeFirst()
+                stats.overflow += 1
+                dropped += head.durSamples
+                excess -= head.durSamples
+                if decodedEnd != nil { decodedEnd = head.endSamples }   // skip the dropped span, do not fill it
+            } else {
+                break
+            }
+        }
+        droppedRunSamples += dropped
+        if droppedRunSamples > BopuK.concealMaxSamples, !droppedRunReset, let d = decoder {
+            _ = cvo_dec_reset(d)
+            stats.resets += 1
+            droppedRunReset = true
+        }
     }
 
     /// Wait allowed for a head gap: min(180 ms, playable reserve - 60 ms). The reserve is the decoded audio
