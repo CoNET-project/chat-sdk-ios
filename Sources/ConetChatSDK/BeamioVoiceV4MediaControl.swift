@@ -312,7 +312,7 @@ extension BeamioVoiceV4 {
         from: String,
         atMs: Int64,
         opusReady: Bool,
-        bv01: Bool = BeamioVoiceBV01.advertiseEnabled
+        bv01: Bool = BeamioVoiceBV01.canAdvertise()
     ) -> String {
         var audio: [[String: Any]] = [["codec": "bpcm"]]
         if opusReady { audio.insert(["codec": "opus"], at: 0) }

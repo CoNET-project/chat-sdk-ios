@@ -101,7 +101,7 @@ public final class BeamioVoiceBV01VideoReceiver {
     private let decoder = BeamioVoiceH264Decoder()
     private var pliGate = BeamioVoiceV4.MediaControlPliGate()
     /// Set when a frame was dropped for lack of a reference. The host asks for a keyframe with `takePliIfAllowed`.
-    public private(set) var needsKeyframe = false
+    private(set) var needsKeyframe = false
     private(set) var lastGaps: [BeamioVoiceBV01Reassembler.Gap] = []
 
     public init() {}

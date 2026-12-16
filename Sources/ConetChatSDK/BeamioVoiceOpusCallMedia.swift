@@ -27,6 +27,9 @@ public final class BeamioVoiceOpusCallMedia {
     private var remote: BeamioVoiceMediaNegotiation.Declaration?
     private var pendingAudio: BeamioVoiceMediaNegotiation.AudioCodec = .bpcm
     private var committedAudio: BeamioVoiceMediaNegotiation.AudioCodec = .bpcm
+    /// BV01 video decision: pending until `frameBoundary()`, like the audio codec.
+    private var pendingVideoBV01 = false
+    private var committedVideoBV01 = false
     private var repliedToFirstPeerCaps = false
 
     public init(generation: UInt64, bitrate: Int = 20_000) throws {
@@ -37,6 +40,10 @@ public final class BeamioVoiceOpusCallMedia {
 
     /// True only after `frameBoundary()` has committed a switch to BOPU. The host sends BPCM while this is false.
     public var audioUsesBOPU: Bool { committedAudio == .opus }
+
+    /// True only after `frameBoundary()` has committed a BV01 (h264) video decision: both sides declare video 3 with
+    /// h264 and this side can advertise BV01. False after `close()`. The host sends BV01 only while this is true.
+    public var videoUsesBV01: Bool { !closed && committedVideoBV01 }
 
     /// Capture entry. Returns the one-frame BOPU v1 container to send. Throws on wrong rate, wrong size,
     /// a non-advancing tick, after close, or while the committed audio codec is not BOPU.
@@ -91,7 +98,9 @@ public final class BeamioVoiceOpusCallMedia {
             text: text, callId: callId, sessionId: sessionId, peerFrom: peerFrom, active: burst != nil, nowMs: nowMs
         ) else { return nil }
         remote = decl
-        pendingAudio = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote).audio
+        let decision = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote)
+        pendingAudio = decision.audio
+        pendingVideoBV01 = decision.video == .bv01H264 && BeamioVoiceBV01.canAdvertise()
         if repliedToFirstPeerCaps { return nil }
         repliedToFirstPeerCaps = true
         return localCapsText(atMs: nowMs)
@@ -101,7 +110,9 @@ public final class BeamioVoiceOpusCallMedia {
     public func localAudioCodecFailed(nowMs: Int64) -> String? {
         guard !closed else { return nil }
         local.ready = false
-        pendingAudio = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote).audio
+        let decision = BeamioVoiceMediaNegotiation.negotiate(local: local, remote: remote)
+        pendingAudio = decision.audio
+        pendingVideoBV01 = decision.video == .bv01H264 && BeamioVoiceBV01.canAdvertise()
         return localCapsText(atMs: nowMs)
     }
 
@@ -110,6 +121,7 @@ public final class BeamioVoiceOpusCallMedia {
     public func frameBoundary() -> Bool {
         guard !closed else { return false }
         committedAudio = pendingAudio
+        committedVideoBV01 = pendingVideoBV01
         return audioUsesBOPU
     }
 
@@ -117,6 +129,7 @@ public final class BeamioVoiceOpusCallMedia {
         guard !closed else { return }
         closed = true
         burst = nil
+        committedVideoBV01 = false
         pipe.close()
     }
 

@@ -104,8 +104,15 @@ final class BeamioVoiceH264Encoder {
         // Every property must be accepted: a rejected setting never passes silently.
         do {
             try Self.setChecked(s, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue, "RealTime")
-            try Self.setChecked(s, kVTCompressionPropertyKey_ProfileLevel,
-                                kVTProfileLevel_H264_Baseline_AutoLevel, "ProfileLevel")
+            // Constrained Baseline first; Baseline AutoLevel only when the platform rejects it (the simulator does, -12902).
+            // The output SPS profile_idc must be 66 in both cases (checked on every keyframe).
+            do {
+                try Self.setChecked(s, kVTCompressionPropertyKey_ProfileLevel,
+                                    kVTProfileLevel_H264_ConstrainedBaseline_AutoLevel, "ProfileLevel")
+            } catch EncodeError.propertyRejected(_, _) {
+                try Self.setChecked(s, kVTCompressionPropertyKey_ProfileLevel,
+                                    kVTProfileLevel_H264_Baseline_AutoLevel, "ProfileLevel")
+            }
             try Self.setChecked(s, kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse,
                                 "AllowFrameReordering")
             try Self.setChecked(s, kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps),
