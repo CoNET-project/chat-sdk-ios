@@ -106,4 +106,44 @@ final class BeamioVoiceVideoGateTests: XCTestCase {
     func testMaxFragCountIsFourAsMirroredByHost() {
         XCTAssertEqual(BeamioVoiceBV01.maxFragCount, 4)
     }
+
+    /// Keyframe request (r3c): a finished control text, returned once per gap and rate-limited to 1000 ms.
+    private func pFrame(_ receiver: BeamioVoiceBV01VideoReceiver, frameId: UInt32, at: Int64) {
+        let payload: [UInt8] = [0, 0, 0, 1, 0x41, 0x9A, 0x00]
+        guard let packets = BeamioVoiceBV01Packetizer.packetize(codec: BeamioVoiceBV01.codecH264, width: 640, height: 480,
+                                                                frameId: frameId, captureMs: UInt64(at), keyframe: false,
+                                                                config: false, frame: payload) else {
+            return XCTFail("packetize")
+        }
+        for packet in packets {
+            _ = receiver.ingest(packet: packet, callId: callId, direction: "peer", atMs: at)
+        }
+    }
+
+    func testPliControlTextIsCompleteAfterAGap() throws {
+        let rx = BeamioVoiceBV01VideoReceiver()
+        pFrame(rx, frameId: 1, at: 1_000)
+        let text = try XCTUnwrap(rx.takePliControlIfAllowed(callId: callId, sessionId: sid, from: local, nowMs: 1_000))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        XCTAssertEqual(obj["type"] as? String, "voice_video_pli_v1")
+        XCTAssertEqual(obj["callId"] as? String, callId)
+        XCTAssertEqual(obj["sessionId"] as? String, sid)
+        XCTAssertEqual(obj["from"] as? String, local)
+        XCTAssertEqual(obj["at"] as? Int64 ?? (obj["at"] as? NSNumber)?.int64Value, 1_000)
+    }
+
+    func testPliControlTextIsRateLimitedToOnePerSecond() {
+        let rx = BeamioVoiceBV01VideoReceiver()
+        pFrame(rx, frameId: 1, at: 1_000)
+        XCTAssertNotNil(rx.takePliControlIfAllowed(callId: callId, sessionId: sid, from: local, nowMs: 1_000))
+        pFrame(rx, frameId: 2, at: 1_500)
+        XCTAssertNil(rx.takePliControlIfAllowed(callId: callId, sessionId: sid, from: local, nowMs: 1_500),
+                     "second request inside 1000 ms returns nil")
+        XCTAssertTrue(rx.needsKeyframe, "the gap stays pending until a PLI can go out")
+    }
+
+    func testNoGapReturnsNil() {
+        let rx = BeamioVoiceBV01VideoReceiver()
+        XCTAssertNil(rx.takePliControlIfAllowed(callId: callId, sessionId: sid, from: local, nowMs: 1_000))
+    }
 }

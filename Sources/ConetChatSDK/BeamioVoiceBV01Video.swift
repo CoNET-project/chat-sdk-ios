@@ -141,8 +141,15 @@ public final class BeamioVoiceBV01VideoReceiver {
         return gaps
     }
 
+    /// Keyframe request as a finished control text (CONTRACT-V4 3A.3, unsigned kind=2). Returns nil unless a keyframe is
+    /// needed and the rate limit allows it. The SDK builds the text, so the host never writes JSON (r3c).
+    public func takePliControlIfAllowed(callId: String, sessionId: String, from: String, nowMs: Int64) -> String? {
+        guard takePliIfAllowed(nowMs: nowMs) else { return nil }
+        return BeamioVoiceV4.videoPliText(callId: callId, sessionId: sessionId, from: from, atMs: nowMs)
+    }
+
     /// True when a PLI may be sent now (at most one per 1000 ms). Clears `needsKeyframe` when true.
-    public func takePliIfAllowed(nowMs: Int64) -> Bool {
+    func takePliIfAllowed(nowMs: Int64) -> Bool {
         guard needsKeyframe else { return false }
         guard pliGate.admit(role: .recv, atMs: nowMs) == .accept else { return false }
         needsKeyframe = false

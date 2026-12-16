@@ -26,7 +26,7 @@ public enum BeamioVoiceBV01 {
 
     /// True only when the host switch is on AND this platform's H.264 encoder produced Baseline (profile_idc 66).
     /// The host must announce video 3 only through this check.
-    public static func canAdvertise() -> Bool {
+    static func canAdvertise() -> Bool {
         advertiseEnabled && BeamioVoiceH264Encoder.baselineSelfTestPassed
     }
 

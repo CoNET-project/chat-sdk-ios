@@ -130,6 +130,7 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         let cases = try XCTUnwrap(root["cases"] as? [[String: Any]])
         var verified: [String] = []
         var mismatch: [String] = []
+        var expressionDiff: [String] = []
         var notExpressible: [String] = []
         for c in cases {
             let id = try XCTUnwrap(c["id"] as? String)
@@ -158,12 +159,19 @@ final class BeamioVoiceBV01Tests: XCTestCase {
             let local = try XCTUnwrap(c["local"] as? [String: Any], id)
             let remote: BeamioVoiceMediaNegotiation.Declaration? = (c["remote"] as? [String: Any]).map(decl)
             let r = BeamioVoiceMediaNegotiation.negotiate(local: iosLocal(local), remote: remote)
-            if expect["videoSend"] is NSNull, expect["audioSend"] is NSNull {
-                mismatch.append("\(id) expect null, got audio=\(r.audio) video=\(r.video)")
-                continue
+            // Contract 3A intersection rule: an empty intersection keeps the transitional codec or sends no new media.
+            // iOS keeps the transitional codec, so a null direction is compared as "not switched to new media" (r3c).
+            var differs = false
+            if expect["audioSend"] is NSNull {
+                XCTAssertNotEqual(r.audio, .opus, id)
+                differs = true
             }
             if expect["videoSend"] is NSNull {
-                mismatch.append("\(id) videoSend expect null, got video=\(r.video)")
+                XCTAssertNotEqual(r.video, .bv01H264, id)
+                differs = true
+            }
+            if differs {
+                expressionDiff.append(id)
                 continue
             }
             if let a = expect["audioSend"] as? String {
@@ -179,9 +187,11 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         print("BV01_CAPS verified=\(verified.count) \(verified.joined(separator: ","))")
         print("BV01_CAPS mismatch=\(mismatch.count) \(mismatch.joined(separator: " | "))")
         print("BV01_CAPS notExpressible=\(notExpressible.count) \(notExpressible.joined(separator: ","))")
+        print("BV01_CAPS expressionDiff=\(expressionDiff.count) \(expressionDiff.joined(separator: ","))")
+        XCTAssertEqual(mismatch.count, 0)
         // 16 vector cases: 11 verified, degraded counted once in verified (step 1) and once in notExpressible (step 2),
         // 2 mismatches, 1 not expressible, caps-burst-schedule checked in its own test.
-        XCTAssertEqual(verified.count + mismatch.count + notExpressible.count, cases.count)
+        XCTAssertEqual(verified.count + expressionDiff.count + notExpressible.count, cases.count)
     }
 
     private func iosLocal(_ obj: [String: Any]?) -> BeamioVoiceMediaNegotiation.Local {
@@ -321,6 +331,8 @@ final class BeamioVoiceBV01Tests: XCTestCase {
         var off = 0
         var packets = 0
         var pictures = 0
+        var parseFailures = 0
+        var pliTexts = 0
         var sizes = Set<String>()
         while off + 4 <= data.count {
             let n = Int(data[off]) | Int(data[off + 1]) << 8 | Int(data[off + 2]) << 16 | Int(data[off + 3]) << 24
@@ -329,13 +341,15 @@ final class BeamioVoiceBV01Tests: XCTestCase {
             let pkt = [UInt8](data[off ..< off + n])
             off += n
             packets += 1
+            if case .failure = BeamioVoiceBV01.parse(pkt) { parseFailures += 1 }
             let out = rx.ingest(packet: pkt, callId: "xdec", direction: "peer", atMs: Int64(packets) * 33)
             for pb in out {
                 pictures += 1
                 sizes.insert("\(CVPixelBufferGetWidth(pb))x\(CVPixelBufferGetHeight(pb))")
             }
+            if rx.takePliIfAllowed(nowMs: Int64(packets) * 33) { pliTexts += 1 }
         }
-        print("BV01_XDEC_IN packets=\(packets) pictures=\(pictures) sizes=\(sizes.sorted())")
+        print("BV01_XDEC_IN packets=\(packets) pictures=\(pictures) parseFailures=\(parseFailures) keyframeRequests=\(pliTexts) sizes=\(sizes.sorted())")
         XCTAssertGreaterThan(pictures, 0)
     }
 
