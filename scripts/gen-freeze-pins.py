@@ -14,6 +14,7 @@ POLICY = "scripts/qa-identifier-list.json"
 BASELINE = "scripts/qa-freeze-baseline.json"
 ALLOWLIST = "scripts/public-api-allowlist.json"
 PINS = "scripts/qa-freeze-pins.json"
+OPUS_MANIFEST = "scripts/opus-upstream-manifest.json"
 CATEGORIES = ("rule_a_comments", "rule_b_internal_symbols", "rule_b_var_seams",
               "rule_c_custom_conditionals", "rule_r_test_reflection", "legacy", "c_argon_files")
 
@@ -63,7 +64,7 @@ def assert_no_hooks(findings):
 
 
 def artifact_paths(outdir):
-    return {rel: os.path.join(outdir, rel) for rel in (POLICY, BASELINE, ALLOWLIST, PINS)}
+    return {rel: os.path.join(outdir, rel) for rel in (POLICY, BASELINE, ALLOWLIST, OPUS_MANIFEST, PINS)}
 
 
 def mode_init_baseline(args, checker):
@@ -128,12 +129,14 @@ def mode_repin(args, checker):
     policy_data = open(paths[POLICY], "rb").read()
     baseline_data = open(paths[BASELINE], "rb").read()
     allow_data = open(paths[ALLOWLIST], "rb").read()
+    opus_data = open(paths[OPUS_MANIFEST], "rb").read()
     baseline = json.loads(baseline_data.decode("utf-8"))
     allowlist = json.loads(allow_data.decode("utf-8"))
     pins = {"schema_version": 1, "repo": "chat-sdk-ios", "generated_by": "scripts/gen-freeze-pins.py",
             "qa_identifier_list_sha256": h(policy_data), "baseline_sha256": h(baseline_data),
             "baseline_counts": {key: len(baseline.get(key, [])) for key in CATEGORIES},
-            "public_api_allowlist_sha256": h(allow_data), "public_api_allowlist_count": len(allowlist.get("entries", []))}
+            "public_api_allowlist_sha256": h(allow_data), "public_api_allowlist_count": len(allowlist.get("entries", [])),
+            "opus_upstream_manifest_sha256": h(opus_data)}
     write_official(paths[PINS], pins)
     if checker_path:
         path = checker_path
