@@ -254,6 +254,81 @@ final class BeamioVoiceBV01Reassembler {
         return gaps
     }
 
+    /// True while the frame is still being reassembled (a slot exists).
+    func isOpen(callId: String, direction: String, frameId: UInt32) -> Bool {
+        slots[Key(callId: callId, direction: direction, frameId: frameId)] != nil
+    }
+
+    /// Frame ids still being reassembled (incomplete).
+    var openFrameIds: [UInt32] { slots.keys.map { $0.frameId } }
+}
+
+/// Frame-id continuity for one (callId, direction) stream (internal, pure logic; the caller supplies the clock).
+/// Frame ids are u32 and monotonic per direction (CONTRACT-V4 §3A.2), so every comparison is modular: the signed
+/// difference of the bit patterns. A skipped id is only a candidate gap. It is declared missing when it has not arrived
+/// within the reassembly window (350 ms) after the later frame was seen, so a frame that arrives inside the window is
+/// reordered and accepted. A frame at or behind the anchor that is neither open nor a candidate was already resolved
+/// (completed, timed out or declared missing): it is late or duplicate and is dropped.
+struct BeamioVoiceBV01FrameSequencer {
+    /// Largest id distance still treated as continuity. Beyond it the stream is re-baselined and one gap is reported.
+    static let maxContinuityJump: Int32 = 64
+
+    struct Missing: Equatable {
+        let frameId: UInt32
+        let reason: String
+    }
+
+    private(set) var anchor: UInt32?
+    private var candidates: [UInt32: Int64] = [:]
+
+    /// Frame ids skipped so far that may still arrive inside the reassembly window.
+    var candidateIds: [UInt32] { Array(candidates.keys) }
+
+    /// Screens one fragment's frame id before reassembly. `isOpen` says the frame is still being reassembled.
+    /// `accept == false` means a late or duplicate frame. `missing` lists the gaps decided by this arrival.
+    mutating func screen(frameId: UInt32, atMs: Int64, isOpen: Bool) -> (accept: Bool, missing: [Missing]) {
+        var out = expire(nowMs: atMs)
+        guard let a = anchor else {
+            anchor = frameId
+            return (true, out)
+        }
+        let d = Int32(bitPattern: frameId &- a)
+        if d > 0 {
+            if d > Self.maxContinuityJump {
+                candidates.removeAll()
+                anchor = frameId
+                out.append(Missing(frameId: frameId, reason: "frame_id_jump"))
+                return (true, out)
+            }
+            var x = a &+ 1
+            while x != frameId {
+                if candidates[x] == nil { candidates[x] = atMs }
+                x = x &+ 1
+            }
+            anchor = frameId
+            return (true, out)
+        }
+        if isOpen { return (true, out) }
+        if candidates.removeValue(forKey: frameId) != nil { return (true, out) }
+        if d <= -Self.maxContinuityJump {
+            candidates.removeAll()
+            anchor = frameId
+            out.append(Missing(frameId: frameId, reason: "frame_id_reset"))
+            return (true, out)
+        }
+        return (false, out)
+    }
+
+    /// Declares candidates missing once they have been outstanding for the reassembly window, oldest id first.
+    mutating func expire(nowMs: Int64) -> [Missing] {
+        guard let a = anchor, !candidates.isEmpty else { return [] }
+        let due = candidates
+            .filter { nowMs - $0.value >= BeamioVoiceBV01.reassemblyTimeoutMs }
+            .keys
+            .sorted { Int32(bitPattern: $0 &- a) < Int32(bitPattern: $1 &- a) }
+        for id in due { candidates.removeValue(forKey: id) }
+        return due.map { Missing(frameId: $0, reason: "missing_frame_350ms") }
+    }
 }
 
 /// Decoder gate (§3A.2): a keyframe is handed over only when complete and carrying its config.
