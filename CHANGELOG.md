@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6 (tag `v0.2.6`)
+
+- Inbound chat lines are deduplicated per verified sender and `sendId`. A second arrival of the same pair is not stored or shown again, whatever its armor.
+- The chat mailbox guard passes exactly one legal video or pdf chat attachment. Video and pdf MIME checks match what the PWA producer can emit (`video/` prefix, `application/pdf` or a `.pdf` name, case-sensitive prefix).
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.5.
+
 ## 0.2.5 (tag `v0.2.5`)
 
 - Adds `chatFileUpload` for chat PDF and video (single file) uploads, declared in hello as `chat.fileUpload.v1`. The wire matches `chatImageUpload` plus a `kind` field that accepts only `pdf` or `video`. `ChatFileDocument` (`init`, `invalidate`) and `handleFileUpload` are public; the public API allowlist and freeze pins are updated to match.
