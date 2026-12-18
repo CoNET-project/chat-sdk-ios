@@ -31,6 +31,8 @@ public enum BeamioConetChatProtocol {
 		"mailbox.command",
 		MailboxProbe.capability,
 		ChatImageUpload.capability,
+		// Chat PDF and video upload (chatFileUpload), declared in the hello capability list.
+		ChatFileUpload.capability,
 		"send.mailboxWrap",
 		"history.local.v1",
 		"history.page.v1",

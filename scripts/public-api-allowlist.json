@@ -13941,6 +13941,70 @@
       "symbol_key": "ChatImageDocument.invalidate()"
     },
     {
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioConetChatModule.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioConetChatModule.handleFileUpload(body,String,document,emit)",
+      "approval": {
+        "approved_at": "2026-12-17",
+        "approver": "project-owner",
+        "decision_id": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "quote": "Approved minimal registration of the file upload entry points, the hello capability vector and the derived pins.",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7"
+      }
+    },
+    {
+      "kind": "class",
+      "path": "Sources/ConetChatSDK/ChatFileUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": ".ChatFileDocument",
+      "approval": {
+        "approved_at": "2026-12-17",
+        "approver": "project-owner",
+        "decision_id": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "quote": "Approved minimal registration of the file upload entry points, the hello capability vector and the derived pins.",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7"
+      }
+    },
+    {
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/ChatFileUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": "ChatFileDocument.init",
+      "approval": {
+        "approved_at": "2026-12-17",
+        "approver": "project-owner",
+        "decision_id": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "quote": "Approved minimal registration of the file upload entry points, the hello capability vector and the derived pins.",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7"
+      }
+    },
+    {
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/ChatFileUpload.swift",
+      "status": "approved_addition",
+      "symbol_key": "ChatFileDocument.invalidate()",
+      "approval": {
+        "approved_at": "2026-12-17",
+        "approver": "project-owner",
+        "decision_id": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7",
+        "quote": "Approved minimal registration of the file upload entry points, the hello capability vector and the derived pins.",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "dd0d7ac5ae0ee6256b2c5055388bb8cd337088710cf95f27e8ad4a3ae30113e7"
+      }
+    },
+    {
       "approval": {
         "approved_at": "2026-12-16T14:52:00Z",
         "approver": "project-owner",

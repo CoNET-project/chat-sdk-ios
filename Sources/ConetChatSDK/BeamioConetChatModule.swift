@@ -245,6 +245,7 @@ public enum BeamioConetChatModule {
 	static let dispatchedCommands: Set<String> = [
 		MailboxProbe.name,
 		ChatImageUpload.name,
+		ChatFileUpload.name,
 		"ackInbound", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign", "hello", "historyAppend",
 		"historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync", "historyImportBatch",
 		"historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -263,6 +264,7 @@ public enum BeamioConetChatModule {
 	static let noKeyCommandTable: Set<String> = [
 		MailboxProbe.name,
 		ChatImageUpload.name,
+		ChatFileUpload.name,
 		"ackInbound", "chatRouteRegister", "clearIdentity", "deriveSubkeys", "destroy", "ephemeralSign", "gossipSign",
 		"hello", "historyAppend", "historyClearCache", "historyDeleteConversation", "historyDeleteMessage", "historyFullSync",
 		"historyImportBatch", "historyListConversations", "historyLoad", "historyLoadOlder", "historyOpenConversation", "historyRead",
@@ -356,6 +358,7 @@ public enum BeamioConetChatModule {
 	static let storageLockedFamilies: Set<String> = [
 		MailboxProbe.name,
 		ChatImageUpload.name,
+		ChatFileUpload.name,
 		"historySign", "gossipSign", "pgpDecryptInbound", "deriveSubkeys", "ephemeralSign", "walletAddress", "walletSignTypedData",
 		"walletSignMessage", "walletSendTransaction", "walletTransfer", "walletSignUserOp", "pgpRestoreEvaluate", "pgpRestore", "pgpIdentityCreate",
 	]
@@ -831,16 +834,22 @@ public enum BeamioConetChatModule {
 		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document)
 	}
 
+	/// The file command (chatFileUpload: chat PDF and video only). It holds its own document, so its tickets and reqId dedupe are separate from the image ones.
+	public static func handleFileUpload(_ body:[String:Any], document:ChatFileDocument, emit:@escaping WebEmit) {
+		guard body["type"] as? String == ChatFileUpload.name else {return}
+		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document.document)
+	}
+
 	private static func dispatchCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,
 	                                   dependencies: CommandDispatcher.Dependencies, imageDocument:ChatImageDocument? = nil) {
 		let type = String(body["type"] as? String ?? "")
 		let isRestoreRequest = type == "pgpRestore" || type == "pgpRestoreEvaluate"
 		// Identity replies belong to the issuing request, not the shared page event route.
 		let identityReply: WebEmit? = type == "nativeIdentityCheck" ? emit : nil
-		let isProbe = type == MailboxProbe.name || type == ChatImageUpload.name
+		let isProbe = type == MailboxProbe.name || type == ChatImageUpload.name || type == ChatFileUpload.name
 		if identityReply == nil && !isProbe { self.emit = emit }
 		DispatchQueue.main.async {
-			guard type != ChatImageUpload.name else { return }
+			guard type != ChatImageUpload.name, type != ChatFileUpload.name else { return }
 			self.lock.lock()
 			let account = self.session?.eoa
 			self.lock.unlock()
@@ -1135,7 +1144,7 @@ public enum BeamioConetChatModule {
 			nativeAccountCreateOpen(body)
 		case "nativeRecoveryOpen":
 			nativeRecoveryOpen(body)
-		case ChatImageUpload.name:
+		case ChatImageUpload.name, ChatFileUpload.name:
 			guard let doc = imageDocument, let account = probeOwner?.account, probeCurrent() else {
 				refuse("not_ready"); return
 			}

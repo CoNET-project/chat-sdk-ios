@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 
-EXPECTED_PINS_SHA256 = '8c123775e3c8caa732482ae43aada3eacaf4469d1afb1cccba28bdf059882d99'  # Set only by scripts/gen-freeze-pins.py --mode repin.
+EXPECTED_PINS_SHA256 = '2c574f416cdcd15834cb3e6592331c58f521e65c05e3ab6e315995de6ebdfa1b'  # Set only by scripts/gen-freeze-pins.py --mode repin.
 POLICY_FILES = {
     "scripts/qa-identifier-list.json": "qa_identifier_list_sha256",
     "scripts/qa-freeze-baseline.json": "baseline_sha256",

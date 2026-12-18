@@ -9,15 +9,26 @@ final class ChatImageUpload {
  private static let maxSafeInt = 9007199254740991
  private static let maxRecent = 32
  private static let commonKeys: Set<String> = ["type", "op", "uploadId", "owner", "peer", "total", "digest", "reqId"]
- private static let chunkKeys: Set<String> = ChatImageUpload.commonKeys.union(["offset", "data"])
+ /// The wire of one command: the image command, or the file command (chatFileUpload), which adds the `kind` field.
+ struct Wire {
+  let name: String
+  let kindRequired: Bool
+  static let image = Wire(name: ChatImageUpload.name, kindRequired: false)
+  static let file = Wire(name: ChatFileUpload.name, kindRequired: true)
+  var common: Set<String> { kindRequired ? ChatImageUpload.commonKeys.union(["kind"]) : ChatImageUpload.commonKeys }
+  var chunk: Set<String> { common.union(["offset", "data"]) }
+  var ticketKeys: [String] { kindRequired ? ["owner", "peer", "digest", "uploadId", "kind"] : ["owner", "peer", "digest", "uploadId"] }
+ }
+ let wire: Wire
+ init(wire: Wire = .image) { self.wire = wire }
  private static let dataUrlHead: [UInt8] = Array("data:application/octet-stream;base64,".utf8)
 
- private struct Meta { let uploadId: String; let owner: String; let peer: String; let total: Int; let digest: String }
+ private struct Meta { let uploadId: String; let owner: String; let peer: String; let total: Int; let digest: String; let kind: String? }
  private var meta: Meta?
  private var bytes: ImageSpool?
  private var recentIds: [String] = []
- private func activeMeta(_ id: String, _ owner: String, _ peer: String, _ total: Int, _ digest: String) throws -> Meta {
-  guard let m = meta, m.uploadId == id, m.owner == owner, m.peer == peer, m.total == total, m.digest == digest else { throw Failure.invalid }
+ private func activeMeta(_ id: String, _ owner: String, _ peer: String, _ total: Int, _ digest: String, _ kind: String?) throws -> Meta {
+  guard let m = meta, m.uploadId == id, m.owner == owner, m.peer == peer, m.total == total, m.digest == digest, m.kind == kind else { throw Failure.invalid }
   return m
  }
  private static func integer(_ value: Any?, _ range: ClosedRange<Int>) -> Int? {
@@ -40,8 +51,8 @@ final class ChatImageUpload {
  private static func isDigest(_ text: String) -> Bool {
   text.hasPrefix("0x") && isLowerHex(String(text.dropFirst(2)), count: 64)
  }
- static func isCancel(_ body:[String:Any])->Bool {
-  Set(body.keys)==commonKeys && (body["type"] as? String)==name && (body["op"] as? String)=="cancel"
+ static func isCancel(_ body:[String:Any], wire: Wire = .image)->Bool {
+  Set(body.keys)==wire.common && (body["type"] as? String)==wire.name && (body["op"] as? String)=="cancel"
   && integer(body["reqId"],1...maxSafeInt) != nil && integer(body["total"],1...maxTotal) != nil
  }
  private var tail=Data()
@@ -60,7 +71,12 @@ final class ChatImageUpload {
  func handle(_ body:[String:Any], owner:String, current:()->Bool, upload:(ImageSpool,String)throws->String) throws -> [String:Any] {
   guard current() else { throw Failure.stale }
   guard let op = body["op"] as? String, ["begin", "chunk", "finish", "cancel"].contains(op) else { throw Failure.invalid }
-  guard Set(body.keys) == (op == "chunk" ? Self.chunkKeys : Self.commonKeys), (body["type"] as? String) == Self.name else { throw Failure.invalid }
+  guard Set(body.keys) == (op == "chunk" ? wire.chunk : wire.common), (body["type"] as? String) == wire.name else { throw Failure.invalid }
+  var kind: String? = nil
+  if wire.kindRequired {
+   guard let k = body["kind"] as? String, ChatFileUpload.kinds.contains(k) else { throw Failure.invalid }
+   kind = k
+  }
   guard Self.integer(body["reqId"], 1...Self.maxSafeInt) != nil,
         let uploadId = body["uploadId"] as? String, Self.isLowerHex(uploadId, count: 32),
         let bodyOwner = body["owner"] as? String, bodyOwner == owner.lowercased(), Self.isAddress(bodyOwner),
@@ -72,13 +88,13 @@ final class ChatImageUpload {
   case "begin":
    guard meta == nil, !recentIds.contains(uploadId) else { throw Failure.invalid }
    let newFile = try ImageSpool()
-   meta = Meta(uploadId: uploadId, owner: bodyOwner, peer: peer, total: total, digest: digestHex)
+   meta = Meta(uploadId: uploadId, owner: bodyOwner, peer: peer, total: total, digest: digestHex, kind: kind)
    bytes = newFile
    recentIds.append(uploadId)
    if recentIds.count > Self.maxRecent { recentIds.removeFirst() }
    return ["received": 0]
   case "chunk":
-   let m = try activeMeta(uploadId, bodyOwner, peer, total, digestHex)
+   let m = try activeMeta(uploadId, bodyOwner, peer, total, digestHex, kind)
    guard let file = bytes else {throw Failure.invalid}
    guard let offset = Self.integer(body["offset"], 0...Self.maxTotal), offset == file.count,
          let encoded = body["data"] as? String else { throw Failure.invalid }
@@ -90,7 +106,7 @@ final class ChatImageUpload {
    try file.append(chunk)
    return ["received": file.count]
   case "finish":
-   let m = try activeMeta(uploadId, bodyOwner, peer, total, digestHex)
+   let m = try activeMeta(uploadId, bodyOwner, peer, total, digestHex, kind)
    guard let file = bytes else {throw Failure.invalid}
    guard file.count == m.total else { throw Failure.invalid }
    let payload = file
@@ -103,7 +119,7 @@ final class ChatImageUpload {
    guard fragmentHash == m.digest else { throw Failure.failed }
    return ["received": m.total, "fragmentHash": fragmentHash]
   case "cancel":
-   _ = try activeMeta(uploadId, bodyOwner, peer, total, digestHex)
+   _ = try activeMeta(uploadId, bodyOwner, peer, total, digestHex, kind)
    meta = nil
    bytes = nil
    return ["received": 0]
@@ -204,18 +220,19 @@ final class ImageTicket {
  let owner:String
  let meta:[String:String]
  let total:Int
+ let arity:Int
  let valid:()->Bool
  let expires = ProcessInfo.processInfo.systemUptime + 300
  private let lock=NSLock()
  private var stopped=false
  private var active:URLSessionTask?
- init(_ body:[String:Any],_ owner:String,_ valid:@escaping ()->Bool) {
-  self.owner=owner; self.valid=valid
-  meta=body.compactMapValues{$0 as? String}.filter{["owner","peer","digest","uploadId"].contains($0.key)}
+ init(_ body:[String:Any],_ owner:String,_ valid:@escaping ()->Bool,keys:[String]=["owner","peer","digest","uploadId"]) {
+  self.owner=owner; self.valid=valid; arity=keys.count
+  meta=body.compactMapValues{$0 as? String}.filter{keys.contains($0.key)}
   total=body["total"] as? Int ?? 0
  }
  func matches(_ b:[String:Any])->Bool {
-  meta.count==4 && meta.allSatisfy{ b[$0.key] as? String == $0.value } && total == b["total"] as? Int
+  meta.count==arity && meta.allSatisfy{ b[$0.key] as? String == $0.value } && total == b["total"] as? Int
  }
  func current()->Bool {
   guard ProcessInfo.processInfo.systemUptime < expires, valid() else {return false}
@@ -318,12 +335,14 @@ public final class ChatImageDocument {
  private var live=true
  private var ticket:ImageTicket?
  private var used=Set<Int>()
- private var transfer=ChatImageUpload()
- public init(){}
+ private let wire:ChatImageUpload.Wire
+ private var transfer:ChatImageUpload
+ public init(){ wire=ChatImageUpload.Wire.image; transfer=ChatImageUpload(wire:wire) }
+ init(wire:ChatImageUpload.Wire){ self.wire=wire; transfer=ChatImageUpload(wire:wire) }
  public func invalidate() {
   lock.lock();live=false;let old=ticket;ticket=nil;lock.unlock()
   old?.abort()
-  queue.async {self.transfer=ChatImageUpload()}
+  queue.async {self.transfer=ChatImageUpload(wire: self.wire)}
  }
  func process(_ body:[String:Any],account:String,current:@escaping ()->Bool,
               sign:@escaping ()throws->String,reply:@escaping ([String:Any]?) ->Void) {
@@ -331,18 +350,18 @@ public final class ChatImageDocument {
   lock.lock()
   guard live, used.count<65536, used.insert(rid).inserted else {lock.unlock();reply(nil);return}
   // A new begin can only replace a stale owner. Never serialize revoke behind network I/O.
-  if let old=ticket,!old.current(){old.abort();ticket=nil;queue.async{self.transfer=ChatImageUpload()}}
+  if let old=ticket,!old.current(){old.abort();ticket=nil;queue.async{self.transfer=ChatImageUpload(wire: self.wire)}}
   if op=="begin" && ticket==nil {
-   ticket=ImageTicket(body,account,current)
+   ticket=ImageTicket(body,account,current,keys:wire.ticketKeys)
   } else if op=="begin" {lock.unlock();reply(nil);return}
   guard let job=ticket, job.matches(body), job.owner==account else {
    if op=="begin"{ticket=nil}
    lock.unlock();reply(nil);return
   }
   if op=="cancel" {
-   guard ChatImageUpload.isCancel(body) else {lock.unlock();reply(nil);return}
+   guard ChatImageUpload.isCancel(body,wire:wire) else {lock.unlock();reply(nil);return}
    ticket=nil;job.abort()
-   queue.async {self.transfer=ChatImageUpload()}
+   queue.async {self.transfer=ChatImageUpload(wire: self.wire)}
    lock.unlock();reply(["received":0]);return
   }
   queue.async {
@@ -353,7 +372,7 @@ public final class ChatImageDocument {
    let valid=self.live && self.ticket===job && job.current()
    if self.ticket===job && (result==nil || op=="finish") {
     self.ticket=nil
-    if result == nil { self.transfer=ChatImageUpload() }
+    if result == nil { self.transfer=ChatImageUpload(wire: self.wire) }
    }
    self.lock.unlock()
    if valid && current() {reply(result)}

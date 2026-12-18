@@ -19,6 +19,7 @@ final class HelloShippedListTests: XCTestCase {
 		"mailbox.command",
 		"mailbox.probe.sign.v1",
 		"chat.imageUpload.v1",
+		"chat.fileUpload.v1",
 		"send.mailboxWrap",
 		"history.local.v1",
 		"history.page.v1",
@@ -37,7 +38,7 @@ final class HelloShippedListTests: XCTestCase {
 		#if !BEAMIO_QA_BUILD
 		XCTAssertEqual(BeamioConetChatProtocol.capabilities, Self.shippedIosList)
 		XCTAssertEqual(BeamioConetChatProtocol.helloResult()["capabilities"] as? [String], Self.shippedIosList)
-		XCTAssertEqual(Self.shippedIosList.count, 22)
+		XCTAssertEqual(Self.shippedIosList.count, 23)
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(Self.shippedIosList.contains("shell.chat.local-first.v1"))
 		XCTAssertFalse(BeamioConetChatProtocol.capabilities.contains("wallet.passcode.v1"))
