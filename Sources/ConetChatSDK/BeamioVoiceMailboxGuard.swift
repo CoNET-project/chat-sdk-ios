@@ -52,7 +52,7 @@ enum BeamioVoiceMailboxGuard {
 		return refuses(value: text, allowChatTypes: true, depth: 0)
 	}
 
-	/// The one-line log entry of a refused inbound line (C3): the name of its `type` or `command` only, never its content. A name outside the plain
+	/// The one-line log entry of a refused inbound line: the name of its `type` or `command` only, never its content. A name outside the plain
 	/// form (letters, digits, underscore, at most 64) is logged as `unnamed`; a line that does not parse as an object is `unparsed`.
 	static func refusedTypeName(_ text: String) -> String {
 		guard let root = jsonValue(stripLeadingBOM(text)) as? [String: Any] else { return "unparsed" }

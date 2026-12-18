@@ -6497,9 +6497,10 @@ public enum BeamioConetChatModule {
 		}
 	}
 
-	/// C3 (BeamioVoiceMailboxGuard): a refused inbound line logs one line with its type name only, never its content.
+	/// BeamioVoiceMailboxGuard: a refused inbound line logs one line with its type name only, never its content.
 	static func logRefusedInbound(_ plaintext: String) {
-		emitEvent(["type": "event:log", "level": "warn", "message": "inbound refused by voice guard: \(BeamioVoiceMailboxGuard.refusedTypeName(plaintext))"])
+		let name = BeamioVoiceMailboxGuard.refusedTypeName(plaintext)
+		emitEvent(["type": "event:log", "level": "warn", "message": "inbound refused by voice guard: \(name)"])
 	}
 
 	private static func ack(_ reqId: Int, ok: Bool, result: Any? = nil, error: String? = nil, reason: String? = nil) {
