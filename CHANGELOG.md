@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.5 (tag `v0.2.5`)
+
+- Adds `chatFileUpload` for chat PDF and video (single file) uploads, declared in hello as `chat.fileUpload.v1`. The wire matches `chatImageUpload` plus a `kind` field that accepts only `pdf` or `video`. `ChatFileDocument` (`init`, `invalidate`) and `handleFileUpload` are public; the public API allowlist and freeze pins are updated to match.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`. Aligning that constant with the tag series is still an open protocol decision.
+
 ## Voice V4 iOS SDK candidate (unreleased, 2026-12-02)
 
 - The complete read-only contract fixture is refreshed (manifest SHA256 `40de227917770da59b59ee382ae18cb536ab71e5ad06db212126364c7dd41073`). `decodeRelayBlob` accepts the relay's SSE `B` frame only with the verified local session id, AES key and channel. It applies the GCM/AAD, header, direction, length and padding checks. Positive cases for all four channels pass, as do rejections for a wrong session id, key, channel, tag or length. The host must bind these arguments to the signed offer, or accept and apply the replay window after decoding.
