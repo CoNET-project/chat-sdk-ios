@@ -5525,7 +5525,7 @@ public enum BeamioConetChatModule {
 		verifyEnvelope(plaintext: plaintext, host: BeamioOpenPgpHost.shared) { from in
 			// F2: a verification that completes after a clear is discarded before anything is written, delivered, acked or re-signed.
 			guard gen == BeamioInboxIO.generation else { return }
-			guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
+			guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { logRefusedInbound(plaintext); return }
 			// Not verified: nothing is shown, written, acked or handed over. The frame stays on the server.
 			guard let from, !from.isEmpty else {
 				emitEvent(["type": "event:log", "level": "warn", "message": "inbound verify failed — drop"])
@@ -5543,7 +5543,7 @@ public enum BeamioConetChatModule {
 		session s: Session, plaintext: String, from: String, armorHash: String, armor: String, viaDomain: String,
 		generation gen: Int, nowMs: Int64, verifier: BeamioVoiceV4Verifier
 	) {
-		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
+		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { logRefusedInbound(plaintext); return }
 		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
 		let hit = signedCallSignalHit(plaintext: plaintext)
 		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else { return }
@@ -5761,7 +5761,10 @@ public enum BeamioConetChatModule {
 			// The call signal could not be recorded: nothing is stored, shown or acked, so the mailbox sends the frame again.
 			guard recorded else { return }
 			BeamioInboxIO.perform(generation: gen, {
-				BeamioConetChatInboxStore.admit(armorHash: armorHash, armor: armor, viaDomain: viaDomain, silentBusy: silentBusy)
+				BeamioConetChatInboxStore.admit(
+					armorHash: armorHash, armor: armor, viaDomain: viaDomain, silentBusy: silentBusy,
+					senderKey: BeamioConetChatInboxStore.senderSendKey(from: from, plaintext: plaintext)
+				)
 			}) { admission in
 				var input = InboundFrameRule.Input()
 				input.inboxRead = admission.readable ? .ok : .readFailed
@@ -5829,7 +5832,7 @@ public enum BeamioConetChatModule {
 	/// is acked. Its call-control signal is handed over if its key was not. Nothing of an earlier generation is handed over.
 	private static func handOverStored(plaintext: String, armorHash: String, viaDomain: String, silentBusy: Bool) {
 		guard let s = currentSession() else { return }
-		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { return }
+		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { logRefusedInbound(plaintext); return }
 		let gen = BeamioInboxIO.generation
 		verifyEnvelope(plaintext: plaintext, host: BeamioOpenPgpHost.shared) { from in
 			guard gen == BeamioInboxIO.generation else { return }
@@ -6492,6 +6495,11 @@ public enum BeamioConetChatModule {
 			nativeObserver?(out)
 			emit?(out)
 		}
+	}
+
+	/// C3 (BeamioVoiceMailboxGuard): a refused inbound line logs one line with its type name only, never its content.
+	static func logRefusedInbound(_ plaintext: String) {
+		emitEvent(["type": "event:log", "level": "warn", "message": "inbound refused by voice guard: \(BeamioVoiceMailboxGuard.refusedTypeName(plaintext))"])
 	}
 
 	private static func ack(_ reqId: Int, ok: Bool, result: Any? = nil, error: String? = nil, reason: String? = nil) {

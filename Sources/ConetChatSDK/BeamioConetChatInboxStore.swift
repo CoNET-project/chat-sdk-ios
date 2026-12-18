@@ -22,6 +22,9 @@ enum BeamioConetChatInboxStore {
 		var at: TimeInterval
 		var confirmed: Bool
 		var serverAcked: Bool
+		/// The dedupe key of a chat line: the verified sender (lower case) and its sendId, `sender|sendId`. Nil for a line without a sendId
+		/// and for a control line. Row key `k`; rows written before it carry none.
+		var senderKey: String? = nil
 	}
 
 	/// What a read found. `unreadable` is not an empty inbox.
@@ -67,7 +70,8 @@ enum BeamioConetChatInboxStore {
 				silentBusy: (r["b"] as? Bool) ?? false,
 				at: t,
 				confirmed: confirmed,
-				serverAcked: (r["s"] as? Bool) ?? false
+				serverAcked: (r["s"] as? Bool) ?? false,
+				senderKey: ((r["k"] as? String).flatMap { $0.isEmpty ? nil : $0 })
 			))
 		}
 		return .rows(entries, quarantined: quarantined)
@@ -91,7 +95,9 @@ enum BeamioConetChatInboxStore {
 	private static func save(_ entries: [Entry], quarantined: [Any]) -> Bool {
 		guard let url = fileURL else { return false }
 		var rows: [Any] = entries.map { e -> [String: Any] in
-			["h": e.armorHash, "a": e.confirmed ? "" : e.armor, "v": e.viaDomain, "t": e.at, "c": e.confirmed, "s": e.serverAcked, "b": e.silentBusy]
+			var row: [String: Any] = ["h": e.armorHash, "a": e.confirmed ? "" : e.armor, "v": e.viaDomain, "t": e.at, "c": e.confirmed, "s": e.serverAcked, "b": e.silentBusy]
+			if let key = e.senderKey { row["k"] = key }
+			return row
 		}
 		rows.append(contentsOf: quarantined)
 		guard let data = try? JSONSerialization.data(withJSONObject: rows) else { return false }
@@ -109,16 +115,42 @@ enum BeamioConetChatInboxStore {
 
 	/// One read, then at most one write. The dedupe answer and the store are decided together. An unreadable inbox is not
 	/// written. Runs on the inbox IO queue (`BeamioInboxIO.perform`).
-	static func admit(armorHash: String, armor: String, viaDomain: String, silentBusy: Bool = false) -> Admission {
+	/// The dedupe key of a verified chat line: the verified sender in lower case and the line's sendId. Nil when the line has no
+	/// sendId, is a control line (it carries a `type`), or the sender is empty. A signed envelope carries the chat line in its `text`.
+	static func senderSendKey(from: String, plaintext: String) -> String? {
+		let sender = from.lowercased()
+		guard !sender.isEmpty, let sendId = chatLineSendId(plaintext), !sendId.isEmpty else { return nil }
+		return sender + "|" + sendId
+	}
+
+	private static func chatLineSendId(_ plaintext: String) -> String? {
+		guard let root = jsonObject(plaintext) else { return nil }
+		if root["type"] != nil { return nil }
+		if let sendId = root["sendId"] as? String { return sendId }
+		guard let signed = root["text"] as? String, let inner = jsonObject(signed), inner["type"] == nil else { return nil }
+		return inner["sendId"] as? String
+	}
+
+	private static func jsonObject(_ text: String) -> [String: Any]? {
+		guard let data = BeamioVoiceMailboxGuard.stripLeadingBOM(text).data(using: .utf8) else { return nil }
+		return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+	}
+
+	static func admit(armorHash: String, armor: String, viaDomain: String, silentBusy: Bool = false, senderKey: String? = nil) -> Admission {
 		lock.lock(); defer { lock.unlock() }
 		guard case .rows(var all, let quarantined) = load() else { return Admission(readable: false, known: false, stored: false) }
 		if let existing = all.first(where: { $0.armorHash == armorHash }) {
 			return Admission(readable: true, known: true, stored: false, serverAcked: existing.serverAcked)
 		}
+		// The same verified sender with the same sendId is the same message, whatever its armor. Not stored, not shown again;
+		// the caller acks it as a copy.
+		if let senderKey, let sameMessage = all.first(where: { $0.senderKey == senderKey }) {
+			return Admission(readable: true, known: true, stored: false, serverAcked: sameMessage.serverAcked)
+		}
 		guard !armorHash.isEmpty, armor.contains("BEGIN PGP MESSAGE") else { return Admission(readable: true, known: false, stored: false) }
 		all.append(Entry(
 			armorHash: armorHash, armor: armor, viaDomain: viaDomain, silentBusy: silentBusy,
-			at: Date().timeIntervalSince1970, confirmed: false, serverAcked: false
+			at: Date().timeIntervalSince1970, confirmed: false, serverAcked: false, senderKey: senderKey
 		))
 		all = trimmed(all, limit: maxRecords)
 		guard save(all, quarantined: quarantined) else { return Admission(readable: true, known: false, stored: false) }

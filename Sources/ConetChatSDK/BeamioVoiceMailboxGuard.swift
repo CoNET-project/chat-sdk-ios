@@ -5,7 +5,7 @@ import Foundation
 /// `postSignedMailboxCommand`) is refused with `not_supported` when
 ///  - a `command` or a `type` of the message starts with `voice`, in any letter case, and is not one of the pre-connection control messages of the exact
 ///    table `allowedChatTypes` (those travel by the chat route, as `send`); or
-///  - outside the checked single-image reference (see refusesChatText), an object carries a media field (`frame`, `frameId`, `blob`, `chunk`, `chunkIndex`, `chunkCount`, `mediaKind`), whatever its name, or an
+///  - outside the checked single chat attachment (a picture, a video or a pdf, one file, see refusesChatText), an object carries a media field (`frame`, `frameId`, `blob`, `chunk`, `chunkIndex`, `chunkCount`, `mediaKind`), whatever its name, or an
 ///    allowed control message carries a `payload` or a `sid` next to it.
 /// `mailboxCommand` and `ownMailboxCommand` have no allowed name: the pre-connection control messages are chat lines, not router commands.
 enum BeamioVoiceMailboxGuard {
@@ -37,12 +37,12 @@ enum BeamioVoiceMailboxGuard {
 	/// marker under the no-control rule, including nested strings. The original signed text is untouched.
 	static func refusesChatText(_ text: String) -> Bool {
 		if let root = jsonValue(stripLeadingBOM(text)) as? [String: Any] {
-			if chatImageDirect(root) {
-				return refuses(value: chatImageWithoutMediaKind(root), allowChatTypes: false, depth: 0)
+			if chatFileDirect(root) {
+				return refuses(value: chatFileWithoutMediaKind(root), allowChatTypes: false, depth: 0)
 			}
-			if chatImageEnvelope(root), let signed = root["text"] as? String,
-			   let inner = jsonValue(stripLeadingBOM(signed)) as? [String: Any], chatImageDirect(inner) {
-				guard let data = try? JSONSerialization.data(withJSONObject: chatImageWithoutMediaKind(inner), options: [.sortedKeys]),
+			if chatFileEnvelope(root), let signed = root["text"] as? String,
+			   let inner = jsonValue(stripLeadingBOM(signed)) as? [String: Any], chatFileDirect(inner) {
+				guard let data = try? JSONSerialization.data(withJSONObject: chatFileWithoutMediaKind(inner), options: [.sortedKeys]),
 				      let body = String(data: data, encoding: .utf8) else { return true }
 				var copy = root
 				copy["text"] = body
@@ -52,21 +52,59 @@ enum BeamioVoiceMailboxGuard {
 		return refuses(value: text, allowChatTypes: true, depth: 0)
 	}
 
+	/// The one-line log entry of a refused inbound line (C3): the name of its `type` or `command` only, never its content. A name outside the plain
+	/// form (letters, digits, underscore, at most 64) is logged as `unnamed`; a line that does not parse as an object is `unparsed`.
+	static func refusedTypeName(_ text: String) -> String {
+		guard let root = jsonValue(stripLeadingBOM(text)) as? [String: Any] else { return "unparsed" }
+		var object = root
+		// a signed envelope carries the chat line as a JSON string in `text`
+		if root["type"] == nil, root["command"] == nil, let signed = root["text"] as? String,
+		   let inner = jsonValue(stripLeadingBOM(signed)) as? [String: Any] {
+			object = inner
+		}
+		let name = (object["type"] as? String) ?? (object["command"] as? String)
+		guard let name, !name.isEmpty, name.utf8.count <= 64,
+		      name.unicodeScalars.allSatisfy({ ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x41 && $0.value <= 0x5A)
+		      	|| ($0.value >= 0x61 && $0.value <= 0x7A) || $0.value == 0x5F })
+		else { return "unnamed" }
+		return name
+	}
+
 	private static let chatImageMimes: Set<String> = [
 		"jpeg", "jpg", "pjpeg", "png", "apng", "gif", "webp", "avif", "bmp", "tiff",
 		"heic", "heif", "x-icon", "vnd.microsoft.icon"
 	]
 
-	private static func chatImageDirect(_ d: [String: Any]) -> Bool {
+	/// The three kinds the PWA sends for a single file (src/utils/chatFileMessage.ts, encryptChatFiles): image, video and pdf.
+	private static let chatFileKinds: Set<String> = ["image", "video", "pdf"]
+
+	/// The MIME of a chat file attachment for its kind, judged as the PWA produces it (src/utils/chatFileMessage.ts, encryptChatFiles):
+	/// the PWA marks `image` for a type with the prefix `image/` and keeps the listed raster types here; it marks `video` for a raw type with the
+	/// prefix `video/` (the case-sensitive startsWith), and keeps that type; it marks `pdf` for the type `application/pdf` or for a `.pdf` name, and
+	/// keeps the raw type (or `application/pdf` when the raw type is empty). Any pairing the PWA cannot produce is refused.
+	private static func chatFileMimeFits(kind: String, mime: String, name: String) -> Bool {
+		switch kind {
+		case "image":
+			return mime.hasPrefix("image/") && chatImageMimes.contains(String(mime.dropFirst(6)))
+		case "video":
+			return mime.hasPrefix("video/")
+		case "pdf":
+			return mime == "application/pdf" || (!mime.isEmpty && name.lowercased().hasSuffix(".pdf"))
+		default:
+			return false
+		}
+	}
+
+	private static func chatFileDirect(_ d: [String: Any]) -> Bool {
 		guard Set(d.keys) == Set(["sendId", "from", "text", "createdAt", "fileMessage"]),
 		      (d["from"] as? String) == "me", (d["text"] as? String) == "",
 		      let sendId = d["sendId"] as? String, sendId.utf8.count == 36, UUID(uuidString: sendId) != nil,
 		      chatImagePositive(d["createdAt"]),
 		      let fm = d["fileMessage"] as? [String: Any] else { return false }
-		return chatImageFileMessage(fm)
+		return chatFileAttachment(fm)
 	}
 
-	private static func chatImageEnvelope(_ e: [String: Any]) -> Bool {
+	private static func chatFileEnvelope(_ e: [String: Any]) -> Bool {
 		let required: Set<String> = ["timestamp", "from", "signMessage", "text"]
 		let keys = Set(e.keys)
 		guard keys.isSuperset(of: required), keys.isSubset(of: required.union(["_beamioPgpArmorHash"])),
@@ -78,19 +116,19 @@ enum BeamioVoiceMailboxGuard {
 		return (hash as? String).map { chatImageHex($0, digits: 64) } ?? false
 	}
 
-	private static func chatImageFileMessage(_ fm: [String: Any]) -> Bool {
+	private static func chatFileAttachment(_ fm: [String: Any]) -> Bool {
 		let required: Set<String> = ["type", "mediaKind", "mime", "key", "iv", "fragmentHash", "count", "sizeBytes", "name", "files"]
 		let keys = Set(fm.keys)
 		guard keys.isSuperset(of: required), keys.isSubset(of: required.union(["previewName", "width", "height"])),
-		      (fm["type"] as? String) == "file_message_v1", (fm["mediaKind"] as? String) == "image",
-		      let mime = fm["mime"] as? String, mime.hasPrefix("image/"),
-		      chatImageMimes.contains(String(mime.dropFirst(6))),
+		      (fm["type"] as? String) == "file_message_v1",
+		      let kind = fm["mediaKind"] as? String, chatFileKinds.contains(kind),
 		      let key = fm["key"] as? String, chatImageBase64(key, bytes: 32),
 		      let iv = fm["iv"] as? String, chatImageBase64(iv, bytes: 12),
 		      let fragment = fm["fragmentHash"] as? String, chatImageHex(fragment, digits: 64),
 		      chatImageSafeInt(fm["count"]) == 1,
 		      let size = chatImageSafeInt(fm["sizeBytes"]), size > 0,
 		      let name = fm["name"] as? String, chatImageName(name),
+		      let mime = fm["mime"] as? String, chatFileMimeFits(kind: kind, mime: mime, name: name),
 		      let files = fm["files"] as? [Any], files.count == 1,
 		      let file = files.first as? [String: Any], Set(file.keys) == Set(["name", "sizeBytes"]),
 		      (file["name"] as? String) == name, chatImageSafeInt(file["sizeBytes"]) == size
@@ -100,7 +138,7 @@ enum BeamioVoiceMailboxGuard {
 		return dims.allSatisfy { $0 == nil } || dims.allSatisfy(chatImagePositive)
 	}
 
-	private static func chatImageWithoutMediaKind(_ d: [String: Any]) -> [String: Any] {
+	private static func chatFileWithoutMediaKind(_ d: [String: Any]) -> [String: Any] {
 		var copy = d
 		if var fm = d["fileMessage"] as? [String: Any] {
 			fm.removeValue(forKey: "mediaKind")
