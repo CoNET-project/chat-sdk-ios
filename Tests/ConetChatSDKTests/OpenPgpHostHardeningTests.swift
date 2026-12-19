@@ -110,7 +110,7 @@ final class OpenPgpHostHardeningTests: XCTestCase {
 		XCTAssertTrue(armor?.contains("BEGIN PGP MESSAGE") ?? false, "the library must run under the CSP")
 	}
 
-	/// Item 1: a location change from the page is cancelled and the page stays where it is.
+	/// A location change from the page is cancelled and the page stays where it is.
 	func testALocationChangeFromThePageIsCancelled() {
 		bootHost("boot for navigation")
 		let before = host.blockedNavigationCount
@@ -126,7 +126,7 @@ final class OpenPgpHostHardeningTests: XCTestCase {
 		XCTAssertNotEqual(host.webView?.url?.host, "example.invalid", "the page must not have moved to the target")
 	}
 
-	/// Item 2: an outgoing request is stopped by the CSP (connect-src), before any lookup of the host.
+	/// An outgoing request is stopped by the CSP (connect-src), before any lookup of the host.
 	func testAnOutgoingRequestIsStoppedByTheCSP() {
 		bootHost("boot for request")
 		let result = run("""
@@ -144,7 +144,7 @@ final class OpenPgpHostHardeningTests: XCTestCase {
 		XCTAssertTrue(answer.contains("connect-src"), "the refusal must be a CSP violation of connect-src: \(answer)")
 	}
 
-	/// Item 3: the page cannot open a window by itself.
+	/// The page cannot open a window by itself.
 	func testThePageCannotOpenAWindowByItself() {
 		bootHost("boot for window")
 		let before = host.blockedNavigationCount

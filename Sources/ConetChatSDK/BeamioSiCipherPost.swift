@@ -20,15 +20,7 @@ public enum BeamioSiCipherPost {
 		public var ms: Int
 	}
 
-	private static let stateLock = NSLock()
-	/// Higher is better. Unscored reachable nodes start at 80.
-	private static var entryScores: [String: Int] = [:]
-	/// IPs that failed the reachability test. `getRandomNode` never returns these.
-	/// Upper bound for one `post(...)` call across all attempts.
 	private static let totalBudgetSeconds: TimeInterval = 13
-	private static var unreachableUntil: [String: Date] = [:]
-	/// A failed IP stays out of `getRandomNode` this long, then may be probed again.
-	private static let unreachableTTL: TimeInterval = 120
 
 	public static func normalizeIp(_ raw: String) -> String? {
 		var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,7 +47,7 @@ public enum BeamioSiCipherPost {
 		target(forRosterIP: ip)?.url
 	}
 
-	fileprivate struct Target {
+	struct Target {
 		let url: URL
 		let host: String
 		let endpoint: NWEndpoint
@@ -101,113 +93,61 @@ public enum BeamioSiCipherPost {
 		return Target(url: url)
 	}
 
-	// MARK: - Entry scoring
+	// MARK: - Entry state (delegates to BeamioEntryPool)
 
-	/// Score one entry after a reachability test, POST or SSE open.
-	/// `reachable == false` (no TCP, timeout, no HTTP status) zeroes the score and
-	/// keeps the IP out of every later `getRandomNode` result.
+	/// Legacy hook for a finished attempt. An unreachable result is an https failure for the IP (removed for 120 s);
+	/// a reachable result needs no action here, the pool learns it from `reportOutcome`.
 	public static func scoreEntry(ip raw: String, reachable: Bool, latencyMs: Int) {
-		guard let ip = normalizeIp(raw) else { return }
-		stateLock.lock()
-		defer { stateLock.unlock() }
-		if !reachable {
-			unreachableUntil[ip] = Date().addingTimeInterval(unreachableTTL)
-			entryScores[ip] = 0
-			return
-		}
-		unreachableUntil.removeValue(forKey: ip)
-		let speed = max(1, 500 - min(max(latencyMs, 0), 500))
-		let prev = max(entryScores[ip] ?? 80, 1)
-		entryScores[ip] = min(2000, prev / 2 + speed)
+		guard !reachable, let ip = normalizeIp(raw) else { return }
+		BeamioEntryPool.shared.reportFailure(ip: ip)
 	}
 
 	public static func isMarkedUnreachable(_ raw: String) -> Bool {
 		guard let ip = normalizeIp(raw) else { return false }
-		stateLock.lock()
-		defer { stateLock.unlock() }
-		if let until = unreachableUntil[ip], until > Date() { return true }
-		unreachableUntil.removeValue(forKey: ip)
-		return false
+		return BeamioEntryPool.shared.isUnavailable(ip: ip)
 	}
 
-	/// One roster node that answered an HTTP probe on port 80, weighted to higher
-	/// scores. Unreachable IPs are scored out and are never returned.
+	/// Roster rows usable as entries: a valid IP, a valid route label, one row per IP. Public key is checked by the pool.
+	private static func rosterRows(_ nodes: [BeamioChatPgpKeychain.SiNode]) -> [BeamioChatPgpKeychain.SiNode] {
+		var seen = Set<String>()
+		return nodes.compactMap { node -> BeamioChatPgpKeychain.SiNode? in
+			guard Target(routeID: node.domain) != nil, let ip = normalizeIp(node.ip), seen.insert(ip).inserted else { return nil }
+			return BeamioChatPgpKeychain.SiNode(ip: ip, domain: node.domain, region: node.region, armoredPublicKey: node.armoredPublicKey)
+		}
+	}
+
+	/// One checked roster node: from the warm pool, else probed now. Never an unchecked or cached entry.
 	public static func getRandomNode(
 		nodes: [BeamioChatPgpKeychain.SiNode],
 		excludeIps: Set<String>,
 		probeTimeout: TimeInterval = 2
 	) -> BeamioChatPgpKeychain.SiNode? {
+		let rows = rosterRows(nodes)
+		guard !rows.isEmpty else { return nil }
 		let blocked = Set(excludeIps.compactMap { normalizeIp($0) })
-		stateLock.lock()
-		let now = Date()
-		unreachableUntil = unreachableUntil.filter { $0.value > now }
-		let dead = Set(unreachableUntil.keys)
-		let scores = entryScores
-		stateLock.unlock()
-
-		var pool: [BeamioChatPgpKeychain.SiNode] = []
-		var seen = Set<String>()
-		for node in nodes {
-			guard Target(routeID: node.domain) != nil, let ip = normalizeIp(node.ip), !blocked.contains(ip),
-			      !dead.contains(ip), seen.insert(ip).inserted else { continue }
-			pool.append(BeamioChatPgpKeychain.SiNode(ip: ip, domain: node.domain, region: node.region, armoredPublicKey: node.armoredPublicKey))
+		guard let entry = BeamioEntryPool.shared.acquireInternal(EntryAcquireRequest(excludeIps: blocked), roster: rows).entry else {
+			return nil
 		}
-
-		// Warm pool first: an entry checked in the background returns at once (no probe here).
-		if !pool.isEmpty {
-			var byIp: [String: BeamioChatPgpKeychain.SiNode] = [:]
-			for node in pool { byIp[node.ip] = node }
-			if let ip = BeamioEntryPool.shared.pickIp(allowed: Set(byIp.keys), excluding: []), let node = byIp[ip] {
-				return node
-			}
-			BeamioEntryPool.shared.warmNow()
-		}
-		var probes = 0
-		while !pool.isEmpty && probes < 6 {
-			guard let picked = weightedPick(pool, scores: scores) else { return nil }
-			probes += 1
-			guard let target = Target(routeID: picked.domain) else { return nil }
-			let probe = httpRequest(target: target, method: "GET", path: "/", body: nil, timeout: probeTimeout, stopAfterStatusLine: true)
-			// A 3xx at "/" proves reachability, but is never followed.
-			if probe.status >= 200 {
-				scoreEntry(ip: picked.ip, reachable: true, latencyMs: probe.ms)
-				return picked
-			}
-			NSLog("[BeamioSiPost] probe ip=%@ failed err=%@ ms=%d", picked.ip, probe.error, probe.ms)
-			scoreEntry(ip: picked.ip, reachable: false, latencyMs: probe.ms)
-			pool.removeAll { normalizeIp($0.ip) == picked.ip }
-		}
-		return nil
+		return rows.first { $0.ip == entry.ip }
 	}
 
-	private static func weightedPick(
-		_ pool: [BeamioChatPgpKeychain.SiNode],
-		scores: [String: Int]
-	) -> BeamioChatPgpKeychain.SiNode? {
-		guard !pool.isEmpty else { return nil }
-		let weights = pool.map { node -> Int in
-			guard let ip = normalizeIp(node.ip) else { return 1 }
-			return max(scores[ip] ?? 80, 1)
+	/// Sends the outcomes of one call to the pool, in order.
+	private static func reportAttempts(_ out: EntrySendOutcome) {
+		for r in out.reports {
+			BeamioEntryPool.shared.reportOutcome(EntryOutcomeReport(
+				domain: r.domain, transport: r.transport, ok: r.ok, latencyMs: r.latencyMs, failureKind: r.failureKind
+			))
 		}
-		let total = weights.reduce(0, +)
-		guard total > 0 else { return pool.randomElement() }
-		var draw = Int.random(in: 0 ..< total)
-		for (index, weight) in weights.enumerated() {
-			draw -= weight
-			if draw < 0 { return pool[index] }
-		}
-		return pool.last
 	}
 
 	// MARK: - One-shot POST
 
-	/// POST until one 2xx. Each attempt is `http://{ip}/post`.
+	/// POST until one 2xx. Each attempt goes through one entry (`EntrySender`): plain `http://<IP>/post` first when the
+	/// entry allows it, `https://<domain>.conet.network/post` after. `uncertainResend: false` stops at the first attempt
+	/// whose outcome is unknown (the request may have arrived): no protocol switch and no other entry.
 	///
-	/// Entries come from the warm pool (`BeamioEntryPool`): checked recently, random,
-	/// different from the last few sends, often with a TCP connection already open.
-	/// Only when the pool has nothing usable does an attempt probe a roster node first.
-	/// `hedgeAfter`: a second entry starts when the first has not answered in that
-	/// time; the first 2xx wins (for call control, where a duplicate is harmless).
+	/// Entries come from the warm pool (`BeamioEntryPool.acquire`). `hedgeAfter`: a second entry starts when the first has
+	/// not answered in that time; the first 2xx wins (for call control, where a duplicate is harmless).
 	public static func post(
 		armor: String,
 		nodes: [BeamioChatPgpKeychain.SiNode],
@@ -215,6 +155,20 @@ public enum BeamioSiCipherPost {
 		maxAttempts: Int = 4,
 		timeout: TimeInterval = 12,
 		hedgeAfter: TimeInterval? = nil
+	) -> Result {
+		postPolicy(armor: armor, nodes: nodes, excludeIps: excludeIps, maxAttempts: maxAttempts, timeout: timeout,
+		           hedgeAfter: hedgeAfter, uncertainResend: true)
+	}
+
+	/// `post` with the policy for an unknown outcome. Not public: no caller outside the SDK uses it.
+	static func postPolicy(
+		armor: String,
+		nodes: [BeamioChatPgpKeychain.SiNode],
+		excludeIps: Set<String>,
+		maxAttempts: Int,
+		timeout: TimeInterval,
+		hedgeAfter: TimeInterval?,
+		uncertainResend: Bool
 	) -> Result {
 		let trimmed = armor.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard trimmed.contains("BEGIN PGP MESSAGE") else {
@@ -224,16 +178,11 @@ public enum BeamioSiCipherPost {
 			return Result(ok: false, status: 0, body: "", error: "encode")
 		}
 		let blocked = Set(excludeIps.compactMap { normalizeIp($0) })
-		let roster = nodes.compactMap { node -> BeamioChatPgpKeychain.SiNode? in
-			guard Target(routeID: node.domain) != nil, let ip = normalizeIp(node.ip), !blocked.contains(ip) else { return nil }
-			return BeamioChatPgpKeychain.SiNode(ip: ip, domain: node.domain, region: node.region)
-		}
+		let roster = rosterRows(nodes).filter { !blocked.contains($0.ip) }
 		guard !roster.isEmpty else {
 			return Result(ok: false, status: 0, body: "", error: "no_si_roster")
 		}
 		let rosterIps = Set(roster.map(\.ip))
-		// A single named entry (e.g. armor wrapped to that entry's key) is never swapped.
-		let usePool = rosterIps.count > 1
 
 		final class State {
 			let lock = NSLock()
@@ -265,67 +214,40 @@ public enum BeamioSiCipherPost {
 				state.lock.lock()
 				let skipNow = state.skip
 				state.lock.unlock()
-				var ip: String?
-				var conn: NWConnection?
-				var warm = false
-				if usePool, let pick = BeamioEntryPool.shared.take(allowed: rosterIps, excluding: skipNow) {
-					ip = pick.ip
-					conn = pick.conn
-					warm = true
-				} else if let node = getRandomNode(nodes: roster, excludeIps: skipNow, probeTimeout: min(2, remaining / 3)) {
-					ip = node.ip
-				}
-				guard let ip, let row = roster.first(where: { $0.ip == ip }),
-				      let target = Target(routeID: row.domain) else {
-					conn?.cancel()
+				guard let entry = BeamioEntryPool.shared.acquireInternal(
+					EntryAcquireRequest(excludeIps: skipNow), roster: roster
+				).entry else {
 					NSLog("[BeamioSiPost] no reachable entry left")
 					return
 				}
 				state.lock.lock()
-				state.skip.insert(ip)
+				state.skip.insert(entry.ip)
 				state.lock.unlock()
 				let left = totalBudgetSeconds - Date().timeIntervalSince(started)
-				if left < 1.5 { conn?.cancel(); return }
-				let posted = httpRequest(
-					target: target,
-					method: "POST",
-					path: "/post",
-					body: body,
-					timeout: min(timeout, left - 0.5),
-					stopAfterStatusLine: false,
-					preopened: conn
+				if left < 1.5 { return }
+				let conn = BeamioEntryPool.shared.takeHot(ip: entry.ip, transport: entry.transport)
+				let out = EntrySender.send(
+					node: entry, body: body, uncertainResend: uncertainResend, singleAttempt: false,
+					timeout: min(timeout, left - 0.5), deps: BeamioEntryPool.shared.dependencies, preopened: conn
 				)
+				reportAttempts(out)
 				state.lock.lock()
-				state.lastStatus = posted.status
-				if !posted.error.isEmpty { state.lastErr = posted.error }
+				state.lastStatus = out.status
+				if let failure = out.failure { state.lastErr = "\(failure)" }
 				state.lock.unlock()
-				if (200 ..< 300).contains(posted.status), posted.error.isEmpty {
-					let capped = posted.body.count > 48_000 ? String(posted.body.prefix(48_000)) : posted.body
-					scoreEntry(ip: ip, reachable: true, latencyMs: posted.ms)
-					// SI may return HTTP 200 with `{ "ok": false, "error": "…" }`
-					// (e.g. voice_uplink target_voice_session_not_found). Trust body.
-					if !bodyOk(capped) {
-						NSLog("[BeamioSiPost] http 2xx but body ok=false ip=%@ status=%d", ip, posted.status)
-						continue
-					}
-					NSLog(
-						"[BeamioSiPost] http ip=%@ ok status=%d ms=%d warm=%@ open=%@ lane=%d",
-						ip, posted.status, posted.ms, warm ? "yes" : "no", conn != nil ? "yes" : "no", id
-					)
+				if out.ok {
+					let capped = out.body.count > 48_000 ? String(out.body.prefix(48_000)) : out.body
+					NSLog("[BeamioSiPost] post ok lane=%d transport=%@ fellBack=%@", id, "\(out.transport)", out.fellBack ? "yes" : "no")
 					state.lock.lock()
 					if state.winner == nil {
-						state.winner = Result(ok: true, status: posted.status, body: capped, error: "")
+						state.winner = Result(ok: true, status: out.status, body: capped, error: "")
 					}
 					state.lock.unlock()
 					return
 				}
-				NSLog("[BeamioSiPost] http ip=%@ post status=%d err=%@ ms=%d warm=%@", ip, posted.status, posted.error, posted.ms, warm ? "yes" : "no")
-				BeamioEntryPool.shared.reportFailure(ip: ip)
-				if posted.status == 0 {
-					scoreEntry(ip: ip, reachable: false, latencyMs: posted.ms)
-				} else {
-					scoreEntry(ip: ip, reachable: true, latencyMs: 500)
-				}
+				NSLog("[BeamioSiPost] post failed status=%d kind=%@", out.status, "\(out.failure.map { "\($0)" } ?? "none")")
+				// The request may have reached the entry: do not send it again elsewhere.
+				if out.failure == .uncertain && !uncertainResend { return }
 			}
 		}
 
@@ -362,7 +284,7 @@ public enum BeamioSiCipherPost {
 		let lastErr = state.lastErr
 		state.lock.unlock()
 		if let winner { return winner }
-		NSLog("[BeamioSiPost] http ip failed status=%d tried=%d lastErr=%@", lastStatus, attempts, lastErr.isEmpty ? "-" : lastErr)
+		NSLog("[BeamioSiPost] post failed status=%d tried=%d", lastStatus, attempts)
 		return Result(ok: false, status: lastStatus, body: "", error: lastErr.isEmpty ? "post_failed" : lastErr)
 	}
 
@@ -417,18 +339,10 @@ public enum BeamioSiCipherPost {
 		return true
 	}
 
-	// MARK: - Plain HTTP/1.1 over TCP (blocking)
+	// MARK: - Entry requests (plain HTTP on port 80, https on the domain)
 
-	private final class RawBox {
-		let lock = NSLock()
-		var finished = false
-		var status = 0
-		var error = ""
-		var buffer = Data()
-	}
-
-	/// Blocking HTTP/1.1 request to `ip:80`.
-	/// `stopAfterStatusLine` ends as soon as the status line arrives (reachability probe).
+	/// One request to one roster IP. POST `/post` is a single attempt (media frames); GET `/` is a probe:
+	/// plain first, https domain after.
 	public static func httpRequest(
 		ip rawIp: String,
 		method: String,
@@ -437,234 +351,50 @@ public enum BeamioSiCipherPost {
 		timeout: TimeInterval,
 		stopAfterStatusLine: Bool
 	) -> RawResponse {
-		guard let target = target(forRosterIP: rawIp) else {
+		guard let ip = normalizeIp(rawIp),
+		      let row = rosterRows(BeamioChatPgpKeychain.loadSiNodes()).first(where: { $0.ip == ip })
+		else {
 			return RawResponse(status: 0, body: "", error: "invalid_origin", ms: 0)
 		}
-		return httpRequest(target: target, method: method, path: path, body: body, timeout: timeout,
-			stopAfterStatusLine: stopAfterStatusLine)
+		if method == "POST", path == "/post", let body {
+			let node = EntryNode(ip: ip, domain: row.domain, armoredPublicKey: row.armoredPublicKey,
+			                     transport: BeamioEntryPool.shared.transportFor(ip: ip), latencyMs: 0)
+			let out = EntrySender.send(node: node, body: body, uncertainResend: true, singleAttempt: true,
+			                           timeout: timeout, deps: BeamioEntryPool.shared.dependencies)
+			reportAttempts(out)
+			return RawResponse(status: out.status, body: out.body, error: out.ok ? "" : "\(out.failure.map { "\($0)" } ?? "failed")", ms: 0)
+		}
+		guard method == "GET", path == "/" else {
+			return RawResponse(status: 0, body: "", error: "invalid_request_target", ms: 0)
+		}
+		let plain = EntryWire.plainRequest(ip: ip, method: "GET", path: "/", body: nil, timeout: timeout,
+		                                   stopAfterStatusLine: stopAfterStatusLine, preopened: nil, connectCap: timeout)
+		if EntryReplyRules.probePasses(plain, plain: true) {
+			return RawResponse(status: plain.status, body: plain.body, error: "", ms: plain.ms)
+		}
+		let https = EntryWire.tlsRequest(domain: row.domain, method: "GET", path: "/", body: nil, timeout: timeout,
+		                                 stopAfterStatusLine: stopAfterStatusLine, preopened: nil)
+		return RawResponse(status: https.status, body: https.body, error: https.error, ms: https.ms)
 	}
 
-	public static func relayPost(routeID: String, armor: String, timeout: TimeInterval) -> RawResponse {
-		guard let target = Target(routeID: routeID) else {
+	/// One relay POST to a route label. Plain HTTP first when the entry allows it; `singleAttempt` tries one address only.
+	public static func relayPost(routeID: String, armor: String, timeout: TimeInterval, singleAttempt: Bool = false) -> RawResponse {
+		guard Target(routeID: routeID) != nil else {
 			return RawResponse(status: 0, body: "", error: "invalid_origin", ms: 0)
 		}
 		guard let body = try? JSONSerialization.data(withJSONObject: ["data": armor]) else {
 			return RawResponse(status: 0, body: "", error: "encode", ms: 0)
 		}
-		return httpRequest(target: target, method: "POST", path: "/post", body: body, timeout: timeout, stopAfterStatusLine: false)
-	}
-
-	private static func httpRequest(
-		target: Target,
-		method: String,
-		path: String,
-		body: Data?,
-		timeout: TimeInterval,
-		stopAfterStatusLine: Bool,
-		preopened: NWConnection? = nil
-	) -> RawResponse {
-		let started = Date()
-		func elapsed() -> Int { Int(Date().timeIntervalSince(started) * 1000) }
-		guard (method == "GET" && path == "/") || (method == "POST" && path == "/post") else {
-			preopened?.cancel()
-			return RawResponse(status: 0, body: "", error: "invalid_request_target", ms: 0)
-		}
-
-		var head = "\(method) \(path) HTTP/1.1\r\nHost: \(target.host)\r\nUser-Agent: BeamioShell/1\r\nAccept: */*\r\nConnection: close\r\n"
-		if let body {
-			head += "Content-Type: application/json\r\nContent-Length: \(body.count)\r\n"
-		}
-		head += "\r\n"
-		var requestData = Data(head.utf8)
-		if let body { requestData.append(body) }
-
-		let reuse = preopened.flatMap { $0.state == .ready && $0.endpoint == target.endpoint ? $0 : nil }
-		if reuse == nil { preopened?.cancel() }
-		let conn = reuse ?? target.connection(timeout: timeout)
-		let queue = DispatchQueue(label: "beamio.sipost.http")
-		let sem = DispatchSemaphore(value: 0)
-		let box = RawBox()
-
-		func finish(status: Int, error: String) {
-			box.lock.lock()
-			if box.finished {
-				box.lock.unlock()
-				return
-			}
-			box.finished = true
-			box.status = status
-			box.error = error
-			box.lock.unlock()
-			conn.cancel()
-			sem.signal()
-		}
-
-		func snapshotAndMaybeFinish(isComplete: Bool) -> Bool {
-			box.lock.lock()
-			let data = box.buffer
-			box.lock.unlock()
-			guard let parsed = parseHttpResponse(data) else {
-				if data.count > 64 * 1024 {
-					finish(status: 0, error: "bad_response")
-					return true
-				}
-				return false
-			}
-			if (300 ..< 400).contains(parsed.status) || parsed.status == 101 {
-				finish(status: parsed.status, error: parsed.status == 101 ? "upgrade_refused" : "redirect_refused")
-				return true
-			}
-			if stopAfterStatusLine {
-				finish(status: parsed.status, error: "")
-				return true
-			}
-			if parsed.complete || isComplete {
-				finish(status: parsed.status, error: "")
-				return true
-			}
-			return false
-		}
-
-		func receiveLoop() {
-			conn.receive(minimumIncompleteLength: 1, maximumLength: 16 * 1024) { data, _, isComplete, error in
-				if let data, !data.isEmpty {
-					box.lock.lock()
-					box.buffer.append(data)
-					box.lock.unlock()
-				}
-				if snapshotAndMaybeFinish(isComplete: isComplete || error != nil) { return }
-				if let error {
-					finish(status: 0, error: "recv:\(error)")
-					return
-				}
-				if isComplete {
-					finish(status: 0, error: "closed_no_status")
-					return
-				}
-				receiveLoop()
-			}
-		}
-
-		func sendRequest() {
-			conn.send(content: requestData, completion: .contentProcessed { error in
-				if let error {
-					finish(status: 0, error: "send:\(error)")
-					return
-				}
-				receiveLoop()
-			})
-		}
-
-		conn.stateUpdateHandler = { state in
-			switch state {
-			case .ready:
-				if reuse == nil { sendRequest() }
-			case .failed(let error):
-				finish(status: 0, error: "failed:\(error)")
-			case .waiting(let error):
-				// No route / refused / filtered. Do not sit in NWConnection's retry loop.
-				finish(status: 0, error: "waiting:\(error)")
-			default:
-				break
-			}
-		}
-		if reuse != nil {
-			// Already connected by the warm pool: send now (its queue keeps running).
-			sendRequest()
-		} else {
-			conn.start(queue: queue)
-		}
-
-		if sem.wait(timeout: .now() + timeout + 0.5) == .timedOut {
-			box.lock.lock()
-			let alreadyDone = box.finished
-			if !alreadyDone {
-				box.finished = true
-				box.status = 0
-				box.error = "timeout"
-			}
-			box.lock.unlock()
-			if !alreadyDone { conn.cancel() }
-		}
-
-		box.lock.lock()
-		let status = box.status
-		let error = box.error
-		let buffer = box.buffer
-		box.lock.unlock()
-		let text = status > 0 && error.isEmpty ? (parseHttpResponse(buffer)?.bodyText ?? "") : ""
-		return RawResponse(status: status, body: text, error: error, ms: elapsed())
-	}
-
-	private struct ParsedHttp {
-		var status: Int
-		var bodyText: String
-		var complete: Bool
-	}
-
-	/// Status line plus whether the body is complete (Content-Length / chunked end).
-	private static func parseHttpResponse(_ data: Data) -> ParsedHttp? {
-		guard let headerEnd = data.range(of: Data("\r\n\r\n".utf8)) else {
-			guard let lineEnd = data.range(of: Data("\r\n".utf8)),
-			      let line = String(data: data[..<lineEnd.lowerBound], encoding: .utf8),
-			      let status = statusCode(fromLine: line)
-			else { return nil }
-			return ParsedHttp(status: status, bodyText: "", complete: false)
-		}
-		guard let headText = String(data: data[..<headerEnd.lowerBound], encoding: .utf8) else { return nil }
-		let lines = headText.components(separatedBy: "\r\n")
-		guard let first = lines.first, let status = statusCode(fromLine: first) else { return nil }
-		var contentLength: Int?
-		var chunked = false
-		for line in lines.dropFirst() {
-			let lower = line.lowercased()
-			if lower.hasPrefix("content-length:") {
-				contentLength = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
-			} else if lower.hasPrefix("transfer-encoding:"), lower.contains("chunked") {
-				chunked = true
-			}
-		}
-		let bodyData = data[headerEnd.upperBound...]
-		let rawBody = String(data: bodyData.prefix(48_000), encoding: .utf8) ?? ""
-		var complete = false
-		if status == 204 || status == 304 || (100 ..< 200).contains(status) {
-			complete = true
-		} else if let contentLength {
-			complete = bodyData.count >= contentLength
-		} else if chunked {
-			complete = bodyData.suffix(5) == Data("0\r\n\r\n".utf8)
-		}
-		let bodyText = chunked ? decodeChunkedText(Data(bodyData)) : rawBody
-		return ParsedHttp(status: status, bodyText: bodyText, complete: complete)
-	}
-
-	private static func statusCode(fromLine line: String) -> Int? {
-		let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-		guard parts.count >= 2, parts[0].hasPrefix("HTTP/"), let code = Int(parts[1]) else { return nil }
-		return code
-	}
-
-	/// Decode a complete-or-partial chunked body into UTF-8 text (best effort).
-	private static func decodeChunkedText(_ data: Data) -> String {
-		var out = Data()
-		var rest = data[...]
-		let crlf = Data("\r\n".utf8)
-		while let lineEnd = rest.range(of: crlf) {
-			let sizeLine = String(data: rest[..<lineEnd.lowerBound], encoding: .utf8) ?? ""
-			let hex = sizeLine.split(separator: ";").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
-			guard let size = Int(hex, radix: 16) else { break }
-			let start = lineEnd.upperBound
-			if size == 0 { break }
-			guard rest.distance(from: start, to: rest.endIndex) >= size else {
-				out.append(rest[start...])
-				break
-			}
-			let end = rest.index(start, offsetBy: size)
-			out.append(rest[start ..< end])
-			let after = rest.index(end, offsetBy: min(2, rest.distance(from: end, to: rest.endIndex)))
-			rest = rest[after...]
-		}
-		return String(data: out.prefix(48_000), encoding: .utf8) ?? ""
+		let row = BeamioChatPgpKeychain.loadSiNodes().first { $0.domain == routeID }
+		let ip = row.flatMap { normalizeIp($0.ip) } ?? ""
+		let node = EntryNode(
+			ip: ip, domain: routeID, armoredPublicKey: row?.armoredPublicKey ?? "",
+			transport: ip.isEmpty ? .httpsDomain : BeamioEntryPool.shared.transportFor(ip: ip), latencyMs: 0
+		)
+		let out = EntrySender.send(node: node, body: body, uncertainResend: true, singleAttempt: singleAttempt,
+		                           timeout: timeout, deps: BeamioEntryPool.shared.dependencies)
+		reportAttempts(out)
+		return RawResponse(status: out.status, body: out.body, error: out.ok ? "" : "\(out.failure.map { "\($0)" } ?? "failed")", ms: 0)
 	}
 
 	// MARK: - Long-lived SSE POST
@@ -715,12 +445,17 @@ public enum BeamioSiCipherPost {
 			onClosed("invalid_origin")
 			return nil
 		}
-		let rosterIP = BeamioChatPgpKeychain.loadSiNodes().first {
+		let row = BeamioChatPgpKeychain.loadSiNodes().first {
 			BeamioConetOrigin.relayURL(routeID: $0.domain)?.host == target.host
-		}?.ip
+		}
+		// Plain HTTP first when the verified table allows it for this entry; https is the fallback before the 2xx header.
+		let plainIp: String? = row.flatMap { node in
+			EntryPlainAddress.isPublicIPv4(node.ip) && BeamioEntryPool.shared.transportFor(ip: node.ip) == .httpIp ? node.ip : nil
+		}
 		let stream = RawSseStream(
 			target: target,
-			rosterIP: rosterIP,
+			plainIp: plainIp,
+			domain: row?.domain ?? "",
 			body: body,
 			connectTimeout: connectTimeout,
 			idleTimeout: idleTimeout,
@@ -735,10 +470,41 @@ public enum BeamioSiCipherPost {
 	}
 }
 
+/// The plain-first rules of `postSse`. Pure, so the decision is testable without a socket.
+enum SseAttemptPlan {
+	enum Next: Equatable {
+		case fallbackHttps
+		case finish
+	}
+
+	/// A plain attempt that fails before the 2xx header falls back to https once; an https attempt never falls back.
+	static func afterPreOpenFailure(transport: EntryTransport, alreadyFellBack: Bool) -> Next {
+		transport == .httpIp && !alreadyFellBack ? .fallbackHttps : .finish
+	}
+
+	/// Connect cap of one attempt. A plain attempt may fall back, so it leaves https its minimum window:
+	/// max(0.5, min(2, timeout - 1.5)). https keeps the caller's timeout.
+	static func connectCap(transport: EntryTransport, connectTimeout: TimeInterval) -> TimeInterval {
+		transport == .httpIp
+			? max(0.5, min(EntryWire.plainConnectCap, connectTimeout - EntrySender.minAttemptWindow))
+			: connectTimeout
+	}
+}
+
 /// One SSE connection: POST, parse response headers, decode chunked/raw body, split events.
 private final class RawSseStream {
 	private let target: BeamioSiCipherPost.Target
-	private let rosterIP: String?
+	/// Public IPv4 of the entry when the first attempt is plain HTTP; nil for https only.
+	private let plainIp: String?
+	/// Roster domain of the entry, for the warm-pool reports.
+	private let domain: String
+	/// Identifies the current attempt; callbacks of an abandoned attempt are ignored.
+	private var attemptId = 0
+	private var attemptTransport: EntryTransport = .httpsDomain
+	private var fellBack = false
+	/// The attempt whose connection became ready (its request was sent).
+	private var connectedAttempt = 0
+	private var sentOnAttempt = false
 	private let body: Data
 	private let connectTimeout: TimeInterval
 	private let idleTimeout: TimeInterval
@@ -756,6 +522,7 @@ private final class RawSseStream {
 	private var lastActivity = Date()
 
 	private var rx = Data()
+	private var head = SseHeadParser()
 	private var headerParsed = false
 	private var chunked = false
 	private var chunkRemaining: Int?
@@ -764,7 +531,8 @@ private final class RawSseStream {
 
 	init(
 		target: BeamioSiCipherPost.Target,
-		rosterIP: String?,
+		plainIp: String?,
+		domain: String,
 		body: Data,
 		connectTimeout: TimeInterval,
 		idleTimeout: TimeInterval,
@@ -773,7 +541,8 @@ private final class RawSseStream {
 		onClosed: @escaping (String?) -> Void
 	) {
 		self.target = target
-		self.rosterIP = rosterIP
+		self.plainIp = plainIp
+		self.domain = domain
 		self.body = body
 		self.connectTimeout = connectTimeout
 		self.idleTimeout = idleTimeout
@@ -783,43 +552,131 @@ private final class RawSseStream {
 	}
 
 	func start() {
-		var head = "POST /post HTTP/1.1\r\nHost: \(target.host)\r\nUser-Agent: BeamioShell/1\r\n"
+		beginAttempt(plainIp != nil ? .httpIp : .httpsDomain)
+	}
+
+	/// One attempt: a new connection and the request. A plain attempt gets the 2 s connect cap.
+	private func beginAttempt(_ transport: EntryTransport) {
+		lock.lock()
+		attemptId += 1
+		let id = attemptId
+		attemptTransport = transport
+		sentOnAttempt = false
+		connectedAttempt = 0
+		started = Date()
+		lastActivity = Date()
+		lock.unlock()
+		// Nothing of the previous attempt's head or body survives into this one.
+		rx.removeAll()
+		sseBuf.removeAll()
+		headerParsed = false
+		chunked = false
+		chunkRemaining = nil
+		needChunkCrlf = false
+		head.begin(plain: transport == .httpIp)
+
+		let hostHeader = transport == .httpIp ? (plainIp ?? target.host) : target.host
+		var head = "POST /post HTTP/1.1\r\nHost: \(hostHeader)\r\nUser-Agent: BeamioShell/1\r\n"
 		head += "Content-Type: application/json;charset=UTF-8\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\n"
 		head += "Connection: keep-alive\r\nContent-Length: \(body.count)\r\n\r\n"
 		var request = Data(head.utf8)
 		request.append(body)
 
-		let connection = target.connection(timeout: connectTimeout, keepalive: true)
+		let connection: NWConnection
+		if transport == .httpIp, let plainIp {
+			let cap = SseAttemptPlan.connectCap(transport: .httpIp, connectTimeout: connectTimeout)
+			connection = EntryWire.plainConnection(ip: plainIp, timeout: cap, keepalive: true)
+		} else {
+			connection = target.connection(timeout: connectTimeout, keepalive: true)
+		}
 		conn = connection
-		started = Date()
-		lastActivity = Date()
 
 		connection.stateUpdateHandler = { [weak self] state in
 			guard let self else { return }
 			switch state {
 			case .ready:
-				connection.send(content: request, completion: .contentProcessed { [weak self] error in
-					if let error {
-						self?.finish("connect:send:\(error)")
-						return
-					}
-					self?.receiveLoop()
-				})
+				self.sendRequest(id, connection, request)
 			case .failed(let error):
-				self.finish("connect:failed:\(error)")
+				self.preOpenFailed(id, "connect:failed:\(error)")
 			case .waiting(let error):
-				self.finish("connect:waiting:\(error)")
+				self.preOpenFailed(id, "connect:waiting:\(error)")
 			default:
 				break
 			}
 		}
 		connection.start(queue: queue)
+		if transport == .httpIp {
+			let cap = SseAttemptPlan.connectCap(transport: .httpIp, connectTimeout: connectTimeout)
+			queue.asyncAfter(deadline: .now() + cap) { [weak self] in
+				self?.connectDeadline(id)
+			}
+		}
 
-		let t = DispatchSource.makeTimerSource(queue: queue)
-		t.schedule(deadline: .now() + 2, repeating: 2)
-		t.setEventHandler { [weak self] in self?.tick() }
-		timer = t
-		t.resume()
+		if timer == nil {
+			let t = DispatchSource.makeTimerSource(queue: queue)
+			t.schedule(deadline: .now() + 2, repeating: 2)
+			t.setEventHandler { [weak self] in self?.tick() }
+			timer = t
+			t.resume()
+		}
+	}
+
+	private func sendRequest(_ id: Int, _ connection: NWConnection, _ request: Data) {
+		lock.lock()
+		guard id == attemptId, !closed else { lock.unlock(); return }
+		connectedAttempt = id
+		sentOnAttempt = true
+		lock.unlock()
+		connection.send(content: request, completion: .contentProcessed { [weak self] error in
+			if let error {
+				self?.preOpenFailed(id, "connect:send:\(error)")
+				return
+			}
+			guard let self else { return }
+			self.receiveLoop(id, connection)
+		})
+	}
+
+	/// The plain connect cap: an attempt that is not ready in time is abandoned.
+	private func connectDeadline(_ id: Int) {
+		lock.lock()
+		let stalled = connectedAttempt != id
+		lock.unlock()
+		if stalled { preOpenFailed(id, "connect:timeout") }
+	}
+
+	private func currentAttemptId() -> Int {
+		lock.lock(); defer { lock.unlock() }
+		return attemptId
+	}
+
+	/// A failure before the 2xx header. A plain attempt falls back to https once; otherwise the stream ends.
+	/// The outcome goes to the warm pool either way.
+	private func preOpenFailed(_ id: Int, _ err: String) {
+		lock.lock()
+		guard id == attemptId, !closed, !opened else { lock.unlock(); return }
+		let transport = attemptTransport
+		let kind: EntryFailureKind = sentOnAttempt ? .uncertain : .notSent
+		let already = fellBack
+		lock.unlock()
+		conn?.cancel()
+		conn = nil
+		reportAttempt(transport: transport, ok: false, latencyMs: nil, failure: kind)
+		switch SseAttemptPlan.afterPreOpenFailure(transport: transport, alreadyFellBack: already) {
+		case .fallbackHttps:
+			lock.lock()
+			fellBack = true
+			lock.unlock()
+			beginAttempt(.httpsDomain)
+		case .finish:
+			finish(err)
+		}
+	}
+
+	private func reportAttempt(transport: EntryTransport, ok: Bool, latencyMs: Int?, failure: EntryFailureKind?) {
+		BeamioEntryPool.shared.reportOutcome(EntryOutcomeReport(
+			domain: domain, transport: transport, ok: ok, latencyMs: latencyMs, failureKind: failure
+		))
 	}
 
 	func cancel() {
@@ -835,7 +692,7 @@ private final class RawSseStream {
 		lock.unlock()
 		if isClosed { return }
 		if !isOpened, Date().timeIntervalSince(started) > connectTimeout + 3 {
-			finish("connect:timeout")
+			preOpenFailed(currentAttemptId(), "connect:timeout")
 			return
 		}
 		if isOpened, Date().timeIntervalSince(last) > idleTimeout {
@@ -843,27 +700,33 @@ private final class RawSseStream {
 		}
 	}
 
-	private func receiveLoop() {
-		guard let conn else { return }
-		conn.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [weak self] data, _, isComplete, error in
-			guard let self else { return }
+	/// Reads from one connection of one attempt. A callback of an earlier connection or attempt does nothing.
+	private func receiveLoop(_ id: Int, _ connection: NWConnection) {
+		connection.receive(minimumIncompleteLength: 1, maximumLength: 32 * 1024) { [weak self] data, _, isComplete, error in
+			guard let self, self.isCurrent(id, connection) else { return }
 			if let data, !data.isEmpty {
 				self.lock.lock()
 				self.lastActivity = Date()
 				self.lock.unlock()
-				self.consume(data)
+				self.consume(data, id)
 			}
+			guard self.isCurrent(id, connection) else { return }
 			if self.isClosed { return }
 			if let error {
-				self.finish(self.wasOpened ? "recv:\(error)" : "connect:recv:\(error)")
+				if self.wasOpened { self.finish("recv:\(error)") } else { self.preOpenFailed(id, "connect:recv:\(error)") }
 				return
 			}
 			if isComplete {
-				self.finish(self.wasOpened ? nil : "connect:closed_no_status")
+				if self.wasOpened { self.finish(nil) } else { self.preOpenFailed(id, "connect:closed_no_status") }
 				return
 			}
-			self.receiveLoop()
+			self.receiveLoop(id, connection)
 		}
+	}
+
+	private func isCurrent(_ id: Int, _ connection: NWConnection) -> Bool {
+		lock.lock(); defer { lock.unlock() }
+		return !closed && id == attemptId && conn === connection
 	}
 
 	private var isClosed: Bool {
@@ -876,34 +739,33 @@ private final class RawSseStream {
 		return opened
 	}
 
-	private func consume(_ data: Data) {
-		rx.append(data)
-		if !headerParsed {
-			guard let end = rx.range(of: Data("\r\n\r\n".utf8)) else {
-				if rx.count > 64 * 1024 { finish("connect:bad_response") }
+	private func consume(_ data: Data, _ id: Int) {
+		lock.lock()
+		let transport = attemptTransport
+		lock.unlock()
+		if headerParsed {
+			rx.append(data)
+		} else {
+			switch head.feed(data, plain: transport == .httpIp) {
+			case .needMore:
 				return
-			}
-			let headText = String(data: rx[..<end.lowerBound], encoding: .utf8) ?? ""
-			rx.removeSubrange(..<end.upperBound)
-			let lines = headText.components(separatedBy: "\r\n")
-			let parts = (lines.first ?? "").split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
-			guard parts.count >= 2, parts[0].hasPrefix("HTTP/"), let status = Int(parts[1]) else {
-				finish("connect:bad_status_line")
+			case .preOpenFailure(let why):
+				preOpenFailed(id, why)
 				return
-			}
-			guard (200 ..< 300).contains(status) else {
-				if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: true, latencyMs: 500) }
-				finish((300 ..< 400).contains(status) ? "redirect_refused" : status == 101 ? "upgrade_refused" : "HTTP \(status)")
+			case .rejected(let why):
+				finish(why)
 				return
+			case .open(let isChunked):
+				chunked = isChunked
+				headerParsed = true
+				rx = head.buffer
+				let ms = Int(Date().timeIntervalSince(started) * 1000)
+				lock.lock()
+				opened = true
+				lock.unlock()
+				reportAttempt(transport: transport, ok: true, latencyMs: ms, failure: nil)
+				onOpen?()
 			}
-			chunked = lines.dropFirst().contains { $0.lowercased().hasPrefix("transfer-encoding:") && $0.lowercased().contains("chunked") }
-			headerParsed = true
-			let ms = Int(Date().timeIntervalSince(started) * 1000)
-			if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: true, latencyMs: ms) }
-			lock.lock()
-			opened = true
-			lock.unlock()
-			onOpen?()
 		}
 		if chunked { drainChunked() } else { drainRaw() }
 	}
@@ -1009,8 +871,7 @@ private final class RawSseStream {
 		conn = nil
 		if !wasOpen, let err, err.hasPrefix("connect:") {
 			let ms = Int(Date().timeIntervalSince(started) * 1000)
-			if let rosterIP { BeamioSiCipherPost.scoreEntry(ip: rosterIP, reachable: false, latencyMs: ms) }
-			NSLog("[BeamioSiPost] sse host=%@ failed err=%@ ms=%d", target.host, err, ms)
+			NSLog("[BeamioSiPost] sse failed err=%@ ms=%d", err, ms)
 		}
 		onClosed(err)
 	}

@@ -65,8 +65,9 @@ public final class BeamioGuardianNodeWatch {
 	private let keyRoot = "beamio.guardian.storageRoot"
 	private let keyBlock = "beamio.guardian.block"
 	private let keyBuiltAt = "beamio.guardian.builtAt"
-	/// Set once a table read has stored the nodes with their PGP keys (see `readAll`).
-	private let keyNodeKeys = "beamio.guardian.nodeKeysV1"
+	/// Set once a table read this device verified has stored the nodes (V2: V1 marks may sit on a table that web payloads wrote).
+	/// Without it, the next poll reads the whole table, and the entry pool uses https only.
+	private let keyNodeKeys = "beamio.guardian.nodeKeysV2"
 
 	private var running = false
 	private var lastPoll = Date.distantPast
@@ -81,6 +82,9 @@ public final class BeamioGuardianNodeWatch {
 	}
 
 	func now() -> Date { dependencies.clock() }
+
+	/// True once a table this device verified has been stored (marker V2). The entry pool uses plain HTTP only when true.
+	var tableVerified: Bool { defaults.bool(forKey: keyNodeKeys) }
 
 	/// Called from the entry pool's refresh while the SDK is active.
 	func tick() {

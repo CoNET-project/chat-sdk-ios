@@ -143,7 +143,7 @@ final class HomeNoPageAccountSwitchTests: XCTestCase {
 		XCTAssertEqual(BeamioChatPgpKeychain.load(eoa: accountB)?.privateKeyArmor, FirstIdentityWorld.privateA, "the kept key is still readable")
 	}
 
-	/// Item 7: a kept chain endpoint is written only when it is https with a host and no userinfo, query or fragment; an endpoint that is not keepable
+	/// A kept chain endpoint is written only when it is https with a host and no userinfo, query or fragment; an endpoint that is not keepable
 	/// does not replace an earlier value and is not stored.
 	func testKeptChainEndpointWritesOnlyHTTPSWithoutUserinfoQueryOrFragment() {
 		let payload: [String: Any] = ["addressPgpContractAddress": "0x2222222222222222222222222222222222222222", "chainId": 224422]
@@ -160,7 +160,7 @@ final class HomeNoPageAccountSwitchTests: XCTestCase {
 		XCTAssertEqual(UserDefaults.standard.dictionary(forKey: BeamioConetChatModule.addressPgpChainKey)?["rpc"] as? String, "https://rpc.invalid")
 	}
 
-	/// Item 7 (read side): a stored endpoint that is not keepable is not restored at a no-page start; a keepable one is.
+	/// A stored endpoint that is not keepable is not restored at a no-page start; a keepable one is.
 	func testStoredChainEndpointRestoresOnlyWhenKeepable() {
 		let contract = "0x2222222222222222222222222222222222222222"
 		AddressPGPChain.configuration = nil

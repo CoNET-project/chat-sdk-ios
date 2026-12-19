@@ -212,6 +212,8 @@ public enum BeamioChatPgpKeychain {
 	/// Writes the record under the account named by `secrets.eoa`. A record without an EOA has no account and is refused.
 	@discardableResult
 	public static func save(_ secrets: Secrets) -> Bool {
+		// Account record writes may change what the account side reads: drop the cached roster read as well.
+		rosterCache.invalidate()
 		let eoa = normalized(secrets.eoa)
 		guard secrets.hasUserPrivate, !eoa.isEmpty else { return false }
 		var fields: [String: String] = ["privateKeyArmor": secrets.privateKeyArmor]
@@ -457,10 +459,16 @@ public enum BeamioChatPgpKeychain {
 		return true
 	}
 
-	/// The device roster (shared by all accounts).
+	/// The device roster (shared by all accounts). Served from memory after the first read until a write path invalidates it.
 	public static func loadSiNodes() -> [SiNode] {
-		loadRoster().nodes
+		rosterCache.nodes()
 	}
+
+	/// The in-memory roster read; every write path below calls `rosterCache.invalidate()`.
+	private static let rosterCache = BeamioRosterCache(load: { loadRoster().nodes })
+
+	/// Content version of the roster: moves on every roster write, so readers can index the roster once per version.
+	static var rosterVersion: Int { rosterCache.currentVersion() }
 
 	// MARK: Roster file (Application Support, not the Keychain)
 
@@ -509,7 +517,14 @@ public enum BeamioChatPgpKeychain {
 			rosterDiagnostic = diagnostic ?? "roster_keychain_undecodable"
 			return ([], false)
 		}
-		if diagnostic == nil, !moveRosterToFile(json: json, nodes: nodes) { diagnostic = "roster_migration_pending" }
+		if diagnostic == nil {
+			if moveRosterToFile(json: json, nodes: nodes) {
+				// The move made this roster durable in the file: the read that performed it fills the cache.
+				rosterCache.replace(nodes)
+			} else {
+				diagnostic = "roster_migration_pending"
+			}
+		}
 		rosterDiagnostic = diagnostic
 		return (nodes, false)
 	}
@@ -545,6 +560,8 @@ public enum BeamioChatPgpKeychain {
 	/// `mailboxIp == nil` leaves the stored mailbox IP unchanged.
 	@discardableResult
 	public static func storeChainRoster(nodes: [SiNode], mailboxIp: String?) -> Bool {
+		rosterCache.invalidate()
+		defer { rosterCache.invalidate() }
 		guard !nodes.isEmpty, let json = encodeSiNodes(nodes) else { return false }
 		var ok = storeRosterJson(json, nodes: nodes)
 		if let mailboxIp, !mailboxIp.isEmpty {
@@ -758,6 +775,8 @@ public enum BeamioChatPgpKeychain {
 	}
 
 	static func restoreRecordImage(eoa rawEoa: String, _ image: RecordImage) -> Bool {
+		// Account record writes may change what the account side reads: drop the cached roster read as well.
+		rosterCache.invalidate()
 		let eoa = normalized(rawEoa)
 		let kAccount = kAccount(eoa: eoa)
 		let kOK = image.k.map { write(account: kAccount, value: $0, service: kService) } ?? delete(account: kAccount, service: kService)
@@ -815,6 +834,8 @@ public enum BeamioChatPgpKeychain {
 	/// Removes only the record fields of `eoa` (used to revert a write that did not read back). The pending identity stays.
 	@discardableResult
 	public static func removeRecord(eoa rawEoa: String) -> Bool {
+		// Account record writes may change what the account side reads: drop the cached roster read as well.
+		rosterCache.invalidate()
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return true }
 		var ok = true
@@ -839,6 +860,8 @@ public enum BeamioChatPgpKeychain {
 	/// Puts the scoped record of `eoa` back to `snapshot`: a field in the snapshot gets its stored value, a field that is not in it is
 	/// removed. The plain legacy items are never touched. Returns false when a write fails.
 	static func restoreScoped(eoa rawEoa: String, snapshot: [String: String]) -> Bool {
+		// Account record writes may change what the account side reads: drop the cached roster read as well.
+		rosterCache.invalidate()
 		let eoa = normalized(rawEoa)
 		guard !eoa.isEmpty else { return false }
 		var ok = true

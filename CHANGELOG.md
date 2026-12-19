@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.7 (tag `v0.2.7`)
+
+- Node selection tries plain HTTP to a public IPv4 entry first and falls back to https on its domain. A plain attempt that fails before the response header falls back within the call's time budget, so the https attempt always gets at least 1.5 seconds.
+- An https response that redirects or returns an error status is refused without a fallback. A plain response that is not an event stream is treated as an interception and retried over https.
+- A failed stream attempt no longer carries its response head or body into the next attempt.
+- Warm-up probes run only while the SDK is active. A network path change clears stale node marks and warms again; the first path reading after start keeps the warm entries.
+- The device roster is served from memory after the first read and refreshed by every roster write. An empty roster read is not kept, so the next read loads the roster again.
+- Voice latency sampling restarts when the transport of a node changes.
+- Inbound generation is announced on an idempotent init as well.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.6.
+
 ## 0.2.6 (tag `v0.2.6`)
 
 - Inbound chat lines are deduplicated per verified sender and `sendId`. A second arrival of the same pair is not stored or shown again, whatever its armor.

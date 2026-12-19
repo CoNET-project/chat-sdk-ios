@@ -146,6 +146,10 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 
 	private let pickCandidates: (_ count: Int, _ exclude: Set<String>) -> [N]
 	private let random: () -> Double
+	/// Transport epoch of a domain. The default reads the shared entry pool.
+	internal var transportEpochOf: (String) -> Int = { BeamioEntryPool.shared.transportEpoch(for: $0) }
+	/// Last epoch seen per domain; a change restarts that domain's latency samples.
+	private var epochTracker = TransportEpochTracker()
 
 	public init(
 		pickCandidates: @escaping (_ count: Int, _ exclude: Set<String>) -> [N],
@@ -165,6 +169,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	public func next(exclude: Set<String>, nowMs: Int64? = nil) -> N? {
 		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		lock.lock()
+		for node in nodes { syncTransportEpochLocked(node.domain()) }
 		var usable = usableNodesLocked(exclude: exclude, nowMs: now)
 		if usable.count < ENTRY_FALLBACK_MIN_AVAILABLE, tried >= ENTRY_POOL_MAX_TRIED {
 			fallbackRandom = true
@@ -242,6 +247,7 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 	) {
 		let now = nowMs ?? Int64(Date().timeIntervalSince1970 * 1000)
 		lock.lock(); defer { lock.unlock() }
+		syncTransportEpochLocked(domain)
 
 		if isBusinessFailure(gotResponse: gotResponse, httpStatus: httpStatus, businessError: businessError) {
 			return
@@ -267,6 +273,15 @@ public final class VoiceEntryPool<N: VoiceEntryNode> {
 		transportFailCount[domain] = fails
 		if fails >= ENTRY_TRANSPORT_FAIL_LIMIT {
 			dropDomainLocked(domain)
+		}
+	}
+
+	/// Call with `lock` held. A changed transport epoch drops the domain's latency samples (they are not comparable).
+	private func syncTransportEpochLocked(_ domain: String) {
+		let epoch = transportEpochOf(domain)
+		if epochTracker.observe(domain, epoch: epoch) {
+			ewma.removeValue(forKey: domain)
+			samples.removeValue(forKey: domain)
 		}
 	}
 

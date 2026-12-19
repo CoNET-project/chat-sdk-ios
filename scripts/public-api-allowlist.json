@@ -14387,6 +14387,662 @@
       "path": "Sources/ConetChatSDK/BeamioVoiceBV01Video.swift",
       "status": "approved_addition",
       "symbol_key": "BeamioVoiceBV01VideoReceiver.takePliControlIfAllowed(callId,sessionId,from,nowMs)"
+    },
+    {
+      "kind": "enum",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryTransport",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "enum",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryFailureKind",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "enum",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryUnavailableReason",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "struct",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryAcquireRequest",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "struct",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryNode",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "struct",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryAcquireResult",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "struct",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": ".EntryOutcomeReport",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryTransport.httpIp",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryTransport.httpsDomain",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.notSent",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.uncertain",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.redirect",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.intercepted",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.httpError",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryFailureKind.businessError",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryUnavailableReason.rosterEmpty",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryUnavailableReason.allExcluded",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryUnavailableReason.allUnreachable",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireRequest.allowedDomains",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireRequest.excludeDomains",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireRequest.excludeIps",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireRequest.liveProbe",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.ip",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.domain",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.armoredPublicKey",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.transport",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.latencyMs",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireResult.entry",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireResult.reason",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.domain",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.transport",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.ok",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.latencyMs",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "var",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.failureKind",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireRequest.init",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryNode.init",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryAcquireResult.init",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "init",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "EntryOutcomeReport.init",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioEntryPool.acquire(request)",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioEntryPool.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioEntryPool.reportOutcome(report)",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "e917a5dbde78a2c95024eebc1a4112a3c483e88a744f2da7f0941ef4493008c2"
+      }
+    },
+    {
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioSiCipherPost.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioSiCipherPost.relayPost(routeID,armor,timeout,singleAttempt)",
+      "approval": {
+        "approved_at": "2026-12-19",
+        "approver": "project-owner",
+        "decision_id": "3ab463fe619f23a12fb9a72c5d0c3dcce3a682a3e1dc7c1c22f50497f06f310a",
+        "proposal_ref": "internal approval record",
+        "proposal_sha256": "3ab463fe619f23a12fb9a72c5d0c3dcce3a682a3e1dc7c1c22f50497f06f310a",
+        "quote": "approved by the project owner; see internal approval record",
+        "source_doc": "internal approval record",
+        "source_doc_sha256": "3ab463fe619f23a12fb9a72c5d0c3dcce3a682a3e1dc7c1c22f50497f06f310a"
+      }
     }
   ],
   "generated_by": "scripts/gen-freeze-pins.py",

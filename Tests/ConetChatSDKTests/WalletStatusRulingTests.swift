@@ -56,7 +56,7 @@ final class WalletStatusRulingTests: XCTestCase {
 		BeamioPwaWalletSync.reading(snapshotKnown: true, storageLocked: false, store: store)
 	}
 
-	/// Item 1: a valid current mnemonic with its key and the pointer: walletStatus is the normal account and the preread is valid.
+	/// A valid current mnemonic with its key and the pointer: walletStatus is the normal account and the preread is valid.
 	func testNormalAccountAgreesWithThePreread() {
 		let a = accountA
 		XCTAssertTrue(store.writeItem(.key, eoa: a.eoa, value: a.key))
@@ -70,7 +70,7 @@ final class WalletStatusRulingTests: XCTestCase {
 		XCTAssertEqual(status?["status"] as? String, "unlocked", "a valid current mnemonic is a normal account, not not_ready or no_key")
 	}
 
-	/// Item 4: a real read failure of the current mnemonic: walletStatus and the preread are both unknown (unreadable).
+	/// A real read failure of the current mnemonic: walletStatus and the preread are both unknown (unreadable).
 	func testReadFailureIsUnknownInBothAnswers() {
 		let a = accountA
 		XCTAssertTrue(store.writeItem(.key, eoa: a.eoa, value: a.key))
@@ -84,7 +84,7 @@ final class WalletStatusRulingTests: XCTestCase {
 		XCTAssertEqual(status?["notReadyReason"] as? String, "unreadable", "walletStatus names the read failure")
 	}
 
-	/// Item 3: the current record is absent and a sealed copy holds a valid phrase: walletStatus describes the current record (no_key), the preread
+	/// The current record is absent and a sealed copy holds a valid phrase: walletStatus describes the current record (no_key), the preread
 	/// answers valid from the third position.
 	func testSealedCopyOnlyIsNoKeyInWalletStatusAndValidInThePreread() {
 		let a = accountA
@@ -100,7 +100,7 @@ final class WalletStatusRulingTests: XCTestCase {
 		XCTAssertEqual(status?["status"] as? String, "no_key", "walletStatus describes the current record, which is absent")
 	}
 
-	/// Item 1 (the record-without-mnemonic side): a key record only is no account for both answers (E7, 第 31、32 項).
+	/// A key record only is no account for both answers.
 	func testKeyOnlyIsNoAccountInBothAnswers() {
 		let a = accountA
 		XCTAssertTrue(store.writeItem(.key, eoa: a.eoa, value: a.key))

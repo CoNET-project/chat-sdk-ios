@@ -1293,11 +1293,13 @@ public enum BeamioConetChatModule {
 		}
 		let idEoa = sessionAccount
 		// at G2 an init for the session's own account is idempotent. It answers the ready event once and
-		// changes nothing: no key is read, no session is replaced and no listen is restarted.
+		// changes nothing: no key is read, no session is replaced and no listen is restarted. As finishInit does, it then
+		// announces the current inbound generation: a reloaded page waits for that event before it sends.
 		if let running = currentSession(), running.ready, !idEoa.isEmpty, running.eoa == idEoa {
 			initStageLog(reqId, "idempotentReady", "exit=ready")
 			initAnswerLog(reqId, ok: true, code: "ok", since: initStarted)
 			emitEvent(["type": "ready", "reqId": reqId, "result": readyResult()])
+			announceInboundGeneration()
 			return
 		}
 		// ready = true only when the native store holds this account's key and it derives the account (read-back). Refused before any
@@ -1456,13 +1458,7 @@ public enum BeamioConetChatModule {
 			ack(reqId, ok: false, error: "missing_identity")
 			return
 		}
-		if !s.nodes.isEmpty, BeamioChatPgpKeychain.loadSiNodes().isEmpty {
-			_ = BeamioChatPgpKeychain.storeChainRoster(
-				nodes: s.nodes.map { $0.asKeychainNode() },
-				mailboxIp: s.mailboxIp.isEmpty ? nil : s.mailboxIp
-			)
-		}
-
+		// The node list from the page is never written to the verified table: selection reads only the chain-verified rows.
 		persistEntryKeys(s.nodes)
 
 		// r3: the wallet key is read from the native store only. Without it the library stays locked. S-1:
