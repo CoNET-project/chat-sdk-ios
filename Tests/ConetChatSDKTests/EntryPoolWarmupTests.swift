@@ -399,9 +399,136 @@ final class EntryPoolWarmupTests: XCTestCase {
 		}
 	}
 
+	// MARK: - Host budget of a single media attempt (timeout 1.0 s, singleAttempt)
+
+	/// The host sends a media frame through `relayPost(singleAttempt: true, timeout: 1.0)` (`VoiceV4RelayTransport`).
+	/// That one attempt must reach the wire; a 1.5 s floor may not refuse it before the first byte.
+	func testSingleAttemptPlainMediaSendWithHostBudgetReachesTheWire() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: true,
+		                           timeout: 1.0, deps: deps())
+		XCTAssertTrue(out.ok, "a media frame with a 1.0 s budget is sent, not refused as notSent")
+		XCTAssertEqual(wire.plainCalls.count, 1, "the plain request reaches the wire once")
+		XCTAssertEqual(wire.plainConnectCaps, [1.0], "the single attempt's connect cap is the whole budget")
+		XCTAssertTrue(wire.tlsCalls.isEmpty)
+	}
+
+	/// The same host budget on a node that is https-only (IPv6, unverified table, or degraded) must also reach the wire.
+	func testSingleAttemptHttpsMediaSendWithHostBudgetReachesTheWire() {
+		wire.tlsReplies["entry0"] = Wire.answer(200)
+		let node = EntryNode(ip: "8.8.8.8", domain: "entry0", armoredPublicKey: "k", transport: .httpsDomain, latencyMs: 10)
+		let out = EntrySender.send(node: node, body: body, uncertainResend: true, singleAttempt: true,
+		                           timeout: 1.0, deps: deps())
+		XCTAssertTrue(out.ok, "an https-only media frame with a 1.0 s budget is sent")
+		XCTAssertEqual(wire.tlsCalls, ["POST entry0 /post"], "the https request reaches the wire once")
+		XCTAssertTrue(wire.plainCalls.isEmpty)
+	}
+
+	/// A non-single send whose plain connect uses its cap (1.5 s of a 3 s control budget) must still give https what is left.
+	func testPlainFailureAfterOneAndAHalfSecondsStillFallsBackToDomain() {
+		let clock = self.clock!
+		var plainCaps: [TimeInterval] = []
+		var tlsTimeouts: [TimeInterval] = []
+		let deps = EntryPoolDependencies(
+			clock: { clock.now },
+			roster: { [] },
+			plain: { _, _, _, _, _, _, _, cap in
+				plainCaps.append(cap)
+				clock.now = clock.now.addingTimeInterval(1.6)
+				return EntryWireReply(status: 0, error: "connect_timeout", connected: false, sent: false)
+			},
+			tls: { _, _, _, _, timeout, _, _ in
+				tlsTimeouts.append(timeout)
+				return EntryWireReply(status: 200, contentType: "application/json", body: "{\"ok\":true}",
+				                      error: "", connected: true, sent: true)
+			},
+			openHot: { _, _, _, _ in nil },
+			tableVerified: { true },
+			monitorNetwork: false
+		)
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false,
+		                           timeout: 3, deps: deps)
+		XCTAssertTrue(out.ok, "the domain fallback runs after the plain connect used its cap")
+		XCTAssertEqual(out.transport, .httpsDomain)
+		XCTAssertEqual(plainCaps, [1.5], "the plain connect keeps max(0.5, min(2, 3 - 1.5))")
+		XCTAssertEqual(tlsTimeouts.count, 1)
+		XCTAssertEqual(tlsTimeouts.first ?? -1, 1.4, accuracy: 0.001, "https gets exactly what is left")
+	}
+
+	/// Negative control: with no budget left nothing is started on either protocol.
+	func testNothingIsStartedWhenNoBudgetIsLeft() {
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: true,
+		                           timeout: 0, deps: deps())
+		XCTAssertFalse(out.ok)
+		XCTAssertEqual(out.failure, .notSent)
+		XCTAssertTrue(wire.plainCalls.isEmpty)
+		XCTAssertTrue(wire.tlsCalls.isEmpty)
+	}
+
+	// MARK: - Node /post success reply is judged by its body, not by Content-Type
+
+	/// A node answers /post with `response200Html`: the header is always text/html, the body is JSON (or empty for the
+	/// local mailbox). That plain 2xx is the node's answer. It must not be read as an interception and must not fall back.
+	func testPlainTextHtmlHeaderWithJsonOkIsDeliveredOnceWithoutFallback() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "{\"ok\":true}", type: "text/html; charset=utf-8")
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false,
+		                           timeout: 5, deps: deps())
+		XCTAssertTrue(out.ok, "a JSON ok reply under a text/html header is delivered")
+		XCTAssertFalse(out.fellBack, "a text/html header alone is not an interception")
+		XCTAssertEqual(out.transport, .httpIp)
+		XCTAssertEqual(wire.plainCalls.count, 1, "the request is written once, over plain HTTP")
+		XCTAssertTrue(wire.tlsCalls.isEmpty, "no https resend")
+		XCTAssertEqual(out.reports.count, 1)
+		XCTAssertEqual(out.reports.first?.ok, true)
+		XCTAssertNil(out.reports.first?.failureKind, "no degrade is recorded for a delivered plain reply")
+	}
+
+	func testPlainTextHtmlHeaderWithEmptyBodyIsDeliveredWithoutFallback() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "", type: "text/html; charset=utf-8")
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false,
+		                           timeout: 5, deps: deps())
+		XCTAssertTrue(out.ok, "an empty 2xx body under a text/html header is the local mailbox answer")
+		XCTAssertFalse(out.fellBack)
+		XCTAssertEqual(wire.plainCalls.count, 1)
+		XCTAssertTrue(wire.tlsCalls.isEmpty)
+		XCTAssertNil(out.reports.first?.failureKind)
+	}
+
+	func testPlainTextHtmlHeaderWithJsonBusinessRefusalIsTheEntryAnswer() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "{\"ok\":false,\"error\":\"rejected\"}", type: "text/html")
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false,
+		                           timeout: 5, deps: deps())
+		XCTAssertFalse(out.ok)
+		XCTAssertEqual(out.failure, .businessError, "ok false in the JSON body is the node's business answer")
+		XCTAssertFalse(out.fellBack)
+		XCTAssertTrue(wire.tlsCalls.isEmpty, "a business answer is not resent over https")
+	}
+
+	/// The same node reply on the single media attempt (1.0 s host budget, `singleAttempt: true`) reaches the wire once.
+	func testSingleMediaAttemptWithTextHtmlJsonOkIsDelivered() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "{\"ok\":true}", type: "text/html")
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: true,
+		                           timeout: 1.0, deps: deps())
+		XCTAssertTrue(out.ok)
+		XCTAssertEqual(wire.plainCalls.count, 1)
+		XCTAssertTrue(wire.tlsCalls.isEmpty)
+		XCTAssertNil(out.reports.first?.failureKind)
+	}
+
+	/// Negative control: a plain 2xx whose body starts with `<` is still an interception, whatever the Content-Type says.
+	func testPlainHtmlBodyIsInterceptedEvenUnderAJsonContentType() {
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "<html>portal</html>", type: "application/json")
+		wire.tlsReplies["entry0"] = Wire.answer(200, "{\"ok\":true}")
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false,
+		                           timeout: 5, deps: deps())
+		XCTAssertTrue(out.ok)
+		XCTAssertTrue(out.fellBack, "a body that starts with < is a captive portal and falls back once")
+		XCTAssertEqual(wire.tlsCalls.count, 1)
+	}
+
 	// MARK: - Roster and transport units
 
-	/// When the first protocol uses the time, the second gets only what is left, and is not started with too little left.
+	/// When the first protocol uses the whole budget, the second is not started at all.
 	func testSecondProtocolIsNotStartedWhenTheBudgetIsSpent() {
 		let clock = self.clock!
 		var tlsCalls = 0
@@ -409,7 +536,8 @@ final class EntryPoolWarmupTests: XCTestCase {
 			clock: { clock.now },
 			roster: { [] },
 			plain: { _, _, _, _, _, _, _, _ in
-				clock.now = clock.now.addingTimeInterval(12)
+				// The first protocol spends the whole 13 s budget: nothing is left for the second.
+				clock.now = clock.now.addingTimeInterval(13)
 				return EntryWireReply(status: 0, error: "failed", connected: false, sent: false)
 			},
 			tls: { _, _, _, _, _, _, _ in
@@ -423,7 +551,7 @@ final class EntryPoolWarmupTests: XCTestCase {
 		let entry = EntryNode(ip: "8.8.8.8", domain: "entry0", armoredPublicKey: "k", transport: .httpIp, latencyMs: 10)
 		let out = EntrySender.send(node: entry, body: body, uncertainResend: true, singleAttempt: false, timeout: 13, deps: deps)
 		XCTAssertFalse(out.ok)
-		XCTAssertEqual(tlsCalls, 0, "a second protocol may not start when the budget has less than the minimum left")
+		XCTAssertEqual(tlsCalls, 0, "a second protocol may not start when no budget is left")
 		XCTAssertEqual(out.attempts, 1)
 	}
 

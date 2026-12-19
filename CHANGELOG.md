@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.8 (tag `v0.2.8`)
+
+- A send starts each attempt while any of its time budget remains. A single media attempt with a budget under 1.5 seconds is sent, not refused before the first byte. The 1.5-second window still bounds the plain attempt of a send that may fall back to https.
+- A plain-HTTP 2xx reply is judged by its body. A body whose first non-blank character is `<` is an interception, and may fall back to https once. Any other 2xx body is the node's answer, whatever its Content-Type: a JSON reply with `ok` false is a business answer, and a JSON or empty reply is delivered. Nodes answer with a `text/html` header and a JSON or empty body, so the header alone no longer triggers a fallback.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.7.
+
 ## 0.2.7 (tag `v0.2.7`)
 
 - Node selection tries plain HTTP to a public IPv4 entry first and falls back to https on its domain. A plain attempt that fails before the response header falls back within the call's time budget, so the https attempt always gets at least 1.5 seconds.

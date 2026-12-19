@@ -98,7 +98,8 @@ enum EntryVerdict: Equatable {
 }
 
 enum EntryReplyRules {
-	/// Classifies a reply. `plain` selects the plain-HTTP rules (a non-JSON 4xx/5xx and any HTML 2xx are interception).
+	/// Classifies a reply. `plain` selects the plain-HTTP rules: a non-JSON 4xx/5xx is interception, and so is a 2xx whose
+	/// body starts with `<`. The Content-Type is not read for a 2xx: nodes answer /post with text/html and a JSON or empty body.
 	static func verdict(_ reply: EntryWireReply, plain: Bool) -> EntryVerdict {
 		if reply.status == 0 {
 			return .failed(reply.sent ? .uncertain : .notSent)
@@ -108,7 +109,7 @@ enum EntryReplyRules {
 		if !reply.error.isEmpty { return .failed(.uncertain) }
 		let json = jsonObject(reply.body)
 		if (200 ..< 300).contains(reply.status) {
-			if plain, isHtml(reply) { return .failed(.intercepted) }
+			if plain, bodyStartsAsMarkup(reply) { return .failed(.intercepted) }
 			if let obj = json, let ok = (obj["ok"] as? Bool) ?? (obj["success"] as? Bool), ok == false {
 				return .businessAnswer(status: reply.status, body: reply.body)
 			}
@@ -125,9 +126,9 @@ enum EntryReplyRules {
 		return (200 ..< 300).contains(reply.status) || (400 ..< 500).contains(reply.status)
 	}
 
-	private static func isHtml(_ reply: EntryWireReply) -> Bool {
-		if reply.contentType.lowercased().contains("text/html") { return true }
-		return reply.body.trimmingCharacters(in: .whitespacesAndNewlines).first == "<"
+	/// A plain 2xx whose first non-blank character is `<` is a portal or page, not the node's answer.
+	private static func bodyStartsAsMarkup(_ reply: EntryWireReply) -> Bool {
+		reply.body.trimmingCharacters(in: .whitespacesAndNewlines).first == "<"
 	}
 
 	private static func jsonObject(_ text: String) -> [String: Any]? {
@@ -213,8 +214,8 @@ final class EntryTransportBook {
 }
 
 /// The two-protocol send of one entry: plain HTTP first when the entry allows it, https domain after.
-/// `timeout` is the budget of the whole send. Each protocol gets only the time left, and a protocol is not started
-/// when less than `minAttemptWindow` is left.
+/// `timeout` is the budget of the whole send. Each protocol gets only the time left, and a protocol is started whenever
+/// some budget is left. `minAttemptWindow` only sizes the connect cap of a plain connection that may still fall back.
 enum EntrySender {
 	static let minAttemptWindow: TimeInterval = 1.5
 
@@ -243,7 +244,7 @@ enum EntrySender {
 
 		if plainFirst {
 			let budget = left()
-			guard budget >= minAttemptWindow else {
+			guard budget > 0 else {
 				return finish(ok: false, status: 0, body: "", transport: .httpIp, failure: .notSent)
 			}
 			attempts += 1
@@ -271,7 +272,7 @@ enum EntrySender {
 		}
 
 		let budget = left()
-		guard budget >= minAttemptWindow else {
+		guard budget > 0 else {
 			return finish(ok: false, status: 0, body: "", transport: .httpsDomain, failure: lastFailure)
 		}
 		attempts += 1
