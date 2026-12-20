@@ -5542,12 +5542,12 @@ public enum BeamioConetChatModule {
 		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { logRefusedInbound(plaintext); return }
 		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
 		let hit = signedCallSignalHit(plaintext: plaintext)
-		// Judged before the admission, whose lookup drops a retained call that has expired.
-		let expiredOnly = refusedOnlyByExpiry(plaintext: plaintext, hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs)
 		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else {
-			// Refused as before: not stored, not shown, not handed over. A signal that only came too late is confirmed to the mailbox, which
+			// Refused as before: not stored, not shown, not handed over. An authentic signal that has expired is confirmed to the mailbox, which
 			// would otherwise send it again and again. Any other refused frame stays on the server.
-			if expiredOnly { confirmExpiredSignal(session: s, armorHash: armorHash, generation: gen) }
+			if isAuthenticExpiredSignal(plaintext: plaintext, hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) {
+				confirmExpiredSignal(session: s, armorHash: armorHash, generation: gen)
+			}
 			return
 		}
 		if let hit, (hit.object["type"] as? String) == "voice_call_offer_v1" {
@@ -5670,7 +5670,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
-	/// `VoiceV4InboundAdmission.admit`). Failure → whole frame dropped (no store / no reply; only `refusedOnlyByExpiry` is acked).
+	/// `VoiceV4InboundAdmission.admit`). Failure → whole frame dropped (no store / no reply; only `isAuthenticExpiredSignal` is acked).
 	/// Same pure gate as unit tests (`BeamioVoiceV4InboundAdmission.admit`).
 	static func admitsVerifiedVoiceInbound(
 		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
@@ -5690,21 +5690,26 @@ public enum BeamioConetChatModule {
 		) == nil
 	}
 
-	/// True when the call signal of a verified frame is refused only because its signed `expiresAt` has passed: the envelope `from` is the
-	/// recovered signer (the sender checks of the call-control gate; `not_control` is its answer for an offer, ringing or reject that passed
-	/// them), and the admission would have taken the signal at its own `createdAt`. Nothing is recorded or handed over. Internal.
-	static func refusedOnlyByExpiry(
+	/// True when a verified frame is one authentic call signal that has expired. The envelope must carry a `signMessage` and name the recovered
+	/// signer, its signed `text` must be the signal object itself (not a text that holds one further down), and no unsigned field may hold a
+	/// call signal. The signal is then judged without any call state. Nothing is recorded or handed over. Internal.
+	static func isAuthenticExpiredSignal(
 		plaintext: String, hit: BeamioConetChatCallSignal.Hit?, recoveredFrom: String, recipientEoa: String, nowMs: Int64
 	) -> Bool {
-		guard let hit else { return false }
-		switch BeamioConetChatCallControl.judge(plaintext: plaintext, signer: recoveredFrom, hit: hit) {
-		case .deliver, .drop("not_control"):
-			return BeamioVoiceV4InboundAdmission.refusedOnlyByExpiry(
-				hit.object, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
-			)
-		case .drop:
-			return false
-		}
+		guard let hit, !recoveredFrom.isEmpty,
+		      var envelope = BeamioConetChatCallSignal.parseStrict(plaintext) as? [String: Any],
+		      let signMessage = envelope["signMessage"] as? String,
+		      !signMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+		      (envelope["from"] as? String)?.lowercased() == recoveredFrom.lowercased(),
+		      let text = envelope.removeValue(forKey: "text") as? String,
+		      let signed = BeamioConetChatCallSignal.parseStrict(text) as? [String: Any],
+		      (signed as NSDictionary).isEqual(to: hit.object),
+		      let unsigned = try? JSONSerialization.data(withJSONObject: envelope),
+		      BeamioConetChatCallSignal.hit(in: String(decoding: unsigned, as: UTF8.self)) == nil
+		else { return false }
+		return BeamioVoiceV4InboundAdmission.isAuthenticExpiredSignal(
+			hit.object, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
+		)
 	}
 
 	/// The call signal of the `text` string a verified envelope signs. Only `text` is read (the Android gate reads only `text`); a `message` is not,

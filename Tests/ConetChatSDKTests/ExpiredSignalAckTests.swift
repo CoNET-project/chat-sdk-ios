@@ -2,8 +2,9 @@ import Foundation
 import XCTest
 @testable import ConetChatSDK
 
-/// A verified call signal that is refused only because its signed `expiresAt` has passed is confirmed to the mailbox, and nothing else happens
-/// for it: it is not stored, not shown and not handed over, and the admission keeps its verdict. Every other refused frame is left on the server.
+/// A refused call signal that is authentic, well formed, addressed to this account and has expired is confirmed to the mailbox, whatever this
+/// device remembers of its call. Nothing else happens for it: it is not stored, not shown and not handed over, and the admission keeps its
+/// verdict. Every other refused frame is left on the server.
 /// The signals are the shared wire vectors. No network: the session has a route key but the wallet has no signer, so an attempted ack fails before
 /// any POST and is seen as one entry of the retry book.
 final class ExpiredSignalAckTests: XCTestCase {
@@ -95,8 +96,8 @@ final class ExpiredSignalAckTests: XCTestCase {
 		String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
 	}
 
-	private func envelope(_ body: [String: Any], from: String) throws -> String {
-		try compact(["timestamp": 1, "text": try compact(body), "from": from, "signMessage": "0x00"] as [String: Any])
+	private func envelope(_ body: [String: Any], from: String, _ changes: [String: Any?] = [:]) throws -> String {
+		try compact(changed(["timestamp": 1, "text": try compact(body), "from": from, "signMessage": "0x00"], changes))
 	}
 
 	private func session(_ eoa: String, route: String? = nil) -> BeamioConetChatModule.Session {
@@ -115,13 +116,13 @@ final class ExpiredSignalAckTests: XCTestCase {
 	/// Routes one frame whose outer signature recovered `signer`, and waits for its effects.
 	@discardableResult
 	private func route(
-		_ body: [String: Any], signer: String, local: String, nowMs: Int64, envelopeFrom: String? = nil, routeKey key: String? = nil,
-		hash: String? = nil
+		_ body: [String: Any], signer: String, local: String, nowMs: Int64, envelopeFrom: String? = nil, envelopeChanges: [String: Any?] = [:],
+		routeKey key: String? = nil, hash: String? = nil
 	) throws -> String {
 		let hash = hash ?? nextHash()
 		BeamioConetChatModule.InboundRouter.live.routeVerifiedFrame(
-			session: session(local, route: key), plaintext: try envelope(body, from: envelopeFrom ?? signer), from: signer, armorHash: hash,
-			armor: armor, viaDomain: "d", generation: BeamioInboxIO.generation, nowMs: nowMs
+			session: session(local, route: key), plaintext: try envelope(body, from: envelopeFrom ?? signer, envelopeChanges), from: signer,
+			armorHash: hash, armor: armor, viaDomain: "d", generation: BeamioInboxIO.generation, nowMs: nowMs
 		)
 		settle()
 		return hash
@@ -148,7 +149,7 @@ final class ExpiredSignalAckTests: XCTestCase {
 		XCTAssertEqual(BeamioConetChatCallLedger.state(key), BeamioConetChatCallLedger.State.none, "\(label): the call ledger is untouched")
 	}
 
-	// MARK: - confirmed: refused only by expiry
+	// MARK: - confirmed: authentic and expired
 
 	func testAnExpiredOfferIsAckedAndNothingElse() throws {
 		let late = ms(offer, "expiresAt") + 1
@@ -164,33 +165,67 @@ final class ExpiredSignalAckTests: XCTestCase {
 		)
 	}
 
-	func testExpiredControlsOfTheRetainedCallAreAckedAndNothingElse() throws {
-		for id in controls {
+	/// A cold start: the device remembers no call at all.
+	func testExpiredControlsAndAcceptsAreAckedWithoutARetainedCall() throws {
+		for id in controls + ["positive_accept_in_window"] {
 			let body = try signal(id)
 			let late = ms(body, "expiresAt") + 1
-			retainCall()
 			let hash = try route(body, signer: callee, local: caller, nowMs: late)
 			XCTAssertEqual(ackAttempts(hash), 1, "\(id): confirmed to the mailbox")
 			assertNothingHandedOver(hash, id)
-			retainCall()
+			XCTAssertNil(
+				BeamioVoiceV4CallStage.peer(callId: body["callId"] as? String ?? "", sessionId: body["sessionId"] as? String ?? ""),
+				"\(id): no call is retained for it"
+			)
 			XCTAssertEqual(
-				BeamioVoiceV4InboundAdmission.admit(body, outerFrom: callee, localEoa: caller, nowMs: late), "session", "\(id): the verdict is unchanged"
+				BeamioVoiceV4InboundAdmission.admit(body, outerFrom: callee, localEoa: caller, nowMs: late),
+				id == "positive_accept_in_window" ? "time" : "session", "\(id): the verdict is unchanged"
 			)
 		}
 	}
 
-	/// A control that expires before its offer, and the end of an answered call: both verdicts stay `time`.
-	func testAnExpiredControlOfALiveCallIsAcked() throws {
-		for (id, active) in [("reject_control_expired", false), ("end_after_active_expired", true)] {
+	/// What the device remembers of the call plays no part. The admission refuses all of these, and its verdict is not asked.
+	func testExpiredControlsAreAckedWhateverTheRetainedCallSays() throws {
+		let states: [(String, () -> Void)] = [
+			("retained", { self.retainCall() }),
+			("ended", {
+				self.retainCall()
+				BeamioVoiceV4CallStage.markEnded(callId: self.offer["callId"] as? String ?? "", sessionId: self.offer["sessionId"] as? String ?? "")
+			}),
+			("answered", { self.retainCall(); self.markActive() }),
+			("of another account", { self.retainCall(owner: self.stranger) }),
+			("with no other party recorded", { self.retainCall(peer: "") }),
+			("with another party recorded", { self.retainCall(peer: self.stranger) }),
+		]
+		for id in controls {
+			let body = try signal(id)
+			for (label, setUp) in states {
+				BeamioVoiceV4CallStage.clear()
+				setUp()
+				let hash = try route(body, signer: callee, local: caller, nowMs: ms(body, "expiresAt") + 1)
+				XCTAssertEqual(ackAttempts(hash), 1, "\(id), call \(label)")
+				assertNothingHandedOver(hash, "\(id), call \(label)")
+			}
+		}
+	}
+
+	/// The control expires before its call: the retained call and its stage stay as they were, and so do the verdicts.
+	func testAnExpiredControlOfALiveCallIsAckedAndTheCallIsKept() throws {
+		let callId = try XCTUnwrap(offer["callId"] as? String), sessionId = try XCTUnwrap(offer["sessionId"] as? String)
+		for (id, active, verdict) in [
+			("reject_control_expired", false, "time"), ("reject_control_expired", true, "not_preconnect"), ("end_after_active_expired", true, "time"),
+		] {
 			BeamioVoiceV4CallStage.clear()
 			retainCall()
 			if active { markActive() }
 			let body = try signal(id)
 			let late = ms(body, "expiresAt") + 1
-			XCTAssertEqual(BeamioVoiceV4InboundAdmission.admit(body, outerFrom: callee, localEoa: caller, nowMs: late), "time", id)
 			let hash = try route(body, signer: callee, local: caller, nowMs: late)
-			XCTAssertEqual(ackAttempts(hash), 1, id)
-			assertNothingHandedOver(hash, id)
+			XCTAssertEqual(ackAttempts(hash), 1, "\(id), \(verdict)")
+			assertNothingHandedOver(hash, "\(id), \(verdict)")
+			XCTAssertEqual(BeamioVoiceV4InboundAdmission.admit(body, outerFrom: callee, localEoa: caller, nowMs: late), verdict, id)
+			XCTAssertEqual(BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId), callee, "\(id): still retained")
+			XCTAssertEqual(BeamioVoiceV4CallStage.isPreconnect(callId: callId, sessionId: sessionId), !active, "\(id): same stage")
 		}
 	}
 
@@ -209,7 +244,8 @@ final class ExpiredSignalAckTests: XCTestCase {
 			("another recipient", offer, caller, stranger, nil),
 			("another signer", offer, stranger, callee, nil),
 			("envelope from is not the signer", offer, caller, callee, stranger),
-			("dated after its expiry", changed(offer, ["createdAt": late + 1, "timestamp": late + 1]), caller, callee, nil),
+			("dated after its expiry", changed(offer, ["createdAt": late, "timestamp": late]), caller, callee, nil),
+			("dated ahead of the clock", changed(offer, ["createdAt": late + 1, "timestamp": late + 1]), caller, callee, nil),
 			("no expiresAt", changed(offer, ["expiresAt": nil]), caller, callee, nil),
 			("expiresAt is text", changed(offer, ["expiresAt": "1"]), caller, callee, nil),
 		]
@@ -235,44 +271,92 @@ final class ExpiredSignalAckTests: XCTestCase {
 		}
 	}
 
-	func testARefusedExpiredControlWithoutAFullProofIsNotAcked() throws {
+	/// The call is retained in each of these, so nothing but the named fault stands against the signal.
+	func testAnExpiredControlWithAnyFaultIsNotAcked() throws {
 		for id in controls {
 			let body = try signal(id)
 			let late = ms(body, "expiresAt") + 1
-			func refused(_ label: String, _ frame: [String: Any], signer: String? = nil, envelopeFrom: String? = nil, setUp: () -> Void) throws {
+			let hasReason = body["reason"] != nil
+			let cases: [(String, [String: Any], String, String?)] = [
+				("inner from is not the signer", body, stranger, nil),
+				("envelope from is not the signer", body, callee, stranger),
+				("another recipient", changed(body, ["to": stranger]), callee, nil),
+				("proto 3", changed(body, ["proto": 3]), callee, nil),
+				("extra key", changed(body, ["extra": 1]), callee, nil),
+				("no sessionId", changed(body, ["sessionId": nil]), callee, nil),
+				("callId is not hex", changed(body, ["callId": String(repeating: "z", count: 32)]), callee, nil),
+				("a reason that is not allowed", changed(body, ["reason": hasReason ? "other" : "declined"]), callee, nil),
+				("no timestamp", changed(body, ["timestamp": nil]), callee, nil),
+				("a timestamp ahead of the clock", changed(body, ["timestamp": late + 1]), callee, nil),
+				("dated after its expiry", changed(body, ["createdAt": late]), callee, nil),
+				("dated ahead of the clock", changed(body, ["createdAt": late + 1]), callee, nil),
+				("createdAt is not a whole number", changed(body, ["createdAt": Double(ms(body, "createdAt")) + 0.5]), callee, nil),
+				("no expiresAt", changed(body, ["expiresAt": nil]), callee, nil),
+			]
+			for (label, frame, signer, envelopeFrom) in cases {
 				BeamioVoiceV4CallStage.clear()
-				setUp()
-				let hash = try route(frame, signer: signer ?? callee, local: caller, nowMs: late, envelopeFrom: envelopeFrom)
+				retainCall()
+				let hash = try route(frame, signer: signer, local: caller, nowMs: late, envelopeFrom: envelopeFrom)
 				XCTAssertEqual(ackAttempts(hash), 0, "\(id), \(label): left on the server")
 				assertNothingHandedOver(hash, "\(id), \(label)")
-			}
-			try refused("no retained call", body) {}
-			try refused("an ended call", body) {
-				retainCall()
-				BeamioVoiceV4CallStage.markEnded(callId: offer["callId"] as? String ?? "", sessionId: offer["sessionId"] as? String ?? "")
-			}
-			try refused("the call of another account", body) { retainCall(owner: stranger) }
-			try refused("no other party recorded", body) { retainCall(peer: "") }
-			try refused("a signer who is not the other party", changed(body, ["from": stranger]), signer: stranger) { retainCall() }
-			try refused("inner from is not the signer", body, signer: stranger) { retainCall() }
-			try refused("envelope from is not the signer", body, envelopeFrom: stranger) { retainCall() }
-			try refused("another sessionId", changed(body, ["sessionId": String(repeating: "c", count: 32)])) { retainCall() }
-			try refused("another recipient", changed(body, ["to": stranger])) { retainCall() }
-			try refused("proto 3", changed(body, ["proto": 3])) { retainCall() }
-			try refused("no timestamp", changed(body, ["timestamp": nil])) { retainCall() }
-			try refused("a timestamp ahead of the clock", changed(body, ["timestamp": late + 1])) { retainCall() }
-			if id != "positive_end_preconnect" {
-				try refused("after the answer", body) { retainCall(); markActive() }
 			}
 		}
 	}
 
-	func testAnExpiredAcceptIsNotAcked() throws {
-		retainCall()
+	func testAnExpiredAcceptWithAnyFaultIsNotAcked() throws {
 		let accept = try signal("positive_accept_in_window")
-		let hash = try route(accept, signer: callee, local: caller, nowMs: ms(accept, "expiresAt") + 1)
-		XCTAssertEqual(ackAttempts(hash), 0)
-		assertNothingHandedOver(hash, "expired accept")
+		let late = ms(accept, "expiresAt") + 1
+		let cases: [(String, [String: Any], String)] = [
+			("inner from is not the signer", accept, stranger),
+			("another recipient", changed(accept, ["to": stranger]), callee),
+			("proto 3", changed(accept, ["proto": 3]), callee),
+			("extra key", changed(accept, ["timestamp": 1]), callee),
+			("no video channel", changed(accept, ["eV": nil]), callee),
+			("malformed signature", changed(accept, ["sig": "0x00"]), callee),
+			("dated after its expiry", changed(accept, ["createdAt": late]), callee),
+			("dated ahead of the clock", changed(accept, ["createdAt": late + 1]), callee),
+		]
+		for (label, body, signer) in cases {
+			let hash = try route(body, signer: signer, local: caller, nowMs: late)
+			XCTAssertEqual(ackAttempts(hash), 0, "\(label): left on the server")
+			assertNothingHandedOver(hash, label)
+		}
+	}
+
+	/// Only the signed `text` is the signal, as a whole: a signal further down in it, or a second one in an unsigned field, proves nothing.
+	func testAnExpiredSignalInAnInconsistentEnvelopeIsNotAcked() throws {
+		var frames = [(offer, caller, callee)]
+		for id in controls + ["positive_accept_in_window"] { frames.append((try signal(id), callee, caller)) }
+		for (body, signer, local) in frames {
+			let type = body["type"] as? String ?? ""
+			let late = ms(body, "expiresAt") + 1
+			func proven(_ changes: [String: Any?], recovered: String? = nil) throws -> Bool {
+				let line = try envelope(body, from: signer, changes)
+				let hit = try XCTUnwrap(BeamioConetChatModule.signedCallSignalHit(plaintext: line), type)
+				return BeamioConetChatModule.isAuthenticExpiredSignal(
+					plaintext: line, hit: hit, recoveredFrom: recovered ?? signer, recipientEoa: local, nowMs: late
+				)
+			}
+			XCTAssertTrue(try proven([:]), "\(type): the intact envelope")
+			XCTAssertTrue(
+				try proven([:], recovered: "0x" + signer.dropFirst(2).uppercased()), "\(type): the recovered signer in another letter case"
+			)
+			XCTAssertTrue(try proven(["extra": ["a": 1]]), "\(type): an unsigned field without a signal")
+			let faults: [(String, [String: Any?])] = [
+				("a signal nested in the text", ["text": try compact(["note": body])]),
+				("a signal in a list", ["text": try compact([body])]),
+				("a signal in an unsigned field", ["extra": try signal("positive_end_preconnect")]),
+				("a blank signMessage", ["signMessage": " "]),
+				("no signMessage", ["signMessage": nil]),
+				("no envelope from", ["from": nil]),
+			]
+			for (label, changes) in faults {
+				XCTAssertFalse(try proven(changes), "\(type), \(label)")
+				let hash = try route(body, signer: signer, local: local, nowMs: late, envelopeChanges: changes)
+				XCTAssertEqual(ackAttempts(hash), 0, "\(type), \(label): left on the server")
+				assertNothingHandedOver(hash, "\(type), \(label)")
+			}
+		}
 	}
 
 	/// The outer signature did not verify (here it is missing): an expired offer that is valid in itself is still not confirmed.
@@ -306,18 +390,18 @@ final class ExpiredSignalAckTests: XCTestCase {
 		XCTAssertEqual(ackAttempts(hash), 0, "the ack in flight answers for this copy")
 	}
 
-	/// The proof itself records nothing: the retained call is still there for the admission, and an offer is not retained.
-	func testTheProofChangesNoCallState() throws {
+	/// The judgement itself records nothing: a retained call is still there for the admission, and an offer is not retained.
+	func testTheJudgementChangesNoCallState() throws {
 		let callId = try XCTUnwrap(offer["callId"] as? String), sessionId = try XCTUnwrap(offer["sessionId"] as? String)
 		let late = ms(offer, "expiresAt") + 1
-		XCTAssertTrue(BeamioVoiceV4InboundAdmission.refusedOnlyByExpiry(offer, outerFrom: caller, localEoa: callee, nowMs: late))
+		XCTAssertTrue(BeamioVoiceV4InboundAdmission.isAuthenticExpiredSignal(offer, outerFrom: caller, localEoa: callee, nowMs: late))
 		XCTAssertNil(BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId))
 		retainCall()
 		let end = try signal("positive_end_preconnect")
-		XCTAssertTrue(BeamioVoiceV4InboundAdmission.refusedOnlyByExpiry(end, outerFrom: callee, localEoa: caller, nowMs: late))
+		XCTAssertTrue(BeamioVoiceV4InboundAdmission.isAuthenticExpiredSignal(end, outerFrom: callee, localEoa: caller, nowMs: late))
 		XCTAssertEqual(BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId), callee)
 		XCTAssertFalse(
-			BeamioVoiceV4InboundAdmission.refusedOnlyByExpiry(end, outerFrom: callee, localEoa: caller, nowMs: ms(end, "expiresAt")),
+			BeamioVoiceV4InboundAdmission.isAuthenticExpiredSignal(end, outerFrom: callee, localEoa: caller, nowMs: ms(end, "expiresAt")),
 			"expiresAt itself is still valid"
 		)
 	}

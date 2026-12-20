@@ -36,32 +36,32 @@ public enum BeamioVoiceV4InboundAdmission {
 		}
 	}
 
-	/// The signals whose expired copy may be confirmed to the mailbox. An accept is not one of them.
-	private static let expiryConfirmableTypes: Set<String> = [
-		"voice_call_offer_v1", "voice_call_ringing_v1", "voice_call_reject_v1", "voice_call_timeout_v1", "voice_end_v1",
-	]
-
-	/// True when the signed `expiresAt` of this signal has passed and nothing else is wrong with it: the same gate, judged at the signal's own
-	/// `createdAt`, admits it. That gate also requires `createdAt` <= `expiresAt`, so an expired signal cannot be dated ahead of this clock;
-	/// its `timestamp` must not be either (the gate does not tie the one of a control to `createdAt`).
-	/// A control also needs its retained call to name the signer as the other party. The answer is a proof: whatever cannot be shown
-	/// (no retained call, an ended call, a malformed field) is false. It retains nothing and changes no verdict of `admit`.
-	/// Ask before `admit`: the lookup of `admit` drops a retained call whose offer has expired.
-	static func refusedOnlyByExpiry(
+	/// True when this call signal is authentic, well formed, addressed to this account and has definitely expired:
+	/// `createdAt` <= `expiresAt` < `nowMs`, with no time ahead of the clock. `outerFrom` is the recovered signer of the envelope.
+	/// Separate from `admit` and without any call state: whether the call is retained, ended or answered, and who its other party is, play no
+	/// part, so a cold start judges as a running app does. The other checks run at the signal's own `createdAt`: an offer with its wire,
+	/// channel and signature checks, an accept with its shape, a control with its closed set, ids, recipient and reason.
+	static func isAuthenticExpiredSignal(
 		_ body: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
 	) -> Bool {
-		guard let type = body["type"] as? String, expiryConfirmableTypes.contains(type),
-		      let createdAt = int64(body["createdAt"]), let expiresAt = int64(body["expiresAt"]), nowMs > expiresAt,
-		      let timestamp = int64(body["timestamp"]), timestamp <= nowMs
+		guard let createdAt = int64(body["createdAt"]), let expiresAt = int64(body["expiresAt"]),
+		      createdAt <= expiresAt, expiresAt < nowMs
 		else { return false }
-		if type == "voice_call_offer_v1" {
+		switch body["type"] as? String {
+		case "voice_call_offer_v1":
+			// These checks also tie `timestamp` to `createdAt`.
 			return offerFailureCode(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil
+		case "voice_call_accept_v1":
+			return admitAccept(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil
+		case "voice_call_reject_v1", "voice_call_ringing_v1", "voice_call_timeout_v1", "voice_end_v1":
+			// The inner `from` is the lower-case address, as Android `shapeValid` requires.
+			guard let timestamp = int64(body["timestamp"]), timestamp <= nowMs,
+			      (body["from"] as? String) == outerFrom.lowercased()
+			else { return false }
+			return BeamioVoiceV4.preconnectControlValid(body, authenticatedFrom: outerFrom, localEoa: localEoa, nowMs: createdAt)
+		default:
+			return false
 		}
-		guard admitControl(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil,
-		      let callId = body["callId"] as? String, let sessionId = body["sessionId"] as? String,
-		      let peer = BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId), !peer.isEmpty
-		else { return false }
-		return peer.caseInsensitiveCompare(outerFrom) == .orderedSame
 	}
 
 	/// The checks of an inbound offer. Pure: nothing is retained here.
