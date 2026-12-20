@@ -42,7 +42,8 @@ public enum BeamioVoiceV4InboundAdmission {
 	]
 
 	/// True when the signed `expiresAt` of this signal has passed and nothing else is wrong with it: the same gate, judged at the signal's own
-	/// `createdAt`, admits it. That gate also requires `createdAt` <= `expiresAt`, so an expired signal cannot be dated ahead of this clock.
+	/// `createdAt`, admits it. That gate also requires `createdAt` <= `expiresAt`, so an expired signal cannot be dated ahead of this clock;
+	/// its `timestamp` must not be either (the gate does not tie the one of a control to `createdAt`).
 	/// A control also needs its retained call to name the signer as the other party. The answer is a proof: whatever cannot be shown
 	/// (no retained call, an ended call, a malformed field) is false. It retains nothing and changes no verdict of `admit`.
 	/// Ask before `admit`: the lookup of `admit` drops a retained call whose offer has expired.
@@ -50,7 +51,8 @@ public enum BeamioVoiceV4InboundAdmission {
 		_ body: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
 	) -> Bool {
 		guard let type = body["type"] as? String, expiryConfirmableTypes.contains(type),
-		      let createdAt = int64(body["createdAt"]), let expiresAt = int64(body["expiresAt"]), nowMs > expiresAt
+		      let createdAt = int64(body["createdAt"]), let expiresAt = int64(body["expiresAt"]), nowMs > expiresAt,
+		      let timestamp = int64(body["timestamp"]), timestamp <= nowMs
 		else { return false }
 		if type == "voice_call_offer_v1" {
 			return offerFailureCode(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil

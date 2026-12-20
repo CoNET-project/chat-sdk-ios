@@ -260,6 +260,7 @@ final class ExpiredSignalAckTests: XCTestCase {
 			try refused("another recipient", changed(body, ["to": stranger])) { retainCall() }
 			try refused("proto 3", changed(body, ["proto": 3])) { retainCall() }
 			try refused("no timestamp", changed(body, ["timestamp": nil])) { retainCall() }
+			try refused("a timestamp ahead of the clock", changed(body, ["timestamp": late + 1])) { retainCall() }
 			if id != "positive_end_preconnect" {
 				try refused("after the answer", body) { retainCall(); markActive() }
 			}
@@ -277,7 +278,7 @@ final class ExpiredSignalAckTests: XCTestCase {
 	/// The outer signature did not verify (here it is missing): an expired offer that is valid in itself is still not confirmed.
 	func testAnExpiredOfferWithoutAVerifiedEnvelopeIsNotAcked() throws {
 		BeamioConetChatModule.setNativeGateForTests(account: callee, sessionReady: true)
-		let s = try XCTUnwrap(BeamioConetChatModule.testCurrentSession())
+		let s = try XCTUnwrap(BeamioConetChatModule.currentSessionForTests())
 		s.ownRouteArmoredPublicKey = routeKey
 		let hash = nextHash()
 		let line = try compact(["timestamp": 1, "text": try compact(offer), "from": caller] as [String: Any])
