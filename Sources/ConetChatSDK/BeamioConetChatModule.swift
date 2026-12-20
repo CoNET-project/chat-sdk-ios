@@ -5542,7 +5542,14 @@ public enum BeamioConetChatModule {
 		guard !BeamioVoiceMailboxGuard.refusesChatText(plaintext) else { logRefusedInbound(plaintext); return }
 		// One parse of the signed text. The hit that admission judges is the hit that is handed over.
 		let hit = signedCallSignalHit(plaintext: plaintext)
-		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else { return }
+		// Judged before the admission, whose lookup drops a retained call that has expired.
+		let expiredOnly = refusedOnlyByExpiry(plaintext: plaintext, hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs)
+		guard admitsVerifiedVoiceInbound(hit: hit, recoveredFrom: from, recipientEoa: s.eoa, nowMs: nowMs) else {
+			// Refused as before: not stored, not shown, not handed over. A signal that only came too late is confirmed to the mailbox, which
+			// would otherwise send it again and again. Any other refused frame stays on the server.
+			if expiredOnly { confirmExpiredSignal(session: s, armorHash: armorHash, generation: gen) }
+			return
+		}
 		if let hit, (hit.object["type"] as? String) == "voice_call_offer_v1" {
 			// Busy first: an offer that comes while another call is unfinished is silent. It is judged for no key and writes no mismatch note.
 			// Any other admitted offer is judged before the page sees it: only a passing verdict is handed over.
@@ -5663,7 +5670,7 @@ public enum BeamioConetChatModule {
 	}
 
 	/// After the outer envelope verifies: admit by voice kind (protocol §5A / Android
-	/// `VoiceV4InboundAdmission.admit`). Failure → whole frame dropped (no store / no reply).
+	/// `VoiceV4InboundAdmission.admit`). Failure → whole frame dropped (no store / no reply; only `refusedOnlyByExpiry` is acked).
 	/// Same pure gate as unit tests (`BeamioVoiceV4InboundAdmission.admit`).
 	static func admitsVerifiedVoiceInbound(
 		plaintext: String, recoveredFrom: String, recipientEoa: String, nowMs: Int64
@@ -5681,6 +5688,23 @@ public enum BeamioConetChatModule {
 		return BeamioVoiceV4InboundAdmission.admit(
 			hit.object, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
 		) == nil
+	}
+
+	/// True when the call signal of a verified frame is refused only because its signed `expiresAt` has passed: the envelope `from` is the
+	/// recovered signer (the sender checks of the call-control gate; `not_control` is its answer for an offer, ringing or reject that passed
+	/// them), and the admission would have taken the signal at its own `createdAt`. Nothing is recorded or handed over. Internal.
+	static func refusedOnlyByExpiry(
+		plaintext: String, hit: BeamioConetChatCallSignal.Hit?, recoveredFrom: String, recipientEoa: String, nowMs: Int64
+	) -> Bool {
+		guard let hit else { return false }
+		switch BeamioConetChatCallControl.judge(plaintext: plaintext, signer: recoveredFrom, hit: hit) {
+		case .deliver, .drop("not_control"):
+			return BeamioVoiceV4InboundAdmission.refusedOnlyByExpiry(
+				hit.object, outerFrom: recoveredFrom, localEoa: recipientEoa, nowMs: nowMs
+			)
+		case .drop:
+			return false
+		}
 	}
 
 	/// The call signal of the `text` string a verified envelope signs. Only `text` is read (the Android gate reads only `text`); a `message` is not,
@@ -6027,6 +6051,13 @@ public enum BeamioConetChatModule {
 				if retryOnFailure { scheduleGossipRetry(session: session, armorHash: armorHash, advance: !immediate, generation: gen) }
 			}
 		}
+	}
+
+	/// The mailbox ack of an expired call signal that was refused and not stored. The same send as any ack: one in flight per armorHash, the same
+	/// retry. Without an armorHash or a route key nothing is sent or queued, and the mailbox sends the frame again.
+	private static func confirmExpiredSignal(session: Session, armorHash: String, generation gen: Int) {
+		guard !armorHash.isEmpty, session.ownRouteArmoredPublicKey.contains("BEGIN PGP PUBLIC KEY") else { return }
+		postGossipAck(session: session, armorHash: armorHash, generation: gen)
 	}
 
 	private static func jsonBody(_ text: String) -> Any? {

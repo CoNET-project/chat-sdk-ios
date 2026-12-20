@@ -36,14 +36,47 @@ public enum BeamioVoiceV4InboundAdmission {
 		}
 	}
 
-	private static func admitOffer(
+	/// The signals whose expired copy may be confirmed to the mailbox. An accept is not one of them.
+	private static let expiryConfirmableTypes: Set<String> = [
+		"voice_call_offer_v1", "voice_call_ringing_v1", "voice_call_reject_v1", "voice_call_timeout_v1", "voice_end_v1",
+	]
+
+	/// True when the signed `expiresAt` of this signal has passed and nothing else is wrong with it: the same gate, judged at the signal's own
+	/// `createdAt`, admits it. That gate also requires `createdAt` <= `expiresAt`, so an expired signal cannot be dated ahead of this clock.
+	/// A control also needs its retained call to name the signer as the other party. The answer is a proof: whatever cannot be shown
+	/// (no retained call, an ended call, a malformed field) is false. It retains nothing and changes no verdict of `admit`.
+	/// Ask before `admit`: the lookup of `admit` drops a retained call whose offer has expired.
+	static func refusedOnlyByExpiry(
+		_ body: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
+	) -> Bool {
+		guard let type = body["type"] as? String, expiryConfirmableTypes.contains(type),
+		      let createdAt = int64(body["createdAt"]), let expiresAt = int64(body["expiresAt"]), nowMs > expiresAt
+		else { return false }
+		if type == "voice_call_offer_v1" {
+			return offerFailureCode(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil
+		}
+		guard admitControl(body, outerFrom: outerFrom, localEoa: localEoa, nowMs: createdAt) == nil,
+		      let callId = body["callId"] as? String, let sessionId = body["sessionId"] as? String,
+		      let peer = BeamioVoiceV4CallStage.peer(callId: callId, sessionId: sessionId), !peer.isEmpty
+		else { return false }
+		return peer.caseInsensitiveCompare(outerFrom) == .orderedSame
+	}
+
+	/// The checks of an inbound offer. Pure: nothing is retained here.
+	private static func offerFailureCode(
 		_ offer: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
 	) -> String? {
 		guard let claimed = offer["from"] as? String,
 		      claimed.caseInsensitiveCompare(outerFrom) == .orderedSame
 		else { return "inner_from_mismatch" }
 		// Wire + closed set only. Infrastructure relay-key check runs after busy/key on a background queue.
-		if let err = BeamioVoiceV4.verifyOfferWireFailureCode(offer, recipient: localEoa, nowMs: nowMs) {
+		return BeamioVoiceV4.verifyOfferWireFailureCode(offer, recipient: localEoa, nowMs: nowMs)
+	}
+
+	private static func admitOffer(
+		_ offer: [String: Any], outerFrom: String, localEoa: String, nowMs: Int64
+	) -> String? {
+		if let err = offerFailureCode(offer, outerFrom: outerFrom, localEoa: localEoa, nowMs: nowMs) {
 			return err
 		}
 		if let callId = offer["callId"] as? String,
