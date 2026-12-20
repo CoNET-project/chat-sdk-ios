@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.10 (tag `v0.2.10`)
+
+- A call offer, ringing, reject, timeout, end or accept that is authentic and well formed but past its expiry is confirmed to the mailbox, so the sender's copy is not delivered again. The call signal itself stays refused: nothing is stored and nothing reaches the page. A signal that is still valid, not yet valid, or not proven is not confirmed.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.9.
+
 ## 0.2.9 (tag `v0.2.9`)
 
 - `chatFileUpload` accepts `kind` "voice" for a voice message or a single audio file. A voice upload runs in its own lane of `ChatFileDocument`, with its own tickets, reqId set and engine, apart from PDF and video. Hello declares `chat.voiceUpload.v1` right after `chat.fileUpload.v1`; it is recognition only, not a command.
