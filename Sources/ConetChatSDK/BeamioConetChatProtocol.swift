@@ -33,6 +33,8 @@ public enum BeamioConetChatProtocol {
 		ChatImageUpload.capability,
 		// Chat PDF and video upload (chatFileUpload), declared in the hello capability list.
 		ChatFileUpload.capability,
+		// Recognition of kind "voice" on chatFileUpload (a voice message). Declared right after chat.fileUpload.v1; not a command.
+		ChatFileUpload.voiceCapability,
 		"send.mailboxWrap",
 		"history.local.v1",
 		"history.page.v1",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.9 (tag `v0.2.9`)
+
+- `chatFileUpload` accepts `kind` "voice" for a voice message or a single audio file. A voice upload runs in its own lane of `ChatFileDocument`, with its own tickets, reqId set and engine, apart from PDF and video. Hello declares `chat.voiceUpload.v1` right after `chat.fileUpload.v1`; it is recognition only, not a command.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.8.
+
 ## 0.2.8 (tag `v0.2.8`)
 
 - A send starts each attempt while any of its time budget remains. A single media attempt with a budget under 1.5 seconds is sent, not refused before the first byte. The 1.5-second window still bounds the plain attempt of a send that may fall back to https.

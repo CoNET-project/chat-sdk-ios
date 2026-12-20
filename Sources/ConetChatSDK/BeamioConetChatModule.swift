@@ -834,10 +834,10 @@ public enum BeamioConetChatModule {
 		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document)
 	}
 
-	/// The file command (chatFileUpload: chat PDF and video only). It holds its own document, so its tickets and reqId dedupe are separate from the image ones.
+	/// The file command (chatFileUpload: chat PDF, video and voice). It holds its own document, so its tickets and reqId dedupe are separate from the image ones; a voice body takes the voice lane of that document.
 	public static func handleFileUpload(_ body:[String:Any], document:ChatFileDocument, emit:@escaping WebEmit) {
 		guard body["type"] as? String == ChatFileUpload.name else {return}
-		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document.document)
+		dispatchCommand(body, emit:emit, restoreReply:emit, dependencies:.live, imageDocument:document.lane(for: body))
 	}
 
 	private static func dispatchCommand(_ body: [String: Any], emit: @escaping WebEmit, restoreReply: @escaping WebEmit,

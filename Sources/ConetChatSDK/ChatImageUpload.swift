@@ -13,8 +13,13 @@ final class ChatImageUpload {
  struct Wire {
   let name: String
   let kindRequired: Bool
-  static let image = Wire(name: ChatImageUpload.name, kindRequired: false)
-  static let file = Wire(name: ChatFileUpload.name, kindRequired: true)
+  /// The `kind` values this wire accepts. The image wire takes none, since it has no kind field.
+  let kinds: Set<String>
+  static let image = Wire(name: ChatImageUpload.name, kindRequired: false, kinds: [])
+  /// The pdf and video lane of the file command.
+  static let file = Wire(name: ChatFileUpload.name, kindRequired: true, kinds: ChatFileUpload.kinds.subtracting([ChatFileUpload.voiceKind]))
+  /// The voice lane of the file command: the same wire, accepting only kind "voice".
+  static let voiceFile = Wire(name: ChatFileUpload.name, kindRequired: true, kinds: ChatFileUpload.kinds.intersection([ChatFileUpload.voiceKind]))
   var common: Set<String> { kindRequired ? ChatImageUpload.commonKeys.union(["kind"]) : ChatImageUpload.commonKeys }
   var chunk: Set<String> { common.union(["offset", "data"]) }
   var ticketKeys: [String] { kindRequired ? ["owner", "peer", "digest", "uploadId", "kind"] : ["owner", "peer", "digest", "uploadId"] }
@@ -74,7 +79,7 @@ final class ChatImageUpload {
   guard Set(body.keys) == (op == "chunk" ? wire.chunk : wire.common), (body["type"] as? String) == wire.name else { throw Failure.invalid }
   var kind: String? = nil
   if wire.kindRequired {
-   guard let k = body["kind"] as? String, ChatFileUpload.kinds.contains(k) else { throw Failure.invalid }
+   guard let k = body["kind"] as? String, wire.kinds.contains(k) else { throw Failure.invalid }
    kind = k
   }
   guard Self.integer(body["reqId"], 1...Self.maxSafeInt) != nil,
