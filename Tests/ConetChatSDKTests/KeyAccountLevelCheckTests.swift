@@ -72,7 +72,8 @@ final class KeyAccountLevelCheckTests: XCTestCase {
 		let savedVault = BeamioPasscodeSession.shared.vault
 		BeamioPasscodeSession.shared.vault = nil
 		defer { BeamioPasscodeSession.shared.vault = savedVault }
-		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .noPasscode, "no passcode record: no UI gate")
+		// H38 §5: a bare key record with no explicit no-passcode record is not proven passcode-less. The old default (no vault = NO_PASSCODE) is abolished: UNKNOWN, not signed behind a gate.
+		XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .unknown, "no explicit record: not proven passcode-less (H38 §5)")
 	}
 
 	func testAKeyNamedForAnotherAccountRefusesSigning() {

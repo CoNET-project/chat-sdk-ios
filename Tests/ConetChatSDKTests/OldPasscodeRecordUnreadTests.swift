@@ -76,7 +76,8 @@ final class OldPasscodeRecordUnreadTests: SecurityFakeTestCase {
 		XCTAssertEqual(before, original)
 		XCTAssertNil(BeamioPasscodeSession.shared.vault)
 			// The premise of this case, pinned: with no vault the preset passcode record does not lock the account.
-			XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .noPasscode, "the preset record does not lock the account")
+			// H38 §5: with no vault and no persisted standing the account is UNKNOWN (the old NO_PASSCODE default is abolished). The preset record neither locks it nor confirms no passcode.
+			XCTAssertEqual(BeamioPasscodeSession.shared.appState(eoa: eoa), .unknown, "the preset record neither locks the account nor confirms no passcode (H38 §5)")
 
 		let phraseAnswer = BeamioPwaWalletSync.answer(
 			["type": "pwaWalletSync", "reqId": 7411, "seq": 1, "eoa": eoa, "phrase": phrase, "trustedOrigin": true],
