@@ -1,5 +1,9 @@
 import Foundation
 import Network
+import os
+
+/// System log of the entry pool. Events carry counts and enumerations only.
+private let entryLog = OSLog(subsystem: "com.beamio.chat-sdk", category: "entry")
 
 /// Transport state and the two-protocol send of the roster entry pool.
 /// Internal to the SDK. The public surface is in BeamioEntryPool.swift.
@@ -70,8 +74,9 @@ struct EntryAttemptReport: Equatable {
 	var ok: Bool
 	var latencyMs: Int?
 	var failureKind: EntryFailureKind?
-	/// The attempt was one media frame (`singleAttempt`). Its uncertain (timed out) failure is not an entry verdict.
-	var singleAttempt: Bool = false
+	/// The attempt was one media frame: a single attempt within `EntrySender.mediaFrameBudget`. Its uncertain (timed out)
+	/// failure is not an entry verdict. A single attempt with a longer budget is not a media frame.
+	var mediaFrame: Bool = false
 }
 
 /// Result of sending one request to one entry through the two protocols.
@@ -193,10 +198,10 @@ final class EntryTransportBook {
 		confirmed[ip] = now
 		confirmed = confirmed.filter { $0.value.addingTimeInterval(Self.degradeTTL) > now }
 		if confirmed.count >= Self.globalDistinctNodes {
-			// Logged on the edge only: when the global window was not already open. Counts and enumerations, no address.
+			// Logged on the edge only: when the global window was not already open. Counts only, no address or domain.
 			let alreadyOpen = globalUntil.map { $0 > now } ?? false
 			if !alreadyOpen {
-				NSLog("[BeamioEntry] entry_global_degrade trigger=plain_confirmed count=%ld ttl=%ld", confirmed.count, Int(Self.degradeTTL))
+				os_log(.default, log: entryLog, "entry_global_degrade count=%{public}ld ttl=%{public}ld", confirmed.count, Int(Self.degradeTTL))
 			}
 			globalUntil = now.addingTimeInterval(Self.degradeTTL)
 		}
@@ -239,6 +244,8 @@ final class EntryTransportBook {
 /// some budget is left. `minAttemptWindow` only sizes the connect cap of a plain connection that may still fall back.
 enum EntrySender {
 	static let minAttemptWindow: TimeInterval = 1.5
+	/// The largest budget of a media frame. A single attempt with a longer budget is a one-shot request, not a media frame.
+	static let mediaFrameBudget: TimeInterval = 1.0
 
 	/// `node.ip` is used for the plain attempt only when it is a public IPv4 address; IPv6 and empty go to https only.
 	static func send(
@@ -257,11 +264,13 @@ enum EntrySender {
 		var lastFailure: EntryFailureKind = .notSent
 		let started = deps.clock()
 		func left() -> TimeInterval { timeout - deps.clock().timeIntervalSince(started) }
+		// Media frame: one attempt, short budget. Both conditions are needed.
+		let mediaFrame = singleAttempt && timeout <= EntrySender.mediaFrameBudget
 
 		func finish(ok: Bool, status: Int, body text: String, transport: EntryTransport, failure: EntryFailureKind?) -> EntrySendOutcome {
 			let marked = reports.map { report -> EntryAttemptReport in
 				var report = report
-				report.singleAttempt = singleAttempt
+				report.mediaFrame = mediaFrame
 				return report
 			}
 			return EntrySendOutcome(ok: ok, status: status, body: text, transport: transport, failure: failure,

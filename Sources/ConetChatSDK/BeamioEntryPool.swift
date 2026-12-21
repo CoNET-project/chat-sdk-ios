@@ -413,10 +413,10 @@ public final class BeamioEntryPool {
 		             latencyMs: report.latencyMs, failureKind: report.failureKind)
 	}
 
-	/// Records one attempt the sender reported, with its media-frame mark (`EntryAttemptReport.singleAttempt`).
+	/// Records one attempt the sender reported, with its media-frame mark (`EntryAttemptReport.mediaFrame`).
 	func reportAttempt(_ report: EntryAttemptReport) {
 		applyOutcome(domain: report.domain, transport: report.transport, ok: report.ok,
-		             latencyMs: report.latencyMs, failureKind: report.failureKind, singleAttempt: report.singleAttempt)
+		             latencyMs: report.latencyMs, failureKind: report.failureKind, mediaFrame: report.mediaFrame)
 	}
 
 	/// IPs that answered a probe lately (within 90 s).
@@ -602,16 +602,16 @@ public final class BeamioEntryPool {
 	// MARK: - Outcomes
 
 	private func applyOutcome(
-		domain: String, transport: EntryTransport, ok: Bool, latencyMs: Int?, failureKind: EntryFailureKind?, singleAttempt: Bool = false
+		domain: String, transport: EntryTransport, ok: Bool, latencyMs: Int?, failureKind: EntryFailureKind?, mediaFrame: Bool = false
 	) {
 		guard let row = indexedRoster().byDomain[domain] else { return }
 		let now = deps.clock()
 		if !ok {
 			if failureKind == .businessError { return }
-			// One media frame that timed out (uncertain) is no verdict on the entry: no plain degrade, no pending plain mark
-			// that a later https success could count toward the global rule, and no 120 s removal. Interception, redirect and
-			// not-sent keep their rules, and so does every attempt that is not a single media frame.
-			let mediaTimeout = singleAttempt && failureKind == .uncertain
+			// One media frame (a single attempt within the media budget) that timed out (uncertain) is no verdict on the entry:
+			// no plain degrade, no pending plain mark that a later https success could count toward the global rule, and no
+			// 120 s removal. Interception, redirect and not-sent keep their rules, and so does every other attempt.
+			let mediaTimeout = mediaFrame && failureKind == .uncertain
 			switch transport {
 			case .httpIp:
 				if mediaTimeout { return }

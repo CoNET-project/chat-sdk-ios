@@ -909,4 +909,59 @@ final class EntryPoolWarmupTests: XCTestCase {
 		deliver(out, to: pool)
 		XCTAssertEqual(pool.transportFor(ip: "8.8.8.8"), .httpsDomain, "a non-media plain timeout degrades the entry for 120 s")
 	}
+
+	/// Control: `singleAttempt` with a one-shot budget (3 s) is not a media frame, so its plain timeout still degrades the entry.
+	func testSingleAttemptWithLongBudgetIsNotAMediaFrame() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.plainReplies["8.8.8.8"] = Self.timedOut
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: true, timeout: 3, deps: deps())
+		XCTAssertEqual(out.reports.first?.mediaFrame, false)
+		deliver(out, to: pool)
+		XCTAssertEqual(pool.transportFor(ip: "8.8.8.8"), .httpsDomain, "a 3 s single attempt is a one-shot request: it degrades as before")
+	}
+
+	/// Control: the same long-budget single attempt over https keeps the 120 s removal.
+	func testSingleAttemptWithLongBudgetHttpsTimeoutStillRemovesTheNode() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.tlsReplies["entry0"] = Self.timedOut
+		let out = EntrySender.send(node: mediaNode("8.8.8.8", 0, .httpsDomain), body: body, uncertainResend: true,
+		                           singleAttempt: true, timeout: 3, deps: deps())
+		deliver(out, to: pool)
+		clock.now = clock.now.addingTimeInterval(119)
+		XCTAssertTrue(pool.isUnavailable(ip: "8.8.8.8"), "still removed at 119 s")
+		clock.now = clock.now.addingTimeInterval(2)
+		XCTAssertFalse(pool.isUnavailable(ip: "8.8.8.8"), "back after 120 s")
+	}
+
+	/// Reselection after a silent reopen (8 s): a media-frame cooldown on one entry leaves an interception degrade of another
+	/// entry in force, so the reselected entry is still reached over https.
+	func testReselectAfterEightSecondsKeepsInterceptionDegrade() {
+		roster = [node("8.8.8.8", 0), node("8.8.4.4", 1)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		wire.plainReplies["8.8.4.4"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		// Entry 0: intercepted over plain HTTP (not a media frame): degraded to https for 120 s.
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200, "<html>portal</html>", type: "text/html")
+		wire.tlsReplies["entry0"] = Wire.answer(200)
+		let intercepted = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: false, timeout: 3, deps: deps())
+		XCTAssertEqual(intercepted.reports.first?.failureKind, .intercepted)
+		deliver(intercepted, to: pool)
+		// Entry 1: one media frame timed out over https: short cooldown.
+		wire.tlsReplies["entry1"] = Self.timedOut
+		let media = EntrySender.send(node: mediaNode("8.8.4.4", 1, .httpsDomain), body: body, uncertainResend: true,
+		                             singleAttempt: true, timeout: 1.0, deps: deps())
+		deliver(media, to: pool)
+		clock.now = clock.now.addingTimeInterval(8)
+		XCTAssertFalse(pool.isUnavailable(ip: "8.8.4.4"), "the media cooldown has ended at 8 s, so the entry is selectable")
+		XCTAssertFalse(pool.isUnavailable(ip: "8.8.8.8"), "the interception degrade is not a removal")
+		XCTAssertEqual(pool.transportFor(ip: "8.8.8.8"), .httpsDomain, "the intercepted entry still goes https after reselection")
+		XCTAssertEqual(pool.acquire(EntryAcquireRequest(excludeDomains: ["entry1"], liveProbe: false)).entry?.transport, .httpsDomain)
+	}
 }
