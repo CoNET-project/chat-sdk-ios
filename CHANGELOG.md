@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.11 (not yet tagged)
+
+- The X-19 framework is rebuilt with its DWARF kept (the build no longer strips with `-s -w`), so a crash in X-19 code can be symbolicated from a dSYM of the app. Its artifact is `X19.xcframework.zip` of release `v0.1.11`, pinned by `scripts/x19/X19.artifact.lock` and `Package.swift`. The release asset is not uploaded yet: this version cannot be resolved by SwiftPM until it is.
+- The public interface is unchanged. `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.10.
+
 ## 0.2.10 (tag `v0.2.10`)
 
 - A call offer, ringing, reject, timeout, end or accept that is authentic and well formed but past its expiry is confirmed to the mailbox, so the sender's copy is not delivered again. The call signal itself stays refused: nothing is stored and nothing reaches the page. A signal that is still valid, not yet valid, or not proven is not confirmed.

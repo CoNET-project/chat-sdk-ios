@@ -1,9 +1,10 @@
-# X-19 v6 lock (clean rebuild, 2026-11-23). Format: <sha256> <path inside X19.xcframework>
-# v6 is the same wrapper source and module set as v5 (Argon2IDKey, GenerateArmoredKey, PublicArmor, DecryptArmoredText), built with -trimpath, a neutral
-# work folder (/tmp/x19w), ZERO_AR_DATE=1 and a fixed framework version, so that the binaries hold no path of the build machine and two builds are
-# byte-identical (see build-x19-xcframework.sh and DELIVERY.md). v5 held build-machine paths and was withdrawn before publication.
-# The MANIFEST line is the SHA-256 of the sorted list of all files (see verify-x19-xcframework.sh).
-0dc30b95f6c550694ca3077e0bfe77d2ca4ad402d2a366b1343a64e6212e4b03  ios-arm64/X19.framework/X19
-b9b4d1062b477ea02f896d4f087c79645ecd0e81c23c7c47a2fb0d90fb71c12f  ios-arm64_x86_64-simulator/X19.framework/X19
+# X-19 v7 lock (2026-12-20, local build, not published). Format: <sha256> <path inside X19.xcframework>
+# v7 is the same wrapper source and module set as v6. The one build change: the gomobile bind keeps the DWARF
+# (-ldflags="-buildid=" instead of "-s -w -buildid="), so the device and simulator slices are larger and differ from v6.
+# Both slices are static archives (ar), which carry no LC_UUID; a dSYM cannot be made from them directly.
+# Other settings as v6: -trimpath, a neutral work folder (/tmp/x19w), ZERO_AR_DATE=1, a fixed framework version, and a sorted top Info.plist.
+# Two builds of the same inputs (2026-12-20) gave byte-identical frameworks. The MANIFEST line is the SHA-256 of the sorted list of all files (see verify-x19-xcframework.sh).
+10ba88e51c19a80ce12712a9ee8629a57bee3126439f2784986801c415403c42  ios-arm64/X19.framework/X19
+8fd6b073eed26a30a973de5786901fcd31dabd07800fcd8cef208299e2070eaf  ios-arm64_x86_64-simulator/X19.framework/X19
 2e8ab7755da63f6baaca7c91332197e83c8f94a90f53a2a6fb76a99bf2c786d1  Info.plist
-471394bdc56543fc36820bb67b916e01029c1e873d70e1ca007865628c768493  MANIFEST (15 files)
+f24dad982d859f11df2978350463cc2771a97dffd1e9fddb11ea9b365441c47a  MANIFEST (15 files)

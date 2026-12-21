@@ -9,7 +9,7 @@
 # The build runs in /tmp/x19w (a fixed, neutral folder; the build refuses if it exists), not in the repository. It does not use the network (GOPROXY=off unless X19_PROXY is set).
 # gomobile's go mod tidy also loads the test-only dependencies of the dependencies; a cache without them would stop it. The build therefore runs
 # `go mod tidy -e` through a small wrapper (it only adds -e; every other go command is unchanged). The compiled packages are the same.
-# Determinism: -trimpath; -ldflags "-s -w -buildid="; ZERO_AR_DATE=1 (no member dates in the archive); the framework version that gomobile derives
+# Determinism: -trimpath; -ldflags "-buildid=" (no -s -w: DWARF kept for the dSYM); ZERO_AR_DATE=1 (no member dates in the archive); the framework version that gomobile derives
 # from the build time is set to the fixed value 0.0.1; the slices of the top Info.plist are put in a fixed order (gomobile writes them in a changing
 # order). The Go build info keeps the module path and versions only.
 # Afterwards the output is checked against scripts/x19/X19.xcframework.sha256 (exit 1 on mismatch). A mismatch needs review; do not re-lock silently.
@@ -43,7 +43,7 @@ export CGO_LDFLAGS="-Wl,-no_uuid"
 export PATH="$work/shim:$work/bin:$(dirname "$X19_GO"):$PATH"
 (cd "$work/wrapper" && "$X19_GO" build -trimpath -o "$work/bin/gomobile" golang.org/x/mobile/cmd/gomobile \
   && "$X19_GO" build -trimpath -o "$work/bin/gobind" golang.org/x/mobile/cmd/gobind)
-(cd "$work/wrapper" && "$work/bin/gomobile" bind -target=ios -trimpath -ldflags="-s -w -buildid=" -o "$work/X19.xcframework" ./x19)
+(cd "$work/wrapper" && "$work/bin/gomobile" bind -target=ios -trimpath -ldflags="-buildid=" -o "$work/X19.xcframework" ./x19)
 # gomobile writes the build time (seconds) as the framework version: fixed value, so that two builds are byte-identical
 find "$work/X19.xcframework" -name Info.plist -path "*X19.framework/Info.plist" | while read -r p; do
   python3 -I -c 'import re,sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(re.sub(r"0\.0\.[0-9]{9,}","0.0.1",t))' "$p"
