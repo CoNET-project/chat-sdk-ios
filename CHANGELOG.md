@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.12 (tag `v0.2.12`)
+
+- A passcode standing is kept per account as `BeamioPasscodeStanding`: `confirmedNoPasscode`, `locked` or `unknown`. `BeamioPasscodeSession.persistedStanding(eoa:)` reports it, and `mayAcceptWithoutPage(eoa:)` is true only for `confirmedNoPasscode`. An absent vault no longer means "no passcode": an account without a readable confirmation is `unknown`. `locked` and `unknown` are never accepted without the page.
+- The public API gains `BeamioPasscodeStanding` (with its three cases), `persistedStanding(eoa:)` and `mayAcceptWithoutPage(eoa:)`. These six symbols are listed in `scripts/public-api-allowlist.json`.
+- `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.11. `Package.swift` still uses `X19.xcframework.zip` of `v0.2.11` (sha256 `e9680be3…`).
+
 ## 0.2.11 (tag `v0.2.11`)
 
 - The X-19 framework is rebuilt with its DWARF kept (the build no longer strips with `-s -w`), so a crash in X-19 code can be symbolicated from a dSYM of the app. The framework is now a static library (`libX19.a` with `Headers/` and a module map, `LibraryPath` in `Info.plist`), so Xcode embeds no `X19.framework` and injects no stub into the app. Its artifact is `X19.xcframework.zip` of release `v0.2.11`, pinned by `scripts/x19/X19.artifact.lock` and `Package.swift`.
