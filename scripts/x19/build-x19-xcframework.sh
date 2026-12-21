@@ -48,7 +48,7 @@ export PATH="$work/shim:$work/bin:$(dirname "$X19_GO"):$PATH"
 find "$work/X19.xcframework" -name Info.plist -path "*X19.framework/Info.plist" | while read -r p; do
   python3 -I -c 'import re,sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(re.sub(r"0\.0\.[0-9]{9,}","0.0.1",t))' "$p"
 done
-# Static-library form (X-19 v8, approved 2026-12-20 B1): each slice's framework binary is a static archive (ar). It is written as libX19.a with
+# Static-library form (X-19 v8): each slice's framework binary is a static archive (ar). It is written as libX19.a with
 # Headers/ and a module map, and xcodebuild writes the top Info.plist with LibraryPath libX19.a (no X19.framework is embedded any more, so no
 # stub binary is injected by Xcode into the app). The header set is fixed: a gomobile change of the set stops the build here.
 for slice in ios-arm64 ios-arm64_x86_64-simulator; do

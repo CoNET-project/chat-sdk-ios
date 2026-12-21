@@ -1,4 +1,4 @@
-# X-19 v8 lock (2026-12-20, B1 static-library form, local build, not published). Format: <sha256> <path inside X19.xcframework>
+# X-19 v8 lock (2026-12-20, static-library form, local build). Format: <sha256> <path inside X19.xcframework>
 # v8 keeps the v7 wrapper source, module set and gomobile flags (-ldflags="-buildid=", DWARF kept). The change: each slice is libX19.a (a static archive) with Headers/ and module.modulemap,
 # and the top Info.plist uses LibraryPath libX19.a. No X19.framework is embedded any more, so Xcode injects no stub binary. The libX19.a bytes equal the v7 archives.
 # Other settings as v7: -trimpath, a neutral work folder (/tmp/x19w), ZERO_AR_DATE=1, a fixed framework version, a sorted top Info.plist.

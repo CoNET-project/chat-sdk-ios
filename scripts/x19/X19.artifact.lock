@@ -2,8 +2,8 @@
 # Package.swift reads artifactURL and artifactSHA256 from this file. SwiftPM checks the zip's SHA-256 when it fetches
 # the binary target and refuses the build on a mismatch. The per-file lock is scripts/x19/X19.xcframework.sha256.
 #
-# artifactURL is the GitHub Release asset of v0.1.11 in this repository (not yet uploaded: a local commit only) (the project owner decided the hosting). SwiftPM fetches it over
+# artifactURL is the GitHub Release asset of v0.2.11 in this repository (the project owner decided the hosting). SwiftPM fetches it over
 # https and checks artifactSHA256. There is no local-path fallback: every build fetches this URL.
 artifactName=X19.xcframework.zip
-artifactURL=https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.1.11/X19.xcframework.zip
+artifactURL=https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.2.11/X19.xcframework.zip
 artifactSHA256=e9680be3b61c8c2a9df0a9681b88f936a17e0f166f67636243b03fbfd41e7d22

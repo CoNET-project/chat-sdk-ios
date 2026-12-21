@@ -8,7 +8,7 @@ import Foundation
 // These two values are copied from scripts/x19/X19.artifact.lock. They are literals here, not read from the file, because
 // SwiftPM caches the manifest evaluation by manifest content: a lock change would otherwise be ignored. The check script
 // scripts/x19/verify-x19-artifact-lock.sh fails when they differ from the lock. Change both in the same commit.
-let x19Url = "https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.1.11/X19.xcframework.zip"
+let x19Url = "https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.2.11/X19.xcframework.zip"
 let x19Sha = "e9680be3b61c8c2a9df0a9681b88f936a17e0f166f67636243b03fbfd41e7d22"
 
 var sdkDependencies: [Target.Dependency] = [
