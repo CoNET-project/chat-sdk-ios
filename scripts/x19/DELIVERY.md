@@ -7,7 +7,7 @@ The native OpenPGP framework `X19.xcframework` is **not in git**. The SDK and th
 | File | Role |
 |---|---|
 | `X19.artifact.lock` | The reviewed lock: `artifactURL` (the https release asset) and `artifactSHA256` (the zip). |
-| `X19.xcframework.sha256` | The per-file lock (v4) of the framework inside the zip, plus the MANIFEST. |
+| `X19.xcframework.sha256` | The per-file lock (v8) of the static-library form inside the zip (`libX19.a` per slice, `Headers/`, `module.modulemap`), plus the MANIFEST. |
 | `Package.swift` (`x19Url`, `x19Sha`) | Copies of the two artifact values. Literals on purpose: SwiftPM caches manifest evaluation by content. |
 | `verify-x19-artifact-lock.sh` | Fails if `Package.swift` and the lock differ. Run before each commit and in CI. |
 | `make-x19-artifact.sh` | Packs a verified framework into the zip, outside the repo. Does not upload. |

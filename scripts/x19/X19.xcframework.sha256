@@ -1,10 +1,19 @@
-# X-19 v7 lock (2026-12-20, local build, not published). Format: <sha256> <path inside X19.xcframework>
-# v7 is the same wrapper source and module set as v6. The one build change: the gomobile bind keeps the DWARF
-# (-ldflags="-buildid=" instead of "-s -w -buildid="), so the device and simulator slices are larger and differ from v6.
-# Both slices are static archives (ar), which carry no LC_UUID; a dSYM cannot be made from them directly.
-# Other settings as v6: -trimpath, a neutral work folder (/tmp/x19w), ZERO_AR_DATE=1, a fixed framework version, and a sorted top Info.plist.
-# Two builds of the same inputs (2026-12-20) gave byte-identical frameworks. The MANIFEST line is the SHA-256 of the sorted list of all files (see verify-x19-xcframework.sh).
-10ba88e51c19a80ce12712a9ee8629a57bee3126439f2784986801c415403c42  ios-arm64/X19.framework/X19
-8fd6b073eed26a30a973de5786901fcd31dabd07800fcd8cef208299e2070eaf  ios-arm64_x86_64-simulator/X19.framework/X19
-2e8ab7755da63f6baaca7c91332197e83c8f94a90f53a2a6fb76a99bf2c786d1  Info.plist
-f24dad982d859f11df2978350463cc2771a97dffd1e9fddb11ea9b365441c47a  MANIFEST (15 files)
+# X-19 v8 lock (2026-12-20, B1 static-library form, local build, not published). Format: <sha256> <path inside X19.xcframework>
+# v8 keeps the v7 wrapper source, module set and gomobile flags (-ldflags="-buildid=", DWARF kept). The change: each slice is libX19.a (a static archive) with Headers/ and module.modulemap,
+# and the top Info.plist uses LibraryPath libX19.a. No X19.framework is embedded any more, so Xcode injects no stub binary. The libX19.a bytes equal the v7 archives.
+# Other settings as v7: -trimpath, a neutral work folder (/tmp/x19w), ZERO_AR_DATE=1, a fixed framework version, a sorted top Info.plist.
+# The MANIFEST line is the SHA-256 of the sorted list of all files (see verify-x19-xcframework.sh).
+bf6ce9c1604319c99dc38e04c237cad51ed5770d9de8e1050e9d333555c32e3c  Info.plist
+61b1a0cd75801d2d8d1d82ef2accda4477966c691795473d696e45de05fcbc7b  ios-arm64/Headers/Universe.objc.h
+e944c544ee4c80847327d23de957abe5c84e5edba2de23538f8f74dc15a160a6  ios-arm64/Headers/X19.h
+837dafaa289f2588f0984535cf25497eb42ab654d676d6fa2bcc5bbee0be054a  ios-arm64/Headers/X19.objc.h
+581c982a451aa5e20737f1255f9607b3a434578547f5801063843ca020a9cc6a  ios-arm64/Headers/module.modulemap
+d76b969941e61d61551ae1e6b7ddc674ac898d422f28cb5dbf8d640ba2ae8df6  ios-arm64/Headers/ref.h
+10ba88e51c19a80ce12712a9ee8629a57bee3126439f2784986801c415403c42  ios-arm64/libX19.a
+61b1a0cd75801d2d8d1d82ef2accda4477966c691795473d696e45de05fcbc7b  ios-arm64_x86_64-simulator/Headers/Universe.objc.h
+e944c544ee4c80847327d23de957abe5c84e5edba2de23538f8f74dc15a160a6  ios-arm64_x86_64-simulator/Headers/X19.h
+837dafaa289f2588f0984535cf25497eb42ab654d676d6fa2bcc5bbee0be054a  ios-arm64_x86_64-simulator/Headers/X19.objc.h
+581c982a451aa5e20737f1255f9607b3a434578547f5801063843ca020a9cc6a  ios-arm64_x86_64-simulator/Headers/module.modulemap
+d76b969941e61d61551ae1e6b7ddc674ac898d422f28cb5dbf8d640ba2ae8df6  ios-arm64_x86_64-simulator/Headers/ref.h
+8fd6b073eed26a30a973de5786901fcd31dabd07800fcd8cef208299e2070eaf  ios-arm64_x86_64-simulator/libX19.a
+17c9bf7267593a35daab8953e61eba1b0acd38f7690284d58c00ef164738d421  MANIFEST (13 files)

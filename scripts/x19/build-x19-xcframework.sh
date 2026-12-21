@@ -9,7 +9,7 @@
 # The build runs in /tmp/x19w (a fixed, neutral folder; the build refuses if it exists), not in the repository. It does not use the network (GOPROXY=off unless X19_PROXY is set).
 # gomobile's go mod tidy also loads the test-only dependencies of the dependencies; a cache without them would stop it. The build therefore runs
 # `go mod tidy -e` through a small wrapper (it only adds -e; every other go command is unchanged). The compiled packages are the same.
-# Determinism: -trimpath; -ldflags "-buildid=" (no -s -w: DWARF kept for the dSYM); ZERO_AR_DATE=1 (no member dates in the archive); the framework version that gomobile derives
+# Determinism: -trimpath; -ldflags "-buildid=" (no -s -w: DWARF kept for the dSYM); static-library form (libX19.a, see below); ZERO_AR_DATE=1 (no member dates in the archive); the framework version that gomobile derives
 # from the build time is set to the fixed value 0.0.1; the slices of the top Info.plist are put in a fixed order (gomobile writes them in a changing
 # order). The Go build info keeps the module path and versions only.
 # Afterwards the output is checked against scripts/x19/X19.xcframework.sha256 (exit 1 on mismatch). A mismatch needs review; do not re-lock silently.
@@ -48,6 +48,34 @@ export PATH="$work/shim:$work/bin:$(dirname "$X19_GO"):$PATH"
 find "$work/X19.xcframework" -name Info.plist -path "*X19.framework/Info.plist" | while read -r p; do
   python3 -I -c 'import re,sys; p=sys.argv[1]; t=open(p).read(); open(p,"w").write(re.sub(r"0\.0\.[0-9]{9,}","0.0.1",t))' "$p"
 done
+# Static-library form (X-19 v8, approved 2026-12-20 B1): each slice's framework binary is a static archive (ar). It is written as libX19.a with
+# Headers/ and a module map, and xcodebuild writes the top Info.plist with LibraryPath libX19.a (no X19.framework is embedded any more, so no
+# stub binary is injected by Xcode into the app). The header set is fixed: a gomobile change of the set stops the build here.
+for slice in ios-arm64 ios-arm64_x86_64-simulator; do
+  fw="$work/X19.xcframework/$slice/X19.framework"
+  if [ ! -f "$fw/X19" ]; then echo "refusing: no framework binary in $slice"; exit 1; fi
+  headers="$(cd "$fw/Headers" && ls | LC_ALL=C sort | tr '\n' ' ')"
+  if [ "$headers" != "Universe.objc.h X19.h X19.objc.h ref.h " ]; then echo "refusing: unexpected header set in $slice: $headers"; exit 1; fi
+  mkdir -p "$work/static/$slice/Headers"
+  cp "$fw/X19" "$work/static/$slice/libX19.a"
+  cp "$fw/Headers/"*.h "$work/static/$slice/Headers/"
+  cat > "$work/static/$slice/Headers/module.modulemap" <<'MODULEMAP'
+module X19 {
+	header "ref.h"
+	header "X19.objc.h"
+	header "Universe.objc.h"
+	header "X19.h"
+
+	export *
+}
+MODULEMAP
+done
+xcodebuild -create-xcframework \
+  -library "$work/static/ios-arm64/libX19.a" -headers "$work/static/ios-arm64/Headers" \
+  -library "$work/static/ios-arm64_x86_64-simulator/libX19.a" -headers "$work/static/ios-arm64_x86_64-simulator/Headers" \
+  -output "$work/X19-static.xcframework" > "$work/create-xcframework.log" 2>&1
+rm -rf "$work/X19.xcframework"
+mv "$work/X19-static.xcframework" "$work/X19.xcframework"
 # gomobile writes the two slices of the xcframework's top Info.plist in a changing order: sort AvailableLibraries by LibraryIdentifier (ios-arm64 first),
 # without changing the text of any block, so that the file is the same in every build.
 python3 -I - "$work/X19.xcframework/Info.plist" <<'PY'

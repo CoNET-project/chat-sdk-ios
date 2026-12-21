@@ -6,4 +6,4 @@
 # https and checks artifactSHA256. There is no local-path fallback: every build fetches this URL.
 artifactName=X19.xcframework.zip
 artifactURL=https://github.com/CoNET-project/chat-sdk-ios/releases/download/v0.1.11/X19.xcframework.zip
-artifactSHA256=f932b47013762e846c3b5486ecfe8fc65cc7e10141511e183682b380b9347990
+artifactSHA256=e9680be3b61c8c2a9df0a9681b88f936a17e0f166f67636243b03fbfd41e7d22

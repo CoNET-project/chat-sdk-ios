@@ -2,7 +2,7 @@
 
 ## 0.2.11 (not yet tagged)
 
-- The X-19 framework is rebuilt with its DWARF kept (the build no longer strips with `-s -w`), so a crash in X-19 code can be symbolicated from a dSYM of the app. Its artifact is `X19.xcframework.zip` of release `v0.1.11`, pinned by `scripts/x19/X19.artifact.lock` and `Package.swift`. The release asset is not uploaded yet: this version cannot be resolved by SwiftPM until it is.
+- The X-19 framework is rebuilt with its DWARF kept (the build no longer strips with `-s -w`), so a crash in X-19 code can be symbolicated from a dSYM of the app. The framework is now a static library (`libX19.a` with `Headers/` and a module map, `LibraryPath` in `Info.plist`), so Xcode embeds no `X19.framework` and injects no stub into the app. Its artifact is `X19.xcframework.zip` of release `v0.1.11`, pinned by `scripts/x19/X19.artifact.lock` and `Package.swift`. The release asset is not uploaded yet: this version cannot be resolved by SwiftPM until it is.
 - The public interface is unchanged. `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.10.
 
 ## 0.2.10 (tag `v0.2.10`)
