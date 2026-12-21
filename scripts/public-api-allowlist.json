@@ -15043,6 +15043,102 @@
         "source_doc": "internal approval record",
         "source_doc_sha256": "3ab463fe619f23a12fb9a72c5d0c3dcce3a682a3e1dc7c1c22f50497f06f310a"
       }
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "enum",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": ".BeamioPasscodeStanding"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioPasscodeStanding.confirmedNoPasscode"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioPasscodeStanding.locked"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "case",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioPasscodeStanding.unknown"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioPasscodeSession.persistedStanding(rawEoa)"
+    },
+    {
+      "approval": {
+        "approved_at": "2026-12-21T02:25:00-08:00",
+        "approver": "project-owner",
+        "decision_id": "H39-OWNER-0225-SDK-0212-ALLOW",
+        "proposal_ref": "h38/SUBMIT-SDK-0212-pm.md (406f6ec1); h38/ALLOW-PENDING-H38.md (4d1033cf)",
+        "proposal_sha256": "406f6ec1410f8d23cfd6dd7c8ace08a5186e99d47220b333e482b6867ca7c142",
+        "quote": "本人批准 chat-sdk-ios 0.2.12（候选 ed22d01f）新增的 6 个公开符号（ALLOW-PENDING-H38.md 所列 BeamioPasscodeStanding 及其 3 个 case、persistedStanding(rawEoa)、mayAcceptWithoutPage(rawEoa)）写入 scripts/public-api-allowlist.json，并批准执行 gen-freeze-pins.py --mode repin 及更新 scripts/qa-freeze-check.py 第 16 行 EXPECTED_PINS_SHA256 锚；批准补 0.2.12 CHANGELOG.md 发布提交（formalVersion 维持 0.2.3，Package.swift 维持复用 v0.2.11 X19.xcframework.zip e9680be3），因 0 行 Swift 业务源码变化免重跑 xcodebuild test，仅跑 scripts/qa-freeze-check.py 验 VERDICT=PASS 与 pins_ok=true 经独审通过后，快进推送 CoNET-project/chat-sdk-ios 公开 main（自 0f737c18）并打标签 v0.2.12（不强推，同步刷新 chat-sdk-ios main.md 快照）。iOS 宿主 formal 去 QA 对第三方 Opus silk/ 60 处误报选甲方案（在导出副本排除 silk/ 并留 SHA256 与正反负控证据，不改检查器与 manifest；CARD-141 终稿删去误称 ios-prebuild 会因该 60 处拒绝的旧注）。v0.2.12 打标完成后，批准 Beamio-iOS 141 改钉 v0.2.12 并接实 VoiceV4ColdNoPasscode.trust（signerUsable 随 0.2.12 自然收口，不另改）。",
+        "source_doc": "h38/OWNER-H39-0225.md",
+        "source_doc_sha256": "bdbfb4e831444a5fc3d02233ae5358626d90b4e4b222bf3e1625ffc2f40c1251"
+      },
+      "kind": "func",
+      "path": "Sources/ConetChatSDK/BeamioPasscodeSession.swift",
+      "status": "approved_addition",
+      "symbol_key": "BeamioPasscodeSession.mayAcceptWithoutPage(rawEoa)"
     }
   ],
   "generated_by": "scripts/gen-freeze-pins.py",
