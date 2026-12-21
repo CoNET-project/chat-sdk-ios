@@ -2,7 +2,7 @@
 
 ## 0.2.13 (tag `v0.2.13`)
 
-- A single media frame that times out (`uncertain`) is no verdict on the entry. Over plain HTTP it writes no degrade and no pending mark, so it cannot count toward the global https-only rule. Over https it takes a 2-second cooldown instead of the 120-second removal, and the entry stays in the warm and hot pools. Interception, redirect, not-sent and every attempt that is not a single media frame keep their rules. Logs `entry_global_degrade` once per global window, with counts only.
+- A media frame is one attempt whose budget is at most 1.0 second. Its timed-out (`uncertain`) failure is no verdict on the entry: over plain HTTP it writes no degrade and no pending mark, so it cannot count toward the global https-only rule; over https it takes a 2-second cooldown instead of the 120-second removal, and the entry stays in the warm and hot pools. A single attempt with a longer budget, and every other attempt, keep their rules, as do interception, redirect and not-sent results. The global https-only window is logged once per window with `os_log` at the default level, with counts only.
 - The public interface is unchanged. `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.12. `Package.swift` still uses `X19.xcframework.zip` of `v0.2.11`.
 
 ## 0.2.12 (tag `v0.2.12`)
