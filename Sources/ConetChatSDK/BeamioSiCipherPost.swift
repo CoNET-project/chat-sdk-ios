@@ -134,9 +134,7 @@ public enum BeamioSiCipherPost {
 	/// Sends the outcomes of one call to the pool, in order.
 	private static func reportAttempts(_ out: EntrySendOutcome) {
 		for r in out.reports {
-			BeamioEntryPool.shared.reportOutcome(EntryOutcomeReport(
-				domain: r.domain, transport: r.transport, ok: r.ok, latencyMs: r.latencyMs, failureKind: r.failureKind
-			))
+			BeamioEntryPool.shared.reportAttempt(r)
 		}
 	}
 

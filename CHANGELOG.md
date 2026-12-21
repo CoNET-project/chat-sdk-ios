@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.13 (tag `v0.2.13`)
+
+- A single media frame that times out (`uncertain`) is no verdict on the entry. Over plain HTTP it writes no degrade and no pending mark, so it cannot count toward the global https-only rule. Over https it takes a 2-second cooldown instead of the 120-second removal, and the entry stays in the warm and hot pools. Interception, redirect, not-sent and every attempt that is not a single media frame keep their rules. Logs `entry_global_degrade` once per global window, with counts only.
+- The public interface is unchanged. `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.12. `Package.swift` still uses `X19.xcframework.zip` of `v0.2.11`.
+
 ## 0.2.12 (tag `v0.2.12`)
 
 - A passcode standing is kept per account as `BeamioPasscodeStanding`: `confirmedNoPasscode`, `locked` or `unknown`. `BeamioPasscodeSession.persistedStanding(eoa:)` reports it, and `mayAcceptWithoutPage(eoa:)` is true only for `confirmedNoPasscode`. An absent vault no longer means "no passcode": an account without a readable confirmation is `unknown`. `locked` and `unknown` are never accepted without the page.

@@ -70,6 +70,8 @@ struct EntryAttemptReport: Equatable {
 	var ok: Bool
 	var latencyMs: Int?
 	var failureKind: EntryFailureKind?
+	/// The attempt was one media frame (`singleAttempt`). Its uncertain (timed out) failure is not an entry verdict.
+	var singleAttempt: Bool = false
 }
 
 /// Result of sending one request to one entry through the two protocols.
@@ -142,6 +144,9 @@ enum EntryReplyRules {
 final class EntryTransportBook {
 	static let degradeTTL: TimeInterval = 120
 	static let globalDistinctNodes = 3
+	/// Out of selection after one media frame timed out over https. Short, so a silent call finds the entry again.
+	/// Equal to the probe timeout of one entry (`EntryWire.probeTimeout`), and below the 8 s SSE silence reopen.
+	static let mediaCooldown: TimeInterval = EntryWire.probeTimeout
 
 	private let lock = NSLock()
 	/// Plain HTTP failed on this IP and https succeeded: this IP goes https-only until the date.
@@ -154,6 +159,8 @@ final class EntryTransportBook {
 	private var confirmed: [String: Date] = [:]
 	/// Dead on both protocols: out of every selection until the date.
 	private var unavailableUntil: [String: Date] = [:]
+	/// A media frame timed out over https: out of selection until the date, kept in the pool. Not a 120 s mark.
+	private var cooledUntil: [String: Date] = [:]
 
 	/// True when this IP must use https now (per-IP or global degrade).
 	func isDegraded(_ ip: String, now: Date) -> Bool {
@@ -163,9 +170,11 @@ final class EntryTransportBook {
 		return false
 	}
 
+	/// True while `ip` is out of selection: dead on both protocols, or cooling after a media-frame timeout.
 	func isUnavailable(_ ip: String, now: Date) -> Bool {
 		lock.lock(); defer { lock.unlock() }
 		if let until = unavailableUntil[ip], until > now { return true }
+		if let until = cooledUntil[ip], until > now { return true }
 		return false
 	}
 
@@ -184,6 +193,11 @@ final class EntryTransportBook {
 		confirmed[ip] = now
 		confirmed = confirmed.filter { $0.value.addingTimeInterval(Self.degradeTTL) > now }
 		if confirmed.count >= Self.globalDistinctNodes {
+			// Logged on the edge only: when the global window was not already open. Counts and enumerations, no address.
+			let alreadyOpen = globalUntil.map { $0 > now } ?? false
+			if !alreadyOpen {
+				NSLog("[BeamioEntry] entry_global_degrade trigger=plain_confirmed count=%ld ttl=%ld", confirmed.count, Int(Self.degradeTTL))
+			}
 			globalUntil = now.addingTimeInterval(Self.degradeTTL)
 		}
 	}
@@ -195,6 +209,12 @@ final class EntryTransportBook {
 		confirmed.removeValue(forKey: ip)
 		degradedUntil.removeValue(forKey: ip)
 		unavailableUntil[ip] = now.addingTimeInterval(Self.degradeTTL)
+	}
+
+	/// One media frame timed out over https on `ip`: a short cooldown only. The entry keeps its warm and hot state.
+	func mediaCooldown(_ ip: String, now: Date) {
+		lock.lock(); defer { lock.unlock() }
+		cooledUntil[ip] = now.addingTimeInterval(Self.mediaCooldown)
 	}
 
 	/// Both protocols failed during a probe: the same mark as an https failure.
@@ -210,6 +230,7 @@ final class EntryTransportBook {
 		pendingHttp.removeAll()
 		confirmed.removeAll()
 		unavailableUntil.removeAll()
+		cooledUntil.removeAll()
 	}
 }
 
@@ -238,8 +259,13 @@ enum EntrySender {
 		func left() -> TimeInterval { timeout - deps.clock().timeIntervalSince(started) }
 
 		func finish(ok: Bool, status: Int, body text: String, transport: EntryTransport, failure: EntryFailureKind?) -> EntrySendOutcome {
-			EntrySendOutcome(ok: ok, status: status, body: text, transport: transport, failure: failure,
-			                 fellBack: fellBack, attempts: attempts, reports: reports)
+			let marked = reports.map { report -> EntryAttemptReport in
+				var report = report
+				report.singleAttempt = singleAttempt
+				return report
+			}
+			return EntrySendOutcome(ok: ok, status: status, body: text, transport: transport, failure: failure,
+			                        fellBack: fellBack, attempts: attempts, reports: marked)
 		}
 
 		if plainFirst {

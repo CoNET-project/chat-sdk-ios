@@ -792,4 +792,121 @@ final class EntryPoolWarmupTests: XCTestCase {
 		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
 		XCTAssertEqual(pool.acquire(EntryAcquireRequest()).entry?.domain, "entry0", "the empty read was not kept; the table now selects a node")
 	}
+
+	// MARK: - Single media frame: a timeout is no verdict on the entry
+
+	/// A request that was written and then timed out (`uncertain`).
+	private static let timedOut = EntryWireReply(status: 0, error: "timeout", connected: true, sent: true)
+
+	private func mediaNode(_ ip: String, _ index: Int, _ transport: EntryTransport) -> EntryNode {
+		EntryNode(ip: ip, domain: "entry\(index)", armoredPublicKey: "k", transport: transport, latencyMs: 10)
+	}
+
+	/// The sender hands its reports to the pool, as `BeamioSiCipherPost` does.
+	private func deliver(_ out: EntrySendOutcome, to pool: BeamioEntryPool) {
+		for r in out.reports { pool.reportAttempt(r) }
+	}
+
+	/// A single media frame that times out over plain HTTP writes no plain degrade and no pending mark.
+	func testSingleMediaPlainTimeoutWritesNoDegradeOrPendingMark() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.plainReplies["8.8.8.8"] = Self.timedOut
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: true, singleAttempt: true, timeout: 1.0, deps: deps())
+		XCTAssertEqual(out.failure, .uncertain)
+		deliver(out, to: pool)
+		XCTAssertEqual(pool.transportFor(ip: "8.8.8.8"), .httpIp, "one media timeout does not put the entry on https")
+		XCTAssertEqual(pool.acquire(EntryAcquireRequest(liveProbe: false)).entry?.transport, .httpIp)
+	}
+
+	/// Three entries each time out on one media frame and answer over https afterwards: no global https-only window.
+	func testThreeSingleMediaTimeoutsThenHttpsSuccessDoNotDegradeGlobally() {
+		roster = (0..<4).map { node("8.8.8.\($0 + 1)", $0) }
+		for ip in roster.map(\.ip) { wire.plainReplies[ip] = Wire.answer(200) }
+		let pool = makePool()
+		warmAll(pool)
+		for i in 0..<3 {
+			let ip = "8.8.8.\(i + 1)"
+			wire.plainReplies[ip] = Self.timedOut
+			let media = EntrySender.send(node: mediaNode(ip, i, .httpIp), body: body, uncertainResend: true, singleAttempt: true,
+			                             timeout: 1.0, deps: deps())
+			deliver(media, to: pool)
+			pool.reportOutcome(EntryOutcomeReport(domain: "entry\(i)", transport: .httpsDomain, ok: true, latencyMs: 40))
+		}
+		let fourth = pool.acquire(EntryAcquireRequest(excludeDomains: ["entry0", "entry1", "entry2"], liveProbe: false))
+		XCTAssertEqual(fourth.entry?.transport, .httpIp, "media timeouts are not counted: the untouched entry keeps plain HTTP")
+	}
+
+	/// Control: intercepted plain answers are not timeouts. Three of them confirmed over https still degrade globally.
+	func testThreeSingleMediaInterceptionsStillDegradeGlobally() {
+		roster = (0..<4).map { node("8.8.8.\($0 + 1)", $0) }
+		for ip in roster.map(\.ip) { wire.plainReplies[ip] = Wire.answer(200) }
+		let pool = makePool()
+		warmAll(pool)
+		for i in 0..<3 {
+			let ip = "8.8.8.\(i + 1)"
+			wire.plainReplies[ip] = Wire.answer(200, "<html>portal</html>", type: "text/html")
+			let media = EntrySender.send(node: mediaNode(ip, i, .httpIp), body: body, uncertainResend: true, singleAttempt: true,
+			                             timeout: 1.0, deps: deps())
+			XCTAssertEqual(media.reports.first?.failureKind, .intercepted)
+			deliver(media, to: pool)
+			pool.reportOutcome(EntryOutcomeReport(domain: "entry\(i)", transport: .httpsDomain, ok: true, latencyMs: 40))
+		}
+		let fourth = pool.acquire(EntryAcquireRequest(excludeDomains: ["entry0", "entry1", "entry2"], liveProbe: false))
+		XCTAssertEqual(fourth.entry?.transport, .httpsDomain, "an interception is still counted: the untouched entry goes https")
+	}
+
+	/// A single media frame that times out over https leaves the entry out of selection only for the short cooldown.
+	/// It stays in the warm pool and is selected again after the cooldown, well before the 120 s removal and the 8 s SSE reopen.
+	func testSingleMediaHttpsTimeoutCoolsTheEntryBrieflyAndSelectsItAgain() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.tlsReplies["entry0"] = Self.timedOut
+		let media = EntrySender.send(node: mediaNode("8.8.8.8", 0, .httpsDomain), body: body, uncertainResend: true,
+		                             singleAttempt: true, timeout: 1.0, deps: deps())
+		XCTAssertEqual(media.failure, .uncertain)
+		deliver(media, to: pool)
+		XCTAssertTrue(pool.isUnavailable(ip: "8.8.8.8"), "out of selection right after the timeout")
+		XCTAssertEqual(pool.stats.ready, 1, "the entry is not removed from the warm pool")
+		clock.now = clock.now.addingTimeInterval(1.9)
+		XCTAssertNil(pool.acquire(EntryAcquireRequest(liveProbe: false)).entry, "still cooling inside the short window")
+		clock.now = clock.now.addingTimeInterval(0.2)
+		XCTAssertFalse(pool.isUnavailable(ip: "8.8.8.8"), "the cooldown ends at the probe timeout, not at 120 s")
+		XCTAssertEqual(pool.acquire(EntryAcquireRequest(liveProbe: false)).entry?.ip, "8.8.8.8",
+		               "after the cooldown the entry is selected again")
+	}
+
+	/// Control: the same https timeout outside a media frame keeps the 120 s removal.
+	func testNonMediaHttpsTimeoutStillRemovesTheNodeForOneHundredTwentySeconds() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.tlsReplies["entry0"] = Self.timedOut
+		let out = EntrySender.send(node: mediaNode("8.8.8.8", 0, .httpsDomain), body: body, uncertainResend: true,
+		                           singleAttempt: false, timeout: 3, deps: deps())
+		deliver(out, to: pool)
+		XCTAssertTrue(pool.isUnavailable(ip: "8.8.8.8"))
+		clock.now = clock.now.addingTimeInterval(119)
+		XCTAssertTrue(pool.isUnavailable(ip: "8.8.8.8"), "still removed at 119 s")
+		clock.now = clock.now.addingTimeInterval(2)
+		XCTAssertFalse(pool.isUnavailable(ip: "8.8.8.8"), "back after 120 s")
+	}
+
+	/// Control: a plain timeout outside a media frame still degrades the entry to https.
+	func testNonMediaPlainTimeoutStillDegradesTheEntry() {
+		roster = [node("8.8.8.8", 0)]
+		wire.plainReplies["8.8.8.8"] = Wire.answer(200)
+		let pool = makePool()
+		warmAll(pool)
+		wire.plainReplies["8.8.8.8"] = Self.timedOut
+		let out = EntrySender.send(node: oneNode(), body: body, uncertainResend: false, singleAttempt: false, timeout: 3, deps: deps())
+		XCTAssertEqual(out.failure, .uncertain)
+		deliver(out, to: pool)
+		XCTAssertEqual(pool.transportFor(ip: "8.8.8.8"), .httpsDomain, "a non-media plain timeout degrades the entry for 120 s")
+	}
 }
