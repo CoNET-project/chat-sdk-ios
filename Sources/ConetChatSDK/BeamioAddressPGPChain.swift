@@ -107,6 +107,24 @@ public enum AddressPGPChain {
 
 	/// The single-request ceiling of a judgement (wall clock). A response that takes about 3 s must still succeed.
 	static var requestCapSeconds: TimeInterval = 4
+
+	/// The time table of one judgement (H46 r2 §2.1 and CONFIRM-r2 item 1). `caps` gives the wall-clock ceiling of one request for an attempt index;
+	/// an index not listed uses `requestCapSeconds`. Attempts 0..<primaryAttempts go to the primary node, the next `backupAttempts` to the backup.
+	struct JudgementProfile {
+		let budget: TimeInterval
+		let primaryAttempts: Int
+		let backupAttempts: Int
+		let caps: [Int: TimeInterval]
+	}
+
+	/// The judgement of an incoming call: the 11 s budget with the schedule the judgement has always used.
+	static let standardProfile = JudgementProfile(budget: judgementBudget, primaryAttempts: 3, backupAttempts: 3, caps: [:])
+	/// The accept recheck: 4 s in all (CONFIRM-r4 item 2).
+	static let acceptRecheckProfile = JudgementProfile(budget: 4, primaryAttempts: 3, backupAttempts: 3, caps: [:])
+	/// The reject preparation with a budget: two primary attempts, then one backup; ceilings 3.5, 1.5 and 3.0 s (CONFIRM-r1 item 1, r2 §2.3 row 8 s).
+	static func rejectProfile(budget: TimeInterval) -> JudgementProfile {
+		JudgementProfile(budget: budget, primaryAttempts: 2, backupAttempts: 1, caps: [0: 3.5, 1: 1.5, 2: 3.0])
+	}
 	/// The total budget of one caller key judgement: every request and every wait of it together.
 	static let judgementBudget: TimeInterval = 11
 	/// A request is not started with less budget than this.
@@ -130,6 +148,8 @@ public enum AddressPGPChain {
 		}
 
 		var remaining: TimeInterval { end - AddressPGPChain.retryClock() }
+		/// The ceiling of the request about to be sent, set by the driver from the profile. Nil: `requestCapSeconds`.
+		var stepCap: TimeInterval?
 	}
 
 	/// A non-2xx answer of the node, with the Retry-After seconds when the answer gives a valid one.
@@ -191,7 +211,7 @@ public enum AddressPGPChain {
 	/// Nil `deadline` is one plain attempt (the other readers are unchanged).
 	static func rpcBudgeted(_ method: String, _ params: [Any], using config: Configuration, deadline: RetryDeadline?) -> Result<Any, Error> {
 		guard let deadline else { return rpc(method, params, using: config) }
-		let seconds = min(requestCapSeconds, deadline.remaining)
+		let seconds = min(deadline.stepCap ?? requestCapSeconds, deadline.remaining)
 		guard seconds >= minimumRequestSeconds else { return .failure(ReadError.transport("budget_exhausted")) }
 		return rpcUnlogged(method, params, using: config, within: seconds)
 	}
@@ -200,22 +220,24 @@ public enum AddressPGPChain {
 	/// Attempt 4 goes to the backup at once; attempt 5 waits the backup's Retry-After (capped at 3 s), else 1 s plus jitter; attempt 6 waits 2 s plus jitter.
 	/// A non-retryable failure ends it at once. Every wait fits in the budget left (with the minimum request time to spare).
 	/// `attempt` runs one whole read on one node with the deadline; it is generic so the schedule is testable without a node.
-	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, budget: TimeInterval = AddressPGPChain.judgementBudget,
+	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
 	                              attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> Result<T, Error> {
-		let deadline = RetryDeadline(budget: budget)
+		let deadline = RetryDeadline(budget: profile.budget)
+		let maxSteps = profile.primaryAttempts + profile.backupAttempts
 		var firstFailure: TimeInterval?
 		var step = 0
 		var lastError: Error = ReadError.transport("budget_exhausted")
 		while true {
 			let endpoint: Configuration
-			if step < 3 {
+			if step < profile.primaryAttempts {
 				endpoint = primary
-			} else if let alternate {
+			} else if let alternate, step < maxSteps {
 				endpoint = alternate
 			} else {
 				return .failure(lastError)
 			}
 			guard deadline.remaining >= minimumRequestSeconds else { return .failure(lastError) }
+			deadline.stepCap = profile.caps[step]
 			switch attempt(endpoint, deadline) {
 			case .success(let value):
 				return .success(value)
@@ -223,22 +245,29 @@ public enum AddressPGPChain {
 				guard retryable(error) else { return .failure(error) }
 				lastError = error
 			}
+			// The last attempt of the profile ends here: no wait is spent on a retry that will not be sent.
+			if step + 1 >= maxSteps { return .failure(lastError) }
 			let now = retryClock()
 			let first = firstFailure ?? now
 			firstFailure = first
 			let wait: TimeInterval
-			switch step {
-			case 0: wait = max(0, first + firstPhaseOffsets[0] - now)
-			case 1: wait = max(0, first + firstPhaseOffsets[1] - now)
-			case 2: wait = 0
-			case 3:
+			if step < profile.primaryAttempts - 1 {
+				// Primary attempts after the first: at 1.2 s and 2.3 s after the first failure.
+				wait = max(0, first + firstPhaseOffsets[step] - now)
+			} else if step == profile.primaryAttempts - 1 {
+				// The last primary attempt failed: the backup goes at once.
+				wait = 0
+			} else if step == profile.primaryAttempts {
+				// The first backup attempt failed: Retry-After (capped at 3 s), else 1 s plus jitter.
 				if let status = lastError as? HTTPStatusFailure, let seconds = status.retryAfter {
 					wait = min(seconds, retryAfterCap)
 				} else {
 					wait = backupFirstBase + retryJitter()
 				}
-			case 4: wait = backupSecondBase + retryJitter()
-			default: return .failure(lastError)
+			} else if step == profile.primaryAttempts + 1 {
+				wait = backupSecondBase + retryJitter()
+			} else {
+				return .failure(lastError)
 			}
 			guard wait <= deadline.remaining - minimumRequestSeconds else { return .failure(lastError) }
 			if wait > 0 { retrySleep(wait) }
@@ -254,10 +283,10 @@ public enum AddressPGPChain {
 
 	/// The chain part of one caller key judgement: the chain id and block preflight, then the stored record and the caller's route at that block.
 	/// The backup is not read: the judgement does not use it. One attempt is the whole read on one node; the retry driver repeats it (§2.1).
-	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, budget: TimeInterval = AddressPGPChain.judgementBudget) -> Result<JudgementRead, Error> {
+	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> Result<JudgementRead, Error> {
 		// The chain id is asked once per node within this judgement (§2.1: the same network context reuses a checked chain id).
 		var chainChecked = Set<String>()
-		return retryJudgement(primary: configuration, alternate: alternateConfiguration(for: configuration), budget: budget) { endpoint, deadline in
+		return retryJudgement(primary: configuration, alternate: alternateConfiguration(for: configuration), profile: profile) { endpoint, deadline in
 			let node = endpoint.rpcURL.absoluteString
 			if !chainChecked.contains(node) {
 				if case .failure(let error) = judgementChainCheck(using: endpoint, deadline: deadline) { return .failure(error) }

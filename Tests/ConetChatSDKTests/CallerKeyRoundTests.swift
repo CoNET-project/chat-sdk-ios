@@ -12,10 +12,18 @@ final class CallerKeyRoundTests: XCTestCase {
 	private let chain = CallKeyChainMock()
 	private let probe = TransportProbe()
 	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
+	/// The injected clock: every read of the clock moves it 0.1 s, every sleep moves it by the sleep. No real waiting in the retry driver.
+	private var fakeNow: TimeInterval = 1_000
+	private var savedClock: () -> TimeInterval = { Date().timeIntervalSince1970 }
+	private var savedSleep: (TimeInterval) -> Void = { _ in }
 
 	override func setUp() {
 		super.setUp()
 		savedTransport = AddressPGPChain.transport
+		savedClock = AddressPGPChain.retryClock
+		savedSleep = AddressPGPChain.retrySleep
+		AddressPGPChain.retryClock = { [unowned self] in self.fakeNow += 0.1; return self.fakeNow }
+		AddressPGPChain.retrySleep = { [unowned self] seconds in self.fakeNow += seconds }
 		chain.install()
 		AddressPGPChain.transport = probe.wrap(AddressPGPChain.transport)
 		chain.exists = false
@@ -28,6 +36,8 @@ final class CallerKeyRoundTests: XCTestCase {
 	override func tearDown() {
 		probe.openGate()
 		AddressPGPChain.transport = savedTransport
+		AddressPGPChain.retryClock = savedClock
+		AddressPGPChain.retrySleep = savedSleep
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		BeamioCallerKeyJudge.forgetVerdicts()
 		super.tearDown()
@@ -137,17 +147,17 @@ final class CallerKeyRoundTests: XCTestCase {
 		XCTAssertEqual(probe.count, before, "a call never judged is refused, with no chain read")
 	}
 
-	/// The recheck (read and wait together) returns within 4 seconds even when the node never answers (H46 r4).
-	func testAcceptRecheckReturnsWithinFourSeconds() {
+	/// The recheck (read and wait together) gives up within 4 seconds of the injected clock, even when the node never answers (H46 r4).
+	func testAcceptRecheckReturnsWithinFourSecondsOnTheInjectedClock() {
 		chain.readable = false
 		let callId = UUID().uuidString
 		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: callId, sessionId: "s1", now: now), .unconfirmed)
 		probe.closeGate()
 		let offer: [String: Any] = ["callId": callId, "sessionId": "s1", "from": caller]
-		let started = Date()
+		let started = AddressPGPChain.retryClock()
 		XCTAssertFalse(admitsOffMain(offer))
-		let elapsed = Date().timeIntervalSince(started)
-		XCTAssertLessThanOrEqual(elapsed, 4.5, "the accept recheck gives up at its 4 second limit")
+		let elapsed = AddressPGPChain.retryClock() - started
+		XCTAssertLessThanOrEqual(elapsed, 4.5, "the accept recheck gives up at its 4 second limit on the injected clock")
 	}
 }
 

@@ -40,6 +40,8 @@ extension BeamioConetChatModule {
 	private static func buildPreconnectReject(
 		offer: [String: Any], reason: String, local rawLocal: String, now: Date, verifier: BeamioVoiceV4Verifier
 	) -> VoiceV4PreparedReject? {
+		// The whole preparation (the judgement and the caller's record) shares one 8 s budget (CONFIRM-r1 item 1).
+		let started = AddressPGPChain.retryClock()
 		guard preconnectRejectReasons.contains(reason) else { return nil }
 		let local = rawLocal.lowercased()
 		guard !local.isEmpty,
@@ -62,10 +64,11 @@ extension BeamioConetChatModule {
 			callerEoa: from, localEoa: local, callId: callId, sessionId: sessionId,
 			offerExpiresAt: Date(timeIntervalSince1970: Double(expiresMs) / 1000),
 			offerCreatedAt: Date(timeIntervalSince1970: Double(createdMs) / 1000),
-			now: now
+			now: now, profile: AddressPGPChain.rejectProfile(budget: 8)
 		)
 		guard verdict.passes else { return nil }
-		guard let record = callerRecord(caller: from, local: local) else { return nil }
+		let left = max(0, 8 - (AddressPGPChain.retryClock() - started))
+		guard let record = callerRecord(caller: from, local: local, profile: AddressPGPChain.rejectProfile(budget: left)) else { return nil }
 
 		let inner: [String: Any] = [
 			"type": "voice_call_reject_v1",
@@ -88,14 +91,14 @@ extension BeamioConetChatModule {
 
 	/// The caller's AddressPGP record and route, read at one block. The record's armor must be the key the judgement pinned for this caller, so
 	/// the key returned is the key that was judged. Nil on any read failure, a missing record, an unreadable armor, or a mismatch.
-	private static func callerRecord(caller rawCaller: String, local: String) -> (userPgp: String, route: String)? {
+	private static func callerRecord(caller rawCaller: String, local: String, profile: AddressPGPChain.JudgementProfile) -> (userPgp: String, route: String)? {
 		let caller = rawCaller.lowercased()
 		let config = AddressPGPChain.Configuration(
 			contract: BeamioCallerKeyJudge.addressPgp, chainId: BeamioCallerKeyJudge.chainId,
 			rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		)
 		guard config.isUsable,
-		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config),
+		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config, profile: profile),
 		      case let stored = read.stored,
 		      stored.exists,
 		      let armor = AddressPGPChain.bareArmor(fromStored: stored.storedArmor), !armor.isEmpty,

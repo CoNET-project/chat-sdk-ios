@@ -39,8 +39,6 @@ enum BeamioCallerKeyJudge {
 	/// The replay window of an offer (seconds): a verdict is kept at least this long, so a replayed offer is not judged again.
 	static let replayWindow: TimeInterval = 1200
 
-	/// The accept entry's recheck (H46 r4): its chain read and its wait for a round already running stay within this many seconds, from the accept.
-	static let acceptRecheckLimit: TimeInterval = 4
 
 	private static let cacheLock = NSLock()
 	/// Only a passing or a denying verdict is kept here (replay window). An unconfirmed verdict is never kept.
@@ -77,7 +75,7 @@ enum BeamioCallerKeyJudge {
 
 	/// The verdict for an inbound offer from `callerEoa` to `localEoa`, judged on the calling thread. `offerExpiresAt` is the offer's own expiry, when it has one.
 	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
-	                  now: Date = Date()) -> Verdict {
+	                  now: Date = Date(), profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile) -> Verdict {
 		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > now }
@@ -87,8 +85,8 @@ enum BeamioCallerKeyJudge {
 		}
 		let started = generation
 		cacheLock.unlock()
-		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, readBudget: AddressPGPChain.judgementBudget,
-		                     deadline: Date().addingTimeInterval(AddressPGPChain.judgementBudget + 1), generation: started)
+		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
+		                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started)
 		store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 		return verdict
 	}
@@ -134,11 +132,15 @@ enum BeamioCallerKeyJudge {
 		let box = VerdictBox()
 		let done = DispatchSemaphore(value: 0)
 		judgeAsync(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdAt,
-		           readBudget: acceptRecheckLimit) { verdict in
+		           profile: AddressPGPChain.acceptRecheckProfile) { verdict in
 			box.verdict = verdict
 			done.signal()
 		}
-		guard done.wait(timeout: .now() + acceptRecheckLimit) == .success else { return false }
+		// The wait is on the injected clock, polled, so a test can fix the time. The limit is the accept recheck's budget, the wait included.
+		let end = AddressPGPChain.retryClock() + AddressPGPChain.acceptRecheckProfile.budget
+		while done.wait(timeout: .now() + 0.05) != .success {
+			if AddressPGPChain.retryClock() >= end { return false }
+		}
 		return box.verdict.passes
 	}
 
@@ -163,7 +165,7 @@ enum BeamioCallerKeyJudge {
 
 	/// `judge` on a background queue; `completion` runs on the main queue. A request for a key already being judged joins that round and is not judged again.
 	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
-	                       readBudget: TimeInterval = AddressPGPChain.judgementBudget, completion: @escaping (Verdict) -> Void) {
+	                       profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile, completion: @escaping (Verdict) -> Void) {
 		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > Date() }
@@ -185,8 +187,8 @@ enum BeamioCallerKeyJudge {
 		cacheLock.unlock()
 		DispatchQueue.global(qos: .userInitiated).async {
 			let now = Date()
-			let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, readBudget: readBudget,
-			                     deadline: now.addingTimeInterval(readBudget + 1), generation: started)
+			let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
+			                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started)
 			store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 			cacheLock.lock()
 			let waiters = round.waiters
@@ -246,13 +248,13 @@ enum BeamioCallerKeyJudge {
 		!text.isEmpty && text.allSatisfy { $0.isHexDigit && $0.isASCII }
 	}
 
-	private static func decide(callerEoa: String, localEoa: String, now: Date, readBudget: TimeInterval, deadline: Date, generation started: Int) -> Verdict {
+	private static func decide(callerEoa: String, localEoa: String, now: Date, profile: AddressPGPChain.JudgementProfile, deadline: TimeInterval, generation started: Int) -> Verdict {
 		let caller = callerEoa.lowercased()
 		let local = localEoa.lowercased()
 		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable,
-		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config, budget: readBudget)
+		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config, profile: profile)
 		else { return .unconfirmed }
 		let chain = read.stored
 		// The chain was read, so the answer is final: no record is a proven mismatch, before the route is looked at.
@@ -301,10 +303,10 @@ enum BeamioCallerKeyJudge {
 	}
 
 	/// A round writes its pin only while no account change has happened and its wall-clock limit has not passed.
-	private static func roundIsCurrent(started: Int, deadline: Date) -> Bool {
+	private static func roundIsCurrent(started: Int, deadline: TimeInterval) -> Bool {
 		cacheLock.lock()
 		defer { cacheLock.unlock() }
-		return started == generation && Date() < deadline
+		return started == generation && AddressPGPChain.retryClock() < deadline
 	}
 
 	private static func millis(_ date: Date) -> Int {
