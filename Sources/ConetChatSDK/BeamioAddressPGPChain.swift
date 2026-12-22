@@ -200,9 +200,9 @@ public enum AddressPGPChain {
 	/// Attempt 4 goes to the backup at once; attempt 5 waits the backup's Retry-After (capped at 3 s), else 1 s plus jitter; attempt 6 waits 2 s plus jitter.
 	/// A non-retryable failure ends it at once. Every wait fits in the budget left (with the minimum request time to spare).
 	/// `attempt` runs one whole read on one node with the deadline; it is generic so the schedule is testable without a node.
-	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?,
+	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, budget: TimeInterval = AddressPGPChain.judgementBudget,
 	                              attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> Result<T, Error> {
-		let deadline = RetryDeadline()
+		let deadline = RetryDeadline(budget: budget)
 		var firstFailure: TimeInterval?
 		var step = 0
 		var lastError: Error = ReadError.transport("budget_exhausted")
@@ -254,10 +254,10 @@ public enum AddressPGPChain {
 
 	/// The chain part of one caller key judgement: the chain id and block preflight, then the stored record and the caller's route at that block.
 	/// The backup is not read: the judgement does not use it. One attempt is the whole read on one node; the retry driver repeats it (§2.1).
-	static func judgementRead(eoa rawEoa: String, using configuration: Configuration) -> Result<JudgementRead, Error> {
+	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, budget: TimeInterval = AddressPGPChain.judgementBudget) -> Result<JudgementRead, Error> {
 		// The chain id is asked once per node within this judgement (§2.1: the same network context reuses a checked chain id).
 		var chainChecked = Set<String>()
-		return retryJudgement(primary: configuration, alternate: alternateConfiguration(for: configuration)) { endpoint, deadline in
+		return retryJudgement(primary: configuration, alternate: alternateConfiguration(for: configuration), budget: budget) { endpoint, deadline in
 			let node = endpoint.rpcURL.absoluteString
 			if !chainChecked.contains(node) {
 				if case .failure(let error) = judgementChainCheck(using: endpoint, deadline: deadline) { return .failure(error) }

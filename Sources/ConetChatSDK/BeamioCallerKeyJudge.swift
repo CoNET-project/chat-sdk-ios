@@ -15,7 +15,7 @@ import Foundation
 /// 6. Any condition fails: `deny_mismatch`.
 ///
 /// `unconfirmed` is not a proven mismatch: the call is closed like a missed call, and no "certificate mismatch" note is written. Only `deny_mismatch`
-/// is written to the chat, by the caller of this judgement. Verdicts are cached per (account, caller, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later.
+/// is written to the chat, by the caller of this judgement. Passing and denying verdicts are cached per (account, caller, callId, sessionId) until the offer's createdAt plus the replay window, or the offer's expiry when that is later. An unconfirmed verdict is never cached.
 /// Without the offer's createdAt the window starts at the judgement time.
 enum BeamioCallerKeyJudge {
 	enum Verdict: String, Equatable {
@@ -39,8 +39,27 @@ enum BeamioCallerKeyJudge {
 	/// The replay window of an offer (seconds): a verdict is kept at least this long, so a replayed offer is not judged again.
 	static let replayWindow: TimeInterval = 1200
 
+	/// The accept entry's recheck (H46 r4): its chain read and its wait for a round already running stay within this many seconds, from the accept.
+	static let acceptRecheckLimit: TimeInterval = 4
+
 	private static let cacheLock = NSLock()
+	/// Only a passing or a denying verdict is kept here (replay window). An unconfirmed verdict is never kept.
 	private static var cache: [String: (verdict: Verdict, until: Date)] = [:]
+	/// Keys whose last judgement was unconfirmed. Only the accept entry reads this, to allow one recheck.
+	private static var unconfirmedSeen: Set<String> = []
+	/// Bumped by `forgetVerdicts`. A round that started under an older value writes nothing.
+	private static var generation = 0
+	/// The judgement running for one key. A later request for the same key waits on it instead of reading the chain again.
+	private final class Round {
+		let id: Int
+		var waiters: [(Verdict) -> Void] = []
+		init(id: Int) { self.id = id }
+	}
+	private static var rounds: [String: Round] = [:]
+	private static var roundSequence = 0
+	/// One recheck per call on each path. The cold pull and the accept entry keep separate marks.
+	private static var coldRechecked: Set<String> = []
+	private static var acceptRechecked: Set<String> = []
 	/// Serializes every read and write of the account's caller key file (verdicts and history notes).
 	static let storeLock = NSLock()
 
@@ -56,8 +75,7 @@ enum BeamioCallerKeyJudge {
 		"\(localEoa.lowercased())|\(callerEoa.lowercased())|\(callId)|\(sessionId)"
 	}
 
-	/// The verdict for an inbound offer from `callerEoa` to `localEoa`. `offerExpiresAt` is the offer's own expiry, when it has one. The route is the
-	/// caller's own `searchKey` route, read by the judgement at the record's block.
+	/// The verdict for an inbound offer from `callerEoa` to `localEoa`, judged on the calling thread. `offerExpiresAt` is the offer's own expiry, when it has one.
 	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
 	                  now: Date = Date()) -> Verdict {
 		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
@@ -67,13 +85,27 @@ enum BeamioCallerKeyJudge {
 			cacheLock.unlock()
 			return hit.verdict
 		}
+		let started = generation
 		cacheLock.unlock()
-		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now)
-		let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now)
-		cacheLock.lock()
-		cache[key] = (verdict, until)
-		cacheLock.unlock()
+		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, readBudget: AddressPGPChain.judgementBudget,
+		                     deadline: Date().addingTimeInterval(AddressPGPChain.judgementBudget + 1), generation: started)
+		store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 		return verdict
+	}
+
+	/// Keeps a passing or denying verdict for the replay window. An unconfirmed verdict is only marked as seen. Nothing from a round that started under
+	/// an older generation is kept (the account was cleared or switched meanwhile).
+	private static func store(key: String, verdict: Verdict, until: Date, generation started: Int) {
+		cacheLock.lock()
+		defer { cacheLock.unlock() }
+		guard started == generation else { return }
+		if verdict == .unconfirmed {
+			unconfirmedSeen.insert(key)
+			return
+		}
+		if verdict.passes || verdict == .denyMismatch {
+			cache[key] = (verdict, until)
+		}
 	}
 
 	/// The verdict of `judge` for this call, while it is kept (the same window as the cache). Nil when none is kept.
@@ -85,31 +117,106 @@ enum BeamioCallerKeyJudge {
 		return hit.verdict
 	}
 
-	/// The gate of the accept entry: true only when this call has a kept passing verdict for the account and the offer's own caller (`from`).
-	/// Anything else refuses the accept.
+	/// The gate of the accept entry: true only when this call has a passing verdict for the account and the offer's own caller (`from`).
+	/// A call whose last judgement was unconfirmed is rechecked once here (on a background thread only). Anything else refuses the accept.
 	static func admitsAccept(localEoa: String, offer: [String: Any], now: Date = Date()) -> Bool {
 		guard let callId = offer["callId"] as? String, let sessionId = offer["sessionId"] as? String,
-		      let callerEoa = offer["from"] as? String,
-		      let verdict = keptVerdict(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId, now: now)
+		      let callerEoa = offer["from"] as? String
 		else { return false }
-		return verdict.passes
+		if let verdict = keptVerdict(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId, now: now) {
+			return verdict.passes
+		}
+		guard !Thread.isMainThread,
+		      claimRecheck(accept: true, localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
+		else { return false }
+		let expiresAt = (offer["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+		let createdAt = (offer["createdAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+		let box = VerdictBox()
+		let done = DispatchSemaphore(value: 0)
+		judgeAsync(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdAt,
+		           readBudget: acceptRecheckLimit) { verdict in
+			box.verdict = verdict
+			done.signal()
+		}
+		guard done.wait(timeout: .now() + acceptRecheckLimit) == .success else { return false }
+		return box.verdict.passes
 	}
 
-	/// `judge` on a background queue; `completion` runs on the main queue. The judgement reads the chain, so it never runs on the caller's queue.
+	private final class VerdictBox {
+		var verdict: Verdict = .unconfirmed
+	}
+
+	/// True once per call and path. The accept recheck also needs an earlier unconfirmed verdict for the call: a call never judged is refused (r2 §5.2).
+	static func claimRecheck(accept: Bool, localEoa: String, callerEoa: String, callId: String, sessionId: String) -> Bool {
+		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
+		cacheLock.lock()
+		defer { cacheLock.unlock() }
+		if accept {
+			guard unconfirmedSeen.contains(key), !acceptRechecked.contains(key) else { return false }
+			acceptRechecked.insert(key)
+			return true
+		}
+		guard !coldRechecked.contains(key) else { return false }
+		coldRechecked.insert(key)
+		return true
+	}
+
+	/// `judge` on a background queue; `completion` runs on the main queue. A request for a key already being judged joins that round and is not judged again.
 	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
-	                       completion: @escaping (Verdict) -> Void) {
+	                       readBudget: TimeInterval = AddressPGPChain.judgementBudget, completion: @escaping (Verdict) -> Void) {
+		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
+		cacheLock.lock()
+		cache = cache.filter { $0.value.until > Date() }
+		if let hit = cache[key] {
+			cacheLock.unlock()
+			DispatchQueue.main.async { completion(hit.verdict) }
+			return
+		}
+		if let running = rounds[key] {
+			running.waiters.append(completion)
+			cacheLock.unlock()
+			return
+		}
+		roundSequence += 1
+		let round = Round(id: roundSequence)
+		round.waiters.append(completion)
+		rounds[key] = round
+		let started = generation
+		cacheLock.unlock()
 		DispatchQueue.global(qos: .userInitiated).async {
-			let verdict = judge(callerEoa: callerEoa, localEoa: localEoa, callId: callId, sessionId: sessionId, offerExpiresAt: offerExpiresAt, offerCreatedAt: offerCreatedAt)
-			DispatchQueue.main.async { completion(verdict) }
+			let now = Date()
+			let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, readBudget: readBudget,
+			                     deadline: now.addingTimeInterval(readBudget + 1), generation: started)
+			store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
+			cacheLock.lock()
+			let waiters = round.waiters
+			round.waiters = []
+			if rounds[key]?.id == round.id { rounds[key] = nil }
+			cacheLock.unlock()
+			DispatchQueue.main.async { waiters.forEach { $0(verdict) } }
 		}
 	}
 
-	/// Drops every kept verdict. Called when the identity is cleared or the account switches: a verdict of a cleared account must not outlive it.
+	/// Drops every kept verdict and ends every running round. Called when the identity is cleared or the account switches. A round that was running
+	/// is answered unconfirmed at once, and writes nothing when it finishes.
 	static func forgetVerdicts() {
 		cacheLock.lock()
+		generation += 1
 		cache.removeAll()
+		unconfirmedSeen.removeAll()
+		coldRechecked.removeAll()
+		acceptRechecked.removeAll()
+		var pending: [(Verdict) -> Void] = []
+		for round in rounds.values {
+			pending += round.waiters
+			round.waiters = []
+		}
+		rounds.removeAll()
 		BeamioCallKeyVerdictQueue.forget()
 		cacheLock.unlock()
+		if !pending.isEmpty {
+			DispatchQueue.main.async { pending.forEach { $0(.unconfirmed) } }
+		}
 	}
 
 	/// The three conditions of the first contact (`chainRecordTrust`): the source is the whitelisted contract on chain 224422 and answered for the contact,
@@ -139,13 +246,13 @@ enum BeamioCallerKeyJudge {
 		!text.isEmpty && text.allSatisfy { $0.isHexDigit && $0.isASCII }
 	}
 
-	private static func decide(callerEoa: String, localEoa: String, now: Date) -> Verdict {
+	private static func decide(callerEoa: String, localEoa: String, now: Date, readBudget: TimeInterval, deadline: Date, generation started: Int) -> Verdict {
 		let caller = callerEoa.lowercased()
 		let local = localEoa.lowercased()
 		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable,
-		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config)
+		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config, budget: readBudget)
 		else { return .unconfirmed }
 		let chain = read.stored
 		// The chain was read, so the answer is final: no record is a proven mismatch, before the route is looked at.
@@ -188,8 +295,16 @@ enum BeamioCallerKeyJudge {
 		let contact = BeamioCallKeyStore.Contact(fp: pinnedValue, encFp: encryption, recordKeyId: chain.pgpKeyID, chainId: chainId,
 		                                         pinnedAt: millis(now), via: pinned == nil ? "first_contact" : "changed", prev: pinned?.fp)
 		// A pin that cannot be written does not change the verdict: the chain conditions held. The next judgement will run them again.
+		guard roundIsCurrent(started: started, deadline: deadline) else { return .unconfirmed }
 		_ = BeamioCallKeyStore.save(BeamioCallKeyStore.withPinned(doc, peer: caller, contact: contact))
 		return pinned == nil ? .passFirstContact : .passChanged
+	}
+
+	/// A round writes its pin only while no account change has happened and its wall-clock limit has not passed.
+	private static func roundIsCurrent(started: Int, deadline: Date) -> Bool {
+		cacheLock.lock()
+		defer { cacheLock.unlock() }
+		return started == generation && Date() < deadline
 	}
 
 	private static func millis(_ date: Date) -> Int {

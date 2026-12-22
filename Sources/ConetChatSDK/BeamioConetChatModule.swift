@@ -5597,9 +5597,7 @@ public enum BeamioConetChatModule {
 		let expiresAt = (hit.object["expiresAt"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
 		let createdAt = (hit.object["createdAt"] as? NSNumber)?.intValue
 		let createdDate = createdAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
-		BeamioCallerKeyJudge.judgeAsync(
-			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
-		) { verdict in
+		let finish: (BeamioCallerKeyJudge.Verdict) -> Void = { verdict in
 			guard gen == BeamioInboxIO.generation else { return }
 			announceCallKeyVerdict(verdict, localEoa: s.eoa, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: createdAt)
 			guard verdict.passes else { return }
@@ -5620,6 +5618,17 @@ public enum BeamioConetChatModule {
 					)
 				}
 			}
+		}
+		BeamioCallerKeyJudge.judgeAsync(
+			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
+		) { verdict in
+			if verdict == .unconfirmed, BeamioCallerKeyJudge.claimRecheck(accept: false, localEoa: s.eoa, callerEoa: from, callId: callId, sessionId: sessionId) {
+				BeamioCallerKeyJudge.judgeAsync(
+					callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
+				) { again in finish(again) }
+				return
+			}
+			finish(verdict)
 		}
 	}
 
@@ -5645,7 +5654,7 @@ public enum BeamioConetChatModule {
 	private static func announceCallKeyVerdict(
 		_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String, offerCreatedAt: Int?
 	) {
-		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
+		if verdict == .denyMismatch { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
 		// The note takes the offer's own time. The cold-start entry has no offer: its awaiting entry waits for the offer, with no time limit and no time invented.
 		BeamioCallKeyNotes.noteVerdict(
