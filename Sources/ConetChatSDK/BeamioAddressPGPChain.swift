@@ -220,12 +220,27 @@ public enum AddressPGPChain {
 	/// Attempt 4 goes to the backup at once; attempt 5 waits the backup's Retry-After (capped at 3 s), else 1 s plus jitter; attempt 6 waits 2 s plus jitter.
 	/// A non-retryable failure ends it at once. Every wait fits in the budget left (with the minimum request time to spare).
 	/// `attempt` runs one whole read on one node with the deadline; it is generic so the schedule is testable without a node.
-	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
-	                              attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> Result<T, Error> {
+	/// The transport class: a failure a node gives when it is not reached or does not answer as JSON-RPC (r2 §2.1 table).
+	static func isTransportClass(_ error: Error) -> Bool {
+		if error is HTTPStatusFailure { return true }
+		if let known = error as? ReadError {
+			switch known {
+			case .transport, .rpc: return true
+			case .unconfigured, .malformed, .disagreement, .undecodable: return false
+			}
+		}
+		return false
+	}
+
+	/// The retry driver with its report: the result, and whether the whole schedule was used up on both nodes with transport failures only (`unreachable`).
+	/// `unreachable` is the basis of the offline pass (H46 r5); it is false for any other end.
+	static func retryJudgementReport<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
+	                                    attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> (Result<T, Error>, Bool) {
 		let deadline = RetryDeadline(budget: profile.budget)
 		let maxSteps = profile.primaryAttempts + profile.backupAttempts
 		var firstFailure: TimeInterval?
 		var step = 0
+		var transportOnly = true
 		var lastError: Error = ReadError.transport("budget_exhausted")
 		while true {
 			let endpoint: Configuration
@@ -234,19 +249,20 @@ public enum AddressPGPChain {
 			} else if let alternate, step < maxSteps {
 				endpoint = alternate
 			} else {
-				return .failure(lastError)
+				return (.failure(lastError), false)
 			}
-			guard deadline.remaining >= minimumRequestSeconds else { return .failure(lastError) }
+			guard deadline.remaining >= minimumRequestSeconds else { return (.failure(lastError), false) }
 			deadline.stepCap = profile.caps[step]
 			switch attempt(endpoint, deadline) {
 			case .success(let value):
-				return .success(value)
+				return (.success(value), false)
 			case .failure(let error):
-				guard retryable(error) else { return .failure(error) }
+				guard retryable(error) else { return (.failure(error), false) }
+				if !isTransportClass(error) { transportOnly = false }
 				lastError = error
 			}
 			// The last attempt of the profile ends here: no wait is spent on a retry that will not be sent.
-			if step + 1 >= maxSteps { return .failure(lastError) }
+			if step + 1 >= maxSteps { return (.failure(lastError), transportOnly && alternate != nil) }
 			let now = retryClock()
 			let first = firstFailure ?? now
 			firstFailure = first
@@ -267,12 +283,18 @@ public enum AddressPGPChain {
 			} else if step == profile.primaryAttempts + 1 {
 				wait = backupSecondBase + retryJitter()
 			} else {
-				return .failure(lastError)
+				return (.failure(lastError), false)
 			}
-			guard wait <= deadline.remaining - minimumRequestSeconds else { return .failure(lastError) }
+			guard wait <= deadline.remaining - minimumRequestSeconds else { return (.failure(lastError), false) }
 			if wait > 0 { retrySleep(wait) }
 			step += 1
 		}
+	}
+
+	/// The retry driver without the report: the result only.
+	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
+	                              attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> Result<T, Error> {
+		retryJudgementReport(primary: primary, alternate: alternate, profile: profile, attempt: attempt).0
 	}
 
 	/// The backup configuration of a primary one: the same contract and chain on `alternateEndpoint`; nil when the primary is that endpoint already.
@@ -284,9 +306,14 @@ public enum AddressPGPChain {
 	/// The chain part of one caller key judgement: the chain id and block preflight, then the stored record and the caller's route at that block.
 	/// The backup is not read: the judgement does not use it. One attempt is the whole read on one node; the retry driver repeats it (§2.1).
 	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> Result<JudgementRead, Error> {
+		judgementReadReport(eoa: rawEoa, using: configuration, profile: profile).0
+	}
+
+	/// `judgementRead` with the driver's report (see `retryJudgementReport`).
+	static func judgementReadReport(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> (Result<JudgementRead, Error>, Bool) {
 		// The chain id is asked once per node within this judgement (§2.1: the same network context reuses a checked chain id).
 		var chainChecked = Set<String>()
-		return retryJudgement(primary: configuration, alternate: alternateConfiguration(for: configuration), profile: profile) { endpoint, deadline in
+		return retryJudgementReport(primary: configuration, alternate: alternateConfiguration(for: configuration), profile: profile) { endpoint, deadline in
 			let node = endpoint.rpcURL.absoluteString
 			if !chainChecked.contains(node) {
 				if case .failure(let error) = judgementChainCheck(using: endpoint, deadline: deadline) { return .failure(error) }

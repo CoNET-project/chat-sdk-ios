@@ -75,7 +75,8 @@ enum BeamioCallerKeyJudge {
 
 	/// The verdict for an inbound offer from `callerEoa` to `localEoa`, judged on the calling thread. `offerExpiresAt` is the offer's own expiry, when it has one.
 	static func judge(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
-	                  now: Date = Date(), profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile) -> Verdict {
+	                  now: Date = Date(), profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile,
+	                  offlineAllowed: Bool = false) -> Verdict {
 		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > now }
@@ -86,7 +87,7 @@ enum BeamioCallerKeyJudge {
 		let started = generation
 		cacheLock.unlock()
 		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
-		                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started)
+		                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
 		store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 		return verdict
 	}
@@ -165,7 +166,8 @@ enum BeamioCallerKeyJudge {
 
 	/// `judge` on a background queue; `completion` runs on the main queue. A request for a key already being judged joins that round and is not judged again.
 	static func judgeAsync(callerEoa: String, localEoa: String, callId: String, sessionId: String, offerExpiresAt: Date? = nil, offerCreatedAt: Date? = nil,
-	                       profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile, completion: @escaping (Verdict) -> Void) {
+	                       profile: AddressPGPChain.JudgementProfile = AddressPGPChain.standardProfile, offlineAllowed: Bool = false,
+	                       completion: @escaping (Verdict) -> Void) {
 		let key = cacheKey(localEoa: localEoa, callerEoa: callerEoa, callId: callId, sessionId: sessionId)
 		cacheLock.lock()
 		cache = cache.filter { $0.value.until > Date() }
@@ -188,7 +190,7 @@ enum BeamioCallerKeyJudge {
 		DispatchQueue.global(qos: .userInitiated).async {
 			let now = Date()
 			let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
-			                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started)
+			                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
 			store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 			cacheLock.lock()
 			let waiters = round.waiters
@@ -221,6 +223,19 @@ enum BeamioCallerKeyJudge {
 		}
 	}
 
+	/// The offline pass (H46 r5): the caller's pinned fingerprint is a readable `openpgp:` fingerprint of 40 hex digits, pinned on chain 224422. Nothing is written
+	/// and nothing is updated. Any other state (no pin, a broken pin, another chain) is unconfirmed.
+	private static func offlinePass(localEoa: String, callerEoa: String) -> Verdict {
+		storeLock.lock()
+		defer { storeLock.unlock() }
+		guard case .loaded(let doc) = BeamioCallKeyStore.load(eoa: localEoa), let pin = doc.contacts[callerEoa] else { return .unconfirmed }
+		let prefix = "openpgp:"
+		guard pin.chainId == chainId, pin.fp.hasPrefix(prefix), pin.fp.count == prefix.count + 40,
+		      isHex(String(pin.fp.dropFirst(prefix.count)))
+		else { return .unconfirmed }
+		return .passSame
+	}
+
 	/// The three conditions of the first contact (`chainRecordTrust`): the source is the whitelisted contract on chain 224422 and answered for the contact,
 	/// the record names a key ID, and that key ID is the ID of the encryption subkey in use.
 	static func chainRecordTrusted(chainId: Int, contract: String, queriedAddress: String, contactAddress: String, recordKeyId: String, encryptionFingerprint: String) -> Bool {
@@ -248,14 +263,19 @@ enum BeamioCallerKeyJudge {
 		!text.isEmpty && text.allSatisfy { $0.isHexDigit && $0.isASCII }
 	}
 
-	private static func decide(callerEoa: String, localEoa: String, now: Date, profile: AddressPGPChain.JudgementProfile, deadline: TimeInterval, generation started: Int) -> Verdict {
+	private static func decide(callerEoa: String, localEoa: String, now: Date, profile: AddressPGPChain.JudgementProfile, deadline: TimeInterval, generation started: Int,
+	                           offlineAllowed: Bool) -> Verdict {
 		let caller = callerEoa.lowercased()
 		let local = localEoa.lowercased()
 		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
-		guard config.isUsable,
-		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config, profile: profile)
-		else { return .unconfirmed }
+		guard config.isUsable else { return .unconfirmed }
+		let report = AddressPGPChain.judgementReadReport(eoa: caller, using: config, profile: profile)
+		guard case .success(let read) = report.0 else {
+			// Offline pass (H46 r5, PLAN r2 §4.1): only the verified incoming call path allows it, and only when the whole schedule was used up on both nodes.
+			if offlineAllowed, report.1 { return offlinePass(localEoa: local, callerEoa: caller) }
+			return .unconfirmed
+		}
 		let chain = read.stored
 		// The chain was read, so the answer is final: no record is a proven mismatch, before the route is looked at.
 		guard chain.exists else { return .denyMismatch }

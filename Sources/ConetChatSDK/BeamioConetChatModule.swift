@@ -5620,11 +5620,11 @@ public enum BeamioConetChatModule {
 			}
 		}
 		BeamioCallerKeyJudge.judgeAsync(
-			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
+			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate, offlineAllowed: true
 		) { verdict in
 			if verdict == .unconfirmed, BeamioCallerKeyJudge.claimRecheck(accept: false, localEoa: s.eoa, callerEoa: from, callId: callId, sessionId: sessionId) {
 				BeamioCallerKeyJudge.judgeAsync(
-					callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate
+					callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate, offlineAllowed: true
 				) { again in finish(again) }
 				return
 			}
