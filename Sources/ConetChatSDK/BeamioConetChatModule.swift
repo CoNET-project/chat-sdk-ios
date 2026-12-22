@@ -5654,7 +5654,7 @@ public enum BeamioConetChatModule {
 	private static func announceCallKeyVerdict(
 		_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String, offerCreatedAt: Int?
 	) {
-		if verdict == .denyMismatch { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
+		if !verdict.passes { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
 		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
 		// The note takes the offer's own time. The cold-start entry has no offer: its awaiting entry waits for the offer, with no time limit and no time invented.
 		BeamioCallKeyNotes.noteVerdict(

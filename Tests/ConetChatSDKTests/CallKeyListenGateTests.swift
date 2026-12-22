@@ -20,6 +20,7 @@ final class CallKeyListenGateTests: XCTestCase {
 	private let nowMs: Int64 = 1_796_256_001_000
 	private let generation = String(repeating: "a", count: 32)
 	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
+	private var savedSleep: (TimeInterval) -> Void = { _ in }
 	private let chain = CallKeyChainMock()
 	private var offer: [String: Any] = [:]
 	private var announced: [Announced] = []
@@ -32,6 +33,8 @@ final class CallKeyListenGateTests: XCTestCase {
 		NativeAccountPointerIsolation.begin()   // in-memory pointer defaults: no persistent account leaks in from an earlier run
 		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		savedTransport = AddressPGPChain.transport
+		savedSleep = AddressPGPChain.retrySleep
+		AddressPGPChain.retrySleep = { _ in }   // the retries of an unreachable node take no real time here
 		chain.install()
 		chain.readable = true
 		chain.exists = false
@@ -54,6 +57,7 @@ final class CallKeyListenGateTests: XCTestCase {
 	override func tearDown() {
 		settle()
 		AddressPGPChain.transport = savedTransport
+		AddressPGPChain.retrySleep = savedSleep
 		BeamioConetChatModule.callKeyVerdictObserver = nil
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		_ = BeamioInboxOwner.remove()
