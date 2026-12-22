@@ -95,8 +95,8 @@ extension BeamioConetChatModule {
 			rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint
 		)
 		guard config.isUsable,
-		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
-		      case .success(let stored) = AddressPGPChain.readStored(eoa: caller, at: block, using: config),
+		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config),
+		      case let stored = read.stored,
 		      stored.exists,
 		      let armor = AddressPGPChain.bareArmor(fromStored: stored.storedArmor), !armor.isEmpty,
 		      let primary = BeamioPGPFingerprint.fingerprint(armor: armor),

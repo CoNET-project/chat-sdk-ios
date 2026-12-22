@@ -145,9 +145,9 @@ enum BeamioCallerKeyJudge {
 		let config = AddressPGPChain.Configuration(contract: addressPgp, chainId: chainId,
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable,
-		      case .success(let block) = AddressPGPChain.validatedBlock(using: config),
-		      case .success(let chain) = AddressPGPChain.readStored(eoa: caller, at: block, using: config)
+		      case .success(let read) = AddressPGPChain.judgementRead(eoa: caller, using: config)
 		else { return .unconfirmed }
+		let chain = read.stored
 		// The chain was read, so the answer is final: no record is a proven mismatch, before the route is looked at.
 		guard chain.exists else { return .denyMismatch }
 		// A stored text that is not a readable public key armor is an answer the chain gave: a key that cannot be read (deny_mismatch).
