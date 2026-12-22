@@ -150,16 +150,99 @@ final class CallKeyListenGateTests: XCTestCase {
 
 	// MARK: - listen path
 
+	/// Guide 第七十二款④ (H46 ruling 569bfabc, item 1): an unconfirmed offer is announced, the window closes, and the offer never reaches the page.
+	/// The call stage is kept, so the one recheck can still build the call if it passes. Without a passing verdict no call is built, and the
+	/// recheck runs exactly once: two judgements in all, the first and the recheck.
 	func testAnUnconfirmedOfferIsClosedAndNeverReachesThePage() {
 		chain.readable = false
+		let counter = ReadCounter()
+		AddressPGPChain.transport = counter.install(over: AddressPGPChain.transport)
+		let oneJudgement = readsOfOneJudgement(counter)
+		let start = counter.count
 		var hash = ""
 		awaitVerdict { hash = routeOffer(offer) }
 		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
 		XCTAssertEqual(announced.first?.callId, callId)
 		XCTAssertEqual(announced.first?.sessionId, sessionId)
+		waitForReads(counter, start + 2 * oneJudgement)
+		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+		XCTAssertEqual(counter.count - start, 2 * oneJudgement, "the recheck runs exactly once: the first judgement and one more")
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"], "the recheck's unconfirmed is not announced again")
+		let made = VoiceV4R7RelayFixture.verifier(nodeWatch).buildVerifiedAccept(
+			offer: offer, ev: [:], eV: [:], callee: local, generation: generation,
+			currentGeneration: { self.generation }, createdAt: 1_796_256_000_000, nowMs: nowMs
+		)
+		guard case .failure(let error) = made else {
+			return XCTFail("an accept was built without a passing caller key verdict")
+		}
+		XCTAssertEqual(error, .invalidOffer, "no passing verdict, no call")
 		settle()
 		XCTAssertFalse(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
-		XCTAssertFalse(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs))
+		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs), "unconfirmed keeps the call stage")
+	}
+
+	/// H46 ruling item 2: the first verdict is announced at once, before the recheck reads the chain. The chain reads at the announcement are
+	/// exactly one judgement's worth; the recheck comes after.
+	func testAnUnconfirmedFirstVerdictIsAnnouncedBeforeTheRecheckStarts() {
+		chain.readable = false
+		let counter = ReadCounter()
+		AddressPGPChain.transport = counter.install(over: AddressPGPChain.transport)
+		let oneJudgement = readsOfOneJudgement(counter)
+		let start = counter.count
+		var readsAtAnnounce: Int?
+		let announcedNow = expectation(description: "first verdict announced")
+		onAnnounced = {
+			if readsAtAnnounce == nil {
+				readsAtAnnounce = counter.count
+				announcedNow.fulfill()
+			}
+		}
+		_ = routeOffer(offer)
+		wait(for: [announcedNow], timeout: 10)
+		onAnnounced = nil
+		XCTAssertEqual(readsAtAnnounce, start + oneJudgement, "at the announcement the recheck has not read the chain yet")
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
+		waitForReads(counter, start + 2 * oneJudgement)
+		XCTAssertGreaterThan(counter.count, start + oneJudgement, "the recheck runs after the announcement")
+	}
+
+	/// H46 ruling item 1, the pass side: an unconfirmed first verdict and a passing recheck. The pass is announced and the offer is handed over; the call
+	/// stage is still kept after the unconfirmed verdict, which is what lets this pass build the call.
+	func testAnUnconfirmedOfferRechecksIntoAPassThatIsDelivered() {
+		chain.readable = false
+		var hash = ""
+		onAnnounced = { [unowned self] in
+			// The first verdict is announced before the recheck starts: the chain answers from now on.
+			if self.announced.count == 1 {
+				self.chain.readable = true
+				self.recordNames(CallKeySynthetic.singleSubkeyKey())
+			}
+		}
+		hash = routeOffer(offer)
+		let deadline = Date().addingTimeInterval(10)
+		while announced.count < 2, Date() < deadline {
+			RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+		}
+		onAnnounced = nil
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed", "pass_first_contact"], "the recheck's pass is announced after the unconfirmed one")
+		awaitInboxRecord(armorHash: hash)
+		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hash), "the passing recheck hands the offer over")
+		XCTAssertTrue(BeamioVoiceV4CallStage.hasRetained(callId: callId, sessionId: sessionId, nowMs: nowMs), "the call stage survived the unconfirmed verdict")
+	}
+
+	/// Chain reads of one judgement alone, on the same unreachable chain. The listen path's first judgement reads the same number.
+	private func readsOfOneJudgement(_ counter: ReadCounter) -> Int {
+		let before = counter.count
+		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: "probe-\(callId)", sessionId: sessionId, now: Date())
+		return counter.count - before
+	}
+
+	/// Spins the run loop until the chain has been read `target` times, or 10 seconds pass.
+	private func waitForReads(_ counter: ReadCounter, _ target: Int) {
+		let deadline = Date().addingTimeInterval(10)
+		while counter.count < target, Date() < deadline {
+			RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+		}
 	}
 
 	func testADenyMismatchOfferIsClosedAndNeverReachesThePage() {
@@ -419,5 +502,26 @@ final class CallKeyListenGateTests: XCTestCase {
 		wait(for: [cleared], timeout: 10)
 		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId))
 		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer), "after the clear the accept gate refuses")
+	}
+}
+
+/// Counts the chain reads of a test, wrapping the transport. Reads run on background queues, so the count is locked. Test only.
+private final class ReadCounter {
+	private let lock = NSLock()
+	private var reads = 0
+
+	var count: Int {
+		lock.lock()
+		defer { lock.unlock() }
+		return reads
+	}
+
+	func install(over inner: @escaping (URL, Data) -> Result<Data, Error>) -> (URL, Data) -> Result<Data, Error> {
+		return { [self] url, body in
+			lock.lock()
+			reads += 1
+			lock.unlock()
+			return inner(url, body)
+		}
 	}
 }
