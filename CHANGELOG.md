@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.14
+
+- The caller key judgement of an inbound call keeps only a passing or a denying verdict, for the replay window of that call. An unconfirmed verdict is never kept. A judgement is one round per key: a request for the same key while it runs joins that round and reads the chain no more.
+- A judgement reads the caller's chain record within one budget: 8 seconds for the reject preparation (two primary attempts and one backup, with a per-step cap of 3.5, 1.5 and 3.0 seconds), 11 seconds for the standard path, and 4 seconds for the accept recheck. The retries follow the primary-then-backup schedule; the backup is asked only after the primary phase.
+- The first verdict is announced at once. An unconfirmed verdict closes the window on the shell without ringing; the cold pull and the accept entry each allow one recheck of an unconfirmed call. Only a deny ends the call stage; an unconfirmed call keeps it, so a passing recheck can still build the call.
+- Offline pass: an incoming offer that was verified and admitted passes when both chain nodes fail with transport errors only, the whole schedule was used, and this device holds a valid `openpgp:` pin of 40 hex digits for the caller on chain 224422. The pass covers that call only, for the window of that call. Nothing is written and no pin is updated. It is not offered on the public cold-start entry.
+- The public interface is unchanged. `BeamioConetChatProtocol.formalVersion` stays `0.2.3`, as in 0.2.13. `Package.swift` still uses `X19.xcframework.zip` of `v0.2.11`.
+
 ## 0.2.13 (tag `v0.2.13`)
 
 - A media frame is one attempt whose budget is at most 1.0 second. Its timed-out (`uncertain`) failure is no verdict on the entry: over plain HTTP it writes no degrade and no pending mark, so it cannot count toward the global https-only rule; over https it takes a 2-second cooldown instead of the 120-second removal, and the entry stays in the warm and hot pools. A single attempt with a longer budget, and every other attempt, keep their rules, as do interception, redirect and not-sent results. The global https-only window is logged once per window with `os_log` at the default level, with counts only.
