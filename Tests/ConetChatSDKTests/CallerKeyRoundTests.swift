@@ -199,6 +199,23 @@ final class CallerKeyRoundTests: XCTestCase {
 		XCTAssertLessThanOrEqual(now() - started, 4.5)
 	}
 
+	/// The caller is part of every kept record: the same call and session ids from another caller share nothing.
+	func testTheSameIdsFromAnotherCallerShareNothing() {
+		answerWithAPassingRecord()
+		let callId = UUID().uuidString
+		let other = "0x3333333333333333333333333333333333333333"
+		XCTAssertTrue(judgeNow(callId).passes)
+		let reads = chain.keysCalls.count
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: other, callId: callId, sessionId: "s1", now: Date()))
+		XCTAssertFalse(admitsOffMain(["callId": callId, "sessionId": "s1", "from": other]), "one caller's pass admits no other")
+		XCTAssertEqual(chain.keysCalls.count, reads)
+		chain.exists = false
+		XCTAssertEqual(BeamioCallerKeyJudge.judge(callerEoa: other, localEoa: local, callId: callId, sessionId: "s1", now: Date(),
+		                                          profile: AddressPGPChain.noSleep(AddressPGPChain.standardProfile)), .denyMismatch)
+		XCTAssertGreaterThan(chain.keysCalls.count, reads, "the other caller is read from the chain on its own")
+		XCTAssertTrue(admitsOffMain(offer(callId)), "the first caller's pass is still there")
+	}
+
 	// MARK: - the accept gate and a judgement still running
 
 	func testAcceptWaitsForTheRunningFirstJudgementAndAdmitsItsPass() {
