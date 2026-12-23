@@ -7,6 +7,8 @@ struct BeamioVoiceV4Verifier {
     let watcher: BeamioGuardianNodeWatch
     let sign: (_ message: String, _ expectedEoa: String) -> String?
     let admitsAccept: (_ localEoa: String, _ offer: [String: Any]) -> Bool
+    /// The time sources of the caller key judgements this verifier starts.
+    var judgementTiming: AddressPGPChain.JudgementTiming = .live
 
     static let live = BeamioVoiceV4Verifier(watcher: .shared, sign: { message, callee in
         try? BeamioConetChatSignBroker.requestEip191Sync(message: message, expectedEoa: callee).get()

@@ -35,8 +35,6 @@ public enum AddressPGPChain {
 		case malformed
 		/// The configured node reports a chain id other than the expected one: never a basis for a write.
 		case disagreement(String)
-		/// The node answered, but the answer does not decode as the ABI it must have (an answer of the chain: never retried).
-		case undecodable
 	}
 
 	/// What the chain says about one account at one block.
@@ -91,6 +89,7 @@ public enum AddressPGPChain {
 			done.signal()
 		}
 		guard let task else { return .failure(ReadError.transport("bad_rpc_origin")) }
+		RequestCancel.current?.onCancel { task.cancel() }
 		task.resume()
 		if done.wait(timeout: .now() + timeoutSeconds + 1) == .timedOut { return .failure(ReadError.transport("timeout")) }
 		return outcome
@@ -98,58 +97,54 @@ public enum AddressPGPChain {
 
 	// MARK: - Judgement retry (H46 §2.1)
 
-	/// Clock, sleep, jitter and the answer wait of the judgement retry. Tests replace them, so no unit test really waits.
-	static var retryClock: () -> TimeInterval = { Date().timeIntervalSince1970 }
-	static var retrySleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
-	static var retryJitter: () -> TimeInterval = { TimeInterval.random(in: 0 ..< 0.25) }
-	/// Waits on the semaphore of one request for at most `seconds`; true when the answer came in time. Replaced in tests to model a slow node.
-	static var answerWait: (DispatchSemaphore, TimeInterval) -> Bool = { done, seconds in done.wait(timeout: .now() + max(0, seconds)) == .success }
+	/// The time sources of one judgement. The value travels with the judgement profile, so every step of one judgement reads one clock.
+	struct JudgementTiming {
+		var clock: () -> TimeInterval
+		var sleep: (TimeInterval) -> Void
+		var jitter: () -> TimeInterval
+		/// Waits on the semaphore of one request for at most `seconds`; true when the answer came in time.
+		var answerWait: (DispatchSemaphore, TimeInterval) -> Bool
 
-	/// The single-request ceiling of a judgement (wall clock). A response that takes about 3 s must still succeed.
-	static var requestCapSeconds: TimeInterval = 4
-
-	/// The time table of one judgement (H46 r2 §2.1 and CONFIRM-r2 item 1). `caps` gives the wall-clock ceiling of one request for an attempt index;
-	/// an index not listed uses `requestCapSeconds`. Attempts 0..<primaryAttempts go to the primary node, the next `backupAttempts` to the backup.
-	struct JudgementProfile {
-		let budget: TimeInterval
-		let primaryAttempts: Int
-		let backupAttempts: Int
-		let caps: [Int: TimeInterval]
+		static let live = JudgementTiming(
+			clock: { Date().timeIntervalSince1970 },
+			sleep: { Thread.sleep(forTimeInterval: $0) },
+			jitter: { TimeInterval.random(in: 0 ..< 0.25) },
+			answerWait: { done, seconds in done.wait(timeout: .now() + max(0, seconds)) == .success }
+		)
 	}
 
-	/// The judgement of an incoming call: the 11 s budget with the schedule the judgement has always used.
-	static let standardProfile = JudgementProfile(budget: judgementBudget, primaryAttempts: 3, backupAttempts: 3, caps: [:])
-	/// The accept recheck: 4 s in all (CONFIRM-r4 item 2).
-	static let acceptRecheckProfile = JudgementProfile(budget: 4, primaryAttempts: 3, backupAttempts: 3, caps: [:])
-	/// The reject preparation with a budget: two primary attempts, then one backup; ceilings 3.5, 1.5 and 3.0 s (CONFIRM-r1 item 1, r2 §2.3 row 8 s).
-	static func rejectProfile(budget: TimeInterval) -> JudgementProfile {
-		JudgementProfile(budget: budget, primaryAttempts: 2, backupAttempts: 1, caps: [0: 3.5, 1: 1.5, 2: 3.0])
-	}
-	/// The total budget of one caller key judgement: every request and every wait of it together.
-	static let judgementBudget: TimeInterval = 11
-	/// A request is not started with less budget than this.
-	static let minimumRequestSeconds: TimeInterval = 0.3
-	/// The first phase asks the primary node again at these offsets from its first failure.
-	static let firstPhaseOffsets: [TimeInterval] = [1.2, 2.3]
-	/// The backup node: the first attempt comes at once; the next waits the Retry-After (capped), else `backoffBase` plus jitter.
-	static let retryAfterCap: TimeInterval = 3
-	static let backupFirstBase: TimeInterval = 1
-	/// The attempt after that waits this many seconds plus jitter.
-	static let backupSecondBase: TimeInterval = 2
-	/// The backup RPC of a judgement when the shell gives no other (the CoNET public node, §2.1).
-	static let alternateEndpoint = URL(string: "https://publicrpc.conet.network")!
+	/// Lets the waiter of a bounded request cancel what the transport started for it.
+	final class RequestCancel {
+		private static let threadKey = "network.conet.beamio.address-pgp.request-cancel"
+		private let lock = NSLock()
+		private var cancelled = false
+		private var handler: (() -> Void)?
 
-	/// The end of one judgement's budget.
-	final class RetryDeadline {
-		let end: TimeInterval
+		/// The cancel holder of the request running on this thread; nil outside a bounded request.
+		static var current: RequestCancel? { Thread.current.threadDictionary[threadKey] as? RequestCancel }
 
-		init(budget: TimeInterval = AddressPGPChain.judgementBudget) {
-			end = AddressPGPChain.retryClock() + budget
+		func onCancel(_ action: @escaping () -> Void) {
+			lock.lock()
+			let now = cancelled
+			if !now { handler = action }
+			lock.unlock()
+			if now { action() }
 		}
 
-		var remaining: TimeInterval { end - AddressPGPChain.retryClock() }
-		/// The ceiling of the request about to be sent, set by the driver from the profile. Nil: `requestCapSeconds`.
-		var stepCap: TimeInterval?
+		func cancel() {
+			lock.lock()
+			cancelled = true
+			let action = handler
+			handler = nil
+			lock.unlock()
+			action?()
+		}
+
+		fileprivate func run<T>(_ body: () -> T) -> T {
+			Thread.current.threadDictionary[Self.threadKey] = self
+			defer { Thread.current.threadDictionary.removeObject(forKey: Self.threadKey) }
+			return body()
+		}
 	}
 
 	/// A non-2xx answer of the node, with the Retry-After seconds when the answer gives a valid one.
@@ -158,23 +153,104 @@ public enum AddressPGPChain {
 		let retryAfter: TimeInterval?
 	}
 
+	/// A failure of the judgement's own reading of a node's answer. A node cannot cure it, and it is never a basis of the offline pass (internal).
+	enum JudgementFault: Error, Equatable {
+		/// The answer does not decode as the ABI it must have.
+		case undecodable
+	}
+
+	/// The end of one judgement's budget.
+	final class RetryDeadline {
+		let timing: JudgementTiming
+		let end: TimeInterval
+
+		init(budget: TimeInterval, timing: JudgementTiming) {
+			self.timing = timing
+			end = timing.clock() + budget
+		}
+
+		var remaining: TimeInterval { end - timing.clock() }
+		/// The ceiling of the request about to be sent, by the number of earlier requests of its phase on this node. Set by the driver from the
+		/// profile. Nil: the budget left.
+		var cap: ((Int) -> TimeInterval)?
+	}
+
+	/// The schedule of one judgement. `primaryCaps` and `backupCaps` are the wall-clock ceilings of one request by the number of earlier requests of
+	/// the same phase on that node; the last entry holds for every later one. `backupReserve` is the time kept for the backup: a primary request is
+	/// capped at what is left minus it. `primaryTimeoutLimit` primary timeouts end the primary's turn. A backup attempt is started only with at
+	/// least `backupMinimum` seconds left.
+	struct JudgementProfile {
+		var budget: TimeInterval
+		let primaryAttempts: Int
+		let backupAttempts: Int
+		let primaryCaps: [TimeInterval]
+		let backupCaps: [TimeInterval]
+		let backupReserve: TimeInterval
+		let primaryTimeoutLimit: Int
+		let backupMinimum: TimeInterval
+		var timing: JudgementTiming = .live
+
+		func withBudget(_ seconds: TimeInterval) -> JudgementProfile {
+			var next = self
+			next.budget = seconds
+			return next
+		}
+	}
+
+	/// The judgement of an incoming call (r2 §2.1): 11 s in all. Primary requests are capped at 4 s, then 3 s; 3 s stay for the backup, whose
+	/// requests are capped at 4 s; two primary timeouts hand over to the backup.
+	static let standardProfile = JudgementProfile(
+		budget: judgementBudget, primaryAttempts: 3, backupAttempts: 3, primaryCaps: [4, 3], backupCaps: [4], backupReserve: 3,
+		primaryTimeoutLimit: 2, backupMinimum: minimumRequestSeconds)
+	/// The accept recheck (CONFIRM-H46-r4 item 2): 4 s in all. A timeout class attempt is made once on the primary, up to 4 s. Fast failures are
+	/// retried on the primary at 0, 1.2 and 2.3 s; the backup is tried only with at least 1 s left.
+	static let acceptRecheckProfile = JudgementProfile(
+		budget: 4, primaryAttempts: 3, backupAttempts: 3, primaryCaps: [4], backupCaps: [4], backupReserve: 0,
+		primaryTimeoutLimit: 1, backupMinimum: backupMinimumSeconds)
+	/// The reject preparation (CONFIRM-H46-r2 item 1): the same retry schedule in `budget` (8 s), with ceilings 3.5 then 1.5 s on the primary and
+	/// 3.0 s on the backup.
+	static func rejectProfile(budget: TimeInterval) -> JudgementProfile {
+		JudgementProfile(
+			budget: budget, primaryAttempts: 3, backupAttempts: 3, primaryCaps: [3.5, 1.5], backupCaps: [3], backupReserve: 3,
+			primaryTimeoutLimit: 2, backupMinimum: minimumRequestSeconds)
+	}
+	/// The total budget of one caller key judgement: every request and every wait of it together.
+	static let judgementBudget: TimeInterval = 11
+	/// A request is not started with less budget than this.
+	static let minimumRequestSeconds: TimeInterval = 0.3
+	/// Less than this is not a useful turn: the primary is left when only this much would remain beside the backup's reserve.
+	static let backupMinimumSeconds: TimeInterval = 1
+	/// The fast-failure offsets of the primary phase, from its first failure: the second attempt at 1.2 s, the third at 2.3 s.
+	static let firstPhaseOffsets: [TimeInterval] = [1.2, 2.3]
+	/// The backup node: the first attempt comes at once; the next waits the Retry-After (capped), else `backupFirstBase` plus jitter.
+	static let retryAfterCap: TimeInterval = 3
+	static let backupFirstBase: TimeInterval = 1
+	/// The attempt after that waits this many seconds plus jitter.
+	static let backupSecondBase: TimeInterval = 2
+	/// The backup RPC of a judgement when the shell gives no other (the CoNET public node, §2.1).
+	static let alternateEndpoint = URL(string: "https://publicrpc.conet.network")!
+
 	/// `Retry-After` as non-negative seconds, or nil when it is missing or not a number.
 	static func retryAfterSeconds(_ http: HTTPURLResponse) -> TimeInterval? {
 		guard let text = http.value(forHTTPHeaderField: "Retry-After")?.trimmingCharacters(in: .whitespaces),
-		      let seconds = Double(text), seconds.isFinite, seconds >= 0
+			let seconds = Double(text), seconds.isFinite, seconds >= 0
 		else { return nil }
 		return seconds
 	}
 
-	/// Runs `transport` and waits at most `seconds`. A request still running after that is abandoned: its answer is dropped.
-	static func boundedTransport(_ url: URL, _ body: Data, within seconds: TimeInterval) -> Result<Data, Error> {
+	/// Runs `transport` and waits at most `seconds`. A request still running after that is cancelled and its answer is dropped.
+	static func boundedTransport(_ url: URL, _ body: Data, within seconds: TimeInterval, timing: JudgementTiming) -> Result<Data, Error> {
 		let box = TransportBox()
 		let done = DispatchSemaphore(value: 0)
+		let cancel = RequestCancel()
 		DispatchQueue.global(qos: .userInitiated).async {
-			box.set(transport(url, body))
+			box.set(cancel.run { transport(url, body) })
 			done.signal()
 		}
-		if !answerWait(done, seconds) { return .failure(ReadError.transport("timeout")) }
+		if !timing.answerWait(done, seconds) {
+			cancel.cancel()
+			return .failure(ReadError.transport("timeout"))
+		}
 		return box.get()
 	}
 
@@ -198,103 +274,135 @@ public enum AddressPGPChain {
 	/// A failure another attempt may cure: transport or HTTP failures, a JSON-RPC error, an answer with no valid envelope or shape.
 	/// A missing configuration, a chain id that is not CoNET L1, and an answer that does not decode are never retried.
 	static func retryable(_ error: Error) -> Bool {
+		if error is JudgementFault { return false }
 		if let known = error as? ReadError {
 			switch known {
-			case .unconfigured, .disagreement, .undecodable: return false
+			case .unconfigured, .disagreement: return false
 			case .transport, .rpc, .malformed: return true
 			}
 		}
 		return true
 	}
 
-	/// One RPC call of a judgement attempt: one bounded request, its ceiling the smaller of `requestCapSeconds` and the budget left.
-	/// Nil `deadline` is one plain attempt (the other readers are unchanged).
-	static func rpcBudgeted(_ method: String, _ params: [Any], using config: Configuration, deadline: RetryDeadline?) -> Result<Any, Error> {
-		guard let deadline else { return rpc(method, params, using: config) }
-		let seconds = min(deadline.stepCap ?? requestCapSeconds, deadline.remaining)
-		guard seconds >= minimumRequestSeconds else { return .failure(ReadError.transport("budget_exhausted")) }
-		return rpcUnlogged(method, params, using: config, within: seconds)
+	/// A request that got no answer in time: the bounded transport's own timeout, or the session's.
+	static func isTimeout(_ error: Error) -> Bool {
+		if let known = error as? ReadError, case .transport("timeout") = known { return true }
+		return (error as? URLError)?.code == .timedOut
 	}
 
-	/// The retry driver of a judgement (§2.1). Attempt 1 and 2 and 3 go to the primary node at 0 s, then 1.2 s and 2.3 s after the first failure.
-	/// Attempt 4 goes to the backup at once; attempt 5 waits the backup's Retry-After (capped at 3 s), else 1 s plus jitter; attempt 6 waits 2 s plus jitter.
-	/// A non-retryable failure ends it at once. Every wait fits in the budget left (with the minimum request time to spare).
-	/// `attempt` runs one whole read on one node with the deadline; it is generic so the schedule is testable without a node.
-	/// The transport class: a failure a node gives when it is not reached or does not answer as JSON-RPC (r2 §2.1 table).
+	/// The transport class (§2.1 table): the node was not reached or did not answer as JSON-RPC. Whatever the transport itself reports (a DNS,
+	/// connection or TLS error, an HTTP status) is of this class. A wrong shape, a wrong chain, a fault of this device and an answer that does not
+	/// decode are not.
 	static func isTransportClass(_ error: Error) -> Bool {
-		if error is HTTPStatusFailure { return true }
+		if error is JudgementFault { return false }
 		if let known = error as? ReadError {
 			switch known {
 			case .transport, .rpc: return true
-			case .unconfigured, .malformed, .disagreement, .undecodable: return false
+			case .unconfigured, .malformed, .disagreement: return false
 			}
 		}
-		return false
+		return true
 	}
 
-	/// The retry driver with its report: the result, and whether the whole schedule was used up on both nodes with transport failures only (`unreachable`).
-	/// `unreachable` is the basis of the offline pass (H46 r5); it is false for any other end.
+	/// Of the failures of one phase, the one that decides the next step: an answer that is never retried, then a wrong shape, then a timeout,
+	/// then a status that names its Retry-After, then the rest.
+	static func decisiveFailure(_ failures: [Error]) -> Error? {
+		func rank(_ error: Error) -> Int {
+			if !retryable(error) { return 4 }
+			if !isTransportClass(error) { return 3 }
+			if isTimeout(error) { return 2 }
+			return (error as? HTTPStatusFailure)?.retryAfter != nil ? 1 : 0
+		}
+		return failures.max { rank($0) < rank($1) }
+	}
+
+	/// One RPC call of a judgement attempt: one bounded request, its ceiling the smaller of the schedule's ceiling and the budget left.
+	/// `phaseRequest` counts the earlier requests of the same phase on this node. Nil `deadline` is one plain attempt (the other readers).
+	static func rpcBudgeted(_ method: String, _ params: [Any], using config: Configuration, deadline: RetryDeadline?, phaseRequest: Int = 0) -> Result<Any, Error> {
+		guard let deadline else { return rpc(method, params, using: config) }
+		let seconds = min(deadline.cap?(phaseRequest) ?? deadline.remaining, deadline.remaining)
+		guard seconds >= minimumRequestSeconds else { return .failure(ReadError.transport("budget_exhausted")) }
+		let answer = rpcUnlogged(method, params, using: config, within: seconds, timing: deadline.timing)
+		// No valid envelope (not JSON, another id, no result): the node did not answer as JSON-RPC, a transport failure of the judgement.
+		if case .failure(let error) = answer, (error as? ReadError) == .malformed { return .failure(ReadError.transport("envelope")) }
+		return answer
+	}
+
+	/// The retry driver of a judgement (§2.1). The primary node is asked by attempt. After a fast failure the next primary attempt comes at its
+	/// offset from the first failure (1.2 s, then 2.3 s); after a timeout it comes at once. The primary is left for the backup after its last
+	/// attempt, after `primaryTimeoutLimit` timeouts, or when less than 1 s would remain once the backup's reserve is kept. The backup's first
+	/// attempt comes at once; its later ones wait their backoff, after a timeout too. The result is the last attempt's. The flag is true when both
+	/// nodes were asked, every failure was a transport failure, and the schedule or the budget is used up: a basis of the offline pass (H46 r5).
+	/// `attempt` runs one whole read on one node with the deadline; it is generic so the schedule does not depend on what is read.
 	static func retryJudgementReport<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
-	                                    attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> (Result<T, Error>, Bool) {
-		let deadline = RetryDeadline(budget: profile.budget)
-		let maxSteps = profile.primaryAttempts + profile.backupAttempts
-		var firstFailure: TimeInterval?
-		var step = 0
+										attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> (Result<T, Error>, Bool) {
+		let timing = profile.timing
+		let deadline = RetryDeadline(budget: profile.budget, timing: timing)
+		// A budget too small to keep the reserve keeps none: the preferred node is still asked first.
+		let reserve = alternate == nil || profile.budget - profile.backupReserve < backupMinimumSeconds ? 0 : profile.backupReserve
+		var primaryTries = 0
+		var primaryTimeouts = 0
+		var backupTries = 0
+		var onPrimary = true
 		var transportOnly = true
+		var firstFailure: TimeInterval?
 		var lastError: Error = ReadError.transport("budget_exhausted")
+		func ended() -> (Result<T, Error>, Bool) {
+			(.failure(lastError), transportOnly && primaryTries > 0 && backupTries > 0)
+		}
 		while true {
+			guard deadline.remaining >= (onPrimary ? minimumRequestSeconds : profile.backupMinimum) else { return ended() }
 			let endpoint: Configuration
-			if step < profile.primaryAttempts {
+			if onPrimary {
 				endpoint = primary
-			} else if let alternate, step < maxSteps {
-				endpoint = alternate
+				primaryTries += 1
+				deadline.cap = { [unowned deadline] request in
+					min(profile.primaryCaps[min(request, profile.primaryCaps.count - 1)], max(0, deadline.remaining - reserve))
+				}
 			} else {
-				return (.failure(lastError), false)
+				guard let alternate, backupTries < profile.backupAttempts else { return ended() }
+				endpoint = alternate
+				backupTries += 1
+				deadline.cap = { request in profile.backupCaps[min(request, profile.backupCaps.count - 1)] }
 			}
-			guard deadline.remaining >= minimumRequestSeconds else { return (.failure(lastError), false) }
-			deadline.stepCap = profile.caps[step]
+			let error: Error
 			switch attempt(endpoint, deadline) {
-			case .success(let value):
-				return (.success(value), false)
-			case .failure(let error):
-				guard retryable(error) else { return (.failure(error), false) }
-				if !isTransportClass(error) { transportOnly = false }
-				lastError = error
+			case .success(let value): return (.success(value), false)
+			case .failure(let failure): error = failure
 			}
-			// The last attempt of the profile ends here: no wait is spent on a retry that will not be sent.
-			if step + 1 >= maxSteps { return (.failure(lastError), transportOnly && alternate != nil) }
-			let now = retryClock()
+			guard retryable(error) else { return (.failure(error), false) }
+			if !isTransportClass(error) { transportOnly = false }
+			lastError = error
+			let now = timing.clock()
 			let first = firstFailure ?? now
 			firstFailure = first
-			let wait: TimeInterval
-			if step < profile.primaryAttempts - 1 {
-				// Primary attempts after the first: at 1.2 s and 2.3 s after the first failure.
-				wait = max(0, first + firstPhaseOffsets[step] - now)
-			} else if step == profile.primaryAttempts - 1 {
-				// The last primary attempt failed: the backup goes at once.
-				wait = 0
-			} else if step == profile.primaryAttempts {
-				// The first backup attempt failed: Retry-After (capped at 3 s), else 1 s plus jitter.
-				if let status = lastError as? HTTPStatusFailure, let seconds = status.retryAfter {
+			var wait: TimeInterval = 0
+			if onPrimary {
+				let timedOut = isTimeout(error)
+				if timedOut { primaryTimeouts += 1 }
+				onPrimary = primaryTries < profile.primaryAttempts && primaryTimeouts < profile.primaryTimeoutLimit
+				if onPrimary, !timedOut {
+					wait = max(0, first + firstPhaseOffsets[min(primaryTries, firstPhaseOffsets.count) - 1] - now)
+				}
+				if onPrimary, alternate != nil, deadline.remaining - wait - reserve < backupMinimumSeconds {
+					onPrimary = false
+					wait = 0
+				}
+			} else if backupTries == 1 {
+				if let status = error as? HTTPStatusFailure, let seconds = status.retryAfter {
 					wait = min(seconds, retryAfterCap)
 				} else {
-					wait = backupFirstBase + retryJitter()
+					wait = backupFirstBase + timing.jitter()
 				}
-			} else if step == profile.primaryAttempts + 1 {
-				wait = backupSecondBase + retryJitter()
 			} else {
-				return (.failure(lastError), false)
+				wait = backupSecondBase + timing.jitter()
 			}
-			guard wait <= deadline.remaining - minimumRequestSeconds else { return (.failure(lastError), false) }
-			if wait > 0 { retrySleep(wait) }
-			step += 1
+			// No wait is spent on an attempt that will not be sent.
+			guard onPrimary || (alternate != nil && backupTries < profile.backupAttempts),
+			      deadline.remaining - wait >= (onPrimary ? minimumRequestSeconds : profile.backupMinimum)
+			else { return ended() }
+			if wait > 0 { timing.sleep(wait) }
 		}
-	}
-
-	/// The retry driver without the report: the result only.
-	static func retryJudgement<T>(primary: Configuration, alternate: Configuration?, profile: JudgementProfile = standardProfile,
-	                              attempt: (Configuration, RetryDeadline) -> Result<T, Error>) -> Result<T, Error> {
-		retryJudgementReport(primary: primary, alternate: alternate, profile: profile, attempt: attempt).0
 	}
 
 	/// The backup configuration of a primary one: the same contract and chain on `alternateEndpoint`; nil when the primary is that endpoint already.
@@ -303,43 +411,45 @@ public enum AddressPGPChain {
 		return Configuration(contract: config.contract, chainId: config.chainId, rpcURL: alternateEndpoint)
 	}
 
-	/// The chain part of one caller key judgement: the chain id and block preflight, then the stored record and the caller's route at that block.
-	/// The backup is not read: the judgement does not use it. One attempt is the whole read on one node; the retry driver repeats it (§2.1).
-	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> Result<JudgementRead, Error> {
-		judgementReadReport(eoa: rawEoa, using: configuration, profile: profile).0
-	}
-
-	/// `judgementRead` with the driver's report (see `retryJudgementReport`).
-	static func judgementReadReport(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> (Result<JudgementRead, Error>, Bool) {
-		// The chain id is asked once per node within this judgement (§2.1: the same network context reuses a checked chain id).
-		var chainChecked = Set<String>()
-		return retryJudgementReport(primary: configuration, alternate: alternateConfiguration(for: configuration), profile: profile) { endpoint, deadline in
-			let node = endpoint.rpcURL.absoluteString
-			if !chainChecked.contains(node) {
-				if case .failure(let error) = judgementChainCheck(using: endpoint, deadline: deadline) { return .failure(error) }
-				chainChecked.insert(node)
-			}
-			switch latestBlock(using: endpoint, retry: deadline) {
-			case .failure(let error): return .failure(error)
-			case .success(let block):
-				switch readStored(eoa: rawEoa, at: block, using: endpoint, retry: deadline) {
-				case .failure(let error): return .failure(error)
-				case .success(let stored): return .success(JudgementRead(block: block, stored: stored))
-				}
-			}
+	/// Two requests at once, each bounded by its own ceiling; both answers are returned. The first runs on a background queue.
+	static func together<A, B>(_ first: () -> A, _ second: () -> B) -> (A, B) {
+		withoutActuallyEscaping(first) { firstCall in
+			let group = DispatchGroup()
+			let box = ResultBox<A>()
+			DispatchQueue.global(qos: .userInitiated).async(group: group) { box.value = firstCall() }
+			let secondValue = second()
+			group.wait()
+			return (box.value!, secondValue)
 		}
 	}
 
-	/// The chain id check of one node, asked once per judgement. A chain id that is not CoNET L1 is an answer (never retried); an answer whose shape is
-	/// wrong, or any failed call, is retried.
-	static func judgementChainCheck(using configuration: Configuration, deadline: RetryDeadline) -> Result<Void, Error> {
-		guard configuration.chainId == 224422 else { return .failure(ReadError.disagreement("chain_id")) }
-		switch rpcBudgeted("eth_chainId", [], using: configuration, deadline: deadline) {
-		case .failure(let error): return .failure(error)
-		case .success(let value):
-			guard let text = value as? String else { return .failure(ReadError.malformed) }
-			guard quantity(text) == configuration.chainId else { return .failure(ReadError.disagreement("chain_id")) }
-			return .success(())
+	private final class ResultBox<T> {
+		var value: T?
+	}
+
+	/// The state of one judgement across its attempts: what was read on the current node (the chain id and the block; then the record and the
+	/// route at that block), how often each phase was asked there, and, over both nodes, whether a decodable record was read and whether an answer
+	/// of a wrong shape was seen. Only what failed is asked again on the same node.
+	private final class ReadProgress {
+		var node = ""
+		var chainOK = false
+		var block: String?
+		var keys: StoredKeys?
+		var route: BeamioOwnRouteCheck.ChainRoute?
+		var headerRequests = 0
+		var recordRequests = 0
+		var recordSeen = false
+		var badShape = false
+
+		func enter(_ current: String) {
+			guard current != node else { return }
+			node = current
+			chainOK = false
+			block = nil
+			keys = nil
+			route = nil
+			headerRequests = 0
+			recordRequests = 0
 		}
 	}
 
@@ -347,6 +457,95 @@ public enum AddressPGPChain {
 	struct JudgementRead: Equatable {
 		var block: String
 		var stored: StoredRead
+	}
+
+	/// What one judgement's chain read ended with.
+	struct JudgementReport {
+		var result: Result<JudgementRead, Error>
+		/// Both nodes were asked and used up, every failure was a transport failure, and no record and no wrong shape was seen.
+		var offlineBasis: Bool
+		/// A decodable record or route answer of the chain was read, on either node.
+		var recordSeen: Bool
+	}
+
+	/// The chain part of one caller key judgement. The first phase asks the chain id and the latest block together; the second asks the record and
+	/// the route together at that block. A failed request is asked again on the same node; the answers already given are kept. Another node starts
+	/// from the first phase, with its own chain id check.
+	static func judgementRead(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> Result<JudgementRead, Error> {
+		judgementReadReport(eoa: rawEoa, using: configuration, profile: profile).result
+	}
+
+	/// `judgementRead` with what the judgement needs to know about a failed read (see `JudgementReport`).
+	static func judgementReadReport(eoa rawEoa: String, using configuration: Configuration, profile: JudgementProfile = standardProfile) -> JudgementReport {
+		let progress = ReadProgress()
+		let eoa = rawEoa.lowercased()
+		let (result, exhausted) = retryJudgementReport(primary: configuration, alternate: alternateConfiguration(for: configuration), profile: profile) { endpoint, deadline -> Result<JudgementRead, Error> in
+			progress.enter(endpoint.rpcURL.absoluteString)
+			if !progress.chainOK || progress.block == nil {
+				let needChain = !progress.chainOK
+				let needBlock = progress.block == nil
+				let request = progress.headerRequests
+				progress.headerRequests += 1
+				let (chainResult, blockResult) = together(
+					{ () -> Result<Void, Error>? in needChain ? judgementChainCheck(using: endpoint, deadline: deadline, phaseRequest: request) : nil },
+					{ () -> Result<String, Error>? in needBlock ? latestBlock(using: endpoint, retry: deadline, phaseRequest: request) : nil }
+				)
+				var failures: [Error] = []
+				switch chainResult {
+				case .success: progress.chainOK = true
+				case .failure(let error): failures.append(error)
+				case nil: break
+				}
+				switch blockResult {
+				case .success(let block): progress.block = block
+				case .failure(let error): failures.append(error)
+				case nil: break
+				}
+				if let failure = decisiveFailure(failures) { return .failure(failure) }
+			}
+			guard let block = progress.block else { return .failure(ReadError.malformed) }
+			let needKeys = progress.keys == nil
+			let needRoute = progress.route == nil
+			let request = progress.recordRequests
+			progress.recordRequests += 1
+			let (keysResult, routeResult) = together(
+				{ () -> Result<StoredKeys, Error>? in needKeys ? storedKeysRead(eoa: eoa, at: block, using: endpoint, retry: deadline, phaseRequest: request) : nil },
+				{ () -> Result<BeamioOwnRouteCheck.ChainRoute, Error>? in needRoute ? routeRead(eoa: eoa, at: block, using: endpoint, retry: deadline, phaseRequest: request) : nil }
+			)
+			var failures: [Error] = []
+			switch keysResult {
+			case .success(let keys):
+				progress.keys = keys
+				progress.recordSeen = true
+			case .failure(let error): failures.append(error)
+			case nil: break
+			}
+			switch routeResult {
+			case .success(let route):
+				progress.route = route
+				// A route that does not decode is a wrong shape; a route or "no route" is an answer of the chain about this caller.
+				if case .error = route { progress.badShape = true } else { progress.recordSeen = true }
+			case .failure(let error): failures.append(error)
+			case nil: break
+			}
+			if let failure = decisiveFailure(failures) { return .failure(failure) }
+			guard let keys = progress.keys, let route = progress.route else { return .failure(ReadError.malformed) }
+			return .success(JudgementRead(block: block, stored: StoredRead(exists: keys.exists, storedArmor: keys.stored, pgpKeyID: keys.pgpKeyID, route: route)))
+		}
+		return JudgementReport(result: result, offlineBasis: exhausted && !progress.recordSeen && !progress.badShape, recordSeen: progress.recordSeen)
+	}
+
+	/// The chain id check of one node. A chain id that is not CoNET L1 is an answer (never retried); an answer whose shape is
+	/// wrong, or any failed call, is retried.
+	static func judgementChainCheck(using configuration: Configuration, deadline: RetryDeadline, phaseRequest: Int = 0) -> Result<Void, Error> {
+		guard configuration.chainId == 224422 else { return .failure(ReadError.disagreement("chain_id")) }
+		switch rpcBudgeted("eth_chainId", [], using: configuration, deadline: deadline, phaseRequest: phaseRequest) {
+		case .failure(let error): return .failure(error)
+		case .success(let value):
+			guard let text = value as? String, let number = quantity(text) else { return .failure(ReadError.malformed) }
+			guard number == configuration.chainId else { return .failure(ReadError.disagreement("chain_id")) }
+			return .success(())
+		}
 	}
 
 	// MARK: - Calls
@@ -477,12 +676,13 @@ public enum AddressPGPChain {
 	}
 
 	/// The body of `rpc`, unchanged.
-	static func rpcUnlogged(_ method: String, _ params: [Any], using config: Configuration? = nil, within seconds: TimeInterval? = nil) -> Result<Any, Error> {
+	static func rpcUnlogged(_ method: String, _ params: [Any], using config: Configuration? = nil, within seconds: TimeInterval? = nil,
+	                        timing: JudgementTiming = .live) -> Result<Any, Error> {
 		guard let configuration = config ?? Self.configuration, configuration.isUsable else { return .failure(ReadError.unconfigured) }
 		let requestID = UUID().uuidString
 		let body: [String: Any] = ["jsonrpc": "2.0", "id": requestID, "method": method, "params": params]
 		guard let payload = try? JSONSerialization.data(withJSONObject: body) else { return .failure(ReadError.malformed) }
-		let answer = seconds.map { boundedTransport(configuration.rpcURL, payload, within: $0) } ?? transport(configuration.rpcURL, payload)
+		let answer = seconds.map { boundedTransport(configuration.rpcURL, payload, within: $0, timing: timing) } ?? transport(configuration.rpcURL, payload)
 		switch answer {
 		case .failure(let error): return .failure(error)
 		case .success(let raw):
@@ -524,12 +724,12 @@ public enum AddressPGPChain {
 	}
 
 	/// The same chain-id and fixed-block preflight shared by the PGP and registry reads.
-	static func validatedBlock(using configuration: Configuration, retry: RetryDeadline? = nil) -> Result<String, Error> {
+	static func validatedBlock(using configuration: Configuration) -> Result<String, Error> {
 		guard configuration.chainId == 224422 else { return .failure(ReadError.disagreement("chain_id")) }
-		guard case .success(let id) = rpcBudgeted("eth_chainId", [], using: configuration, deadline: retry), let text = id as? String,
+		guard case .success(let id) = rpc("eth_chainId", [], using: configuration), let text = id as? String,
 		      quantity(text) == configuration.chainId
 		else { return .failure(ReadError.disagreement("chain_id")) }
-		return latestBlock(using: configuration, retry: retry)
+		return latestBlock(using: configuration)
 	}
 
 	/// Reads the record and the backup of `eoa` at one block. Any failure is an error; nothing is guessed.
@@ -538,8 +738,8 @@ public enum AddressPGPChain {
 	}
 
 	/// The latest block of an endpoint, as a JSON-RPC quantity: 0x followed by hex digits, no leading zeros required, odd length allowed (0x1f4).
-	static func latestBlock(using configuration: Configuration, retry: RetryDeadline? = nil) -> Result<String, Error> {
-		switch rpcBudgeted("eth_blockNumber", [], using: configuration, deadline: retry) {
+	static func latestBlock(using configuration: Configuration, retry: RetryDeadline? = nil, phaseRequest: Int = 0) -> Result<String, Error> {
+		switch rpcBudgeted("eth_blockNumber", [], using: configuration, deadline: retry, phaseRequest: phaseRequest) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
 			guard let text = value as? String, quantity(text) != nil
@@ -584,9 +784,16 @@ public enum AddressPGPChain {
 		return .success(Snapshot(exists: keys.exists, publicArmor: keys.publicArmor, backupBase64: backup, pgpKeyID: keys.pgpKeyID))
 	}
 
-	/// What the caller key judgement reads from one answer: the record text as stored, not yet checked as an armor. Internal.
-/// Only the judgement uses this; `read` keeps failing on a stored text that is not a registered public key (the identity flows depend on that).
-struct StoredRead: Equatable {
+	/// The record of `_pgpKeys(address)` at one block, as the judgement reads it: the stored text is not checked as an armor here.
+	struct StoredKeys: Equatable {
+		var pgpKeyID: String
+		var stored: String
+		var exists: Bool
+	}
+
+	/// What the caller key judgement reads from one answer: the record text as stored, not yet checked as an armor.
+	/// Only the judgement uses this. `read` keeps failing on a stored text that is not a registered public key (the identity flows depend on that).
+	struct StoredRead: Equatable {
 		var exists: Bool
 		var storedArmor: String
 		var pgpKeyID: String
@@ -594,34 +801,32 @@ struct StoredRead: Equatable {
 		var route: BeamioOwnRouteCheck.ChainRoute
 	}
 
-	/// The same calls as `read`, plus `searchKey` for the caller's route, at the same block, in the same order. The record text is returned as stored: a text that is not a readable armor
-	/// is an answer the chain gave, so the judgement decides it (deny_mismatch). Only a failed call or an answer that does not decode is a read failure.
-	static func readStored(eoa rawEoa: String, at block: String, using configuration: Configuration, retry: RetryDeadline? = nil) -> Result<StoredRead, Error> {
-		let eoa = rawEoa.lowercased()
-		guard configuration.isUsable else { return .failure(ReadError.unconfigured) }
-		// _pgpKeys(address)
-		let keysData = selector("_pgpKeys(address)") + addressWord(eoa)
-		let keys: (pgpKeyID: String, stored: String, exists: Bool)
-		switch rpcBudgeted("eth_call", [["to": configuration.contract, "data": hex(keysData)], block], using: configuration, deadline: retry) {
+	/// `_pgpKeys(address)` at a block, one bounded request. The record text is returned as stored. A failed call or an answer that does not decode
+	/// is a failure: a failed call is retried, an answer that does not decode is `JudgementFault.undecodable` and is not.
+	static func storedKeysRead(eoa rawEoa: String, at block: String, using configuration: Configuration, retry: RetryDeadline,
+	                           phaseRequest: Int = 0) -> Result<StoredKeys, Error> {
+		let keysData = selector("_pgpKeys(address)") + addressWord(rawEoa.lowercased())
+		switch rpcBudgeted("eth_call", [["to": configuration.contract, "data": hex(keysData)], block], using: configuration, deadline: retry, phaseRequest: phaseRequest) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
 			guard let text = value as? String, let raw = rpcBytes(fromHex: text), let decoded = decodePGPKeysStored(raw) else {
-				return .failure(ReadError.undecodable)
+				return .failure(JudgementFault.undecodable)
 			}
-			keys = decoded
+			return .success(StoredKeys(pgpKeyID: decoded.pgpKeyID, stored: decoded.stored, exists: decoded.exists))
 		}
-		// The backup (getEncryptedPrivateKey) is not read here: the judgement does not use it.
-		// searchKey(callerEoa): the caller's own mailbox route, at the same block as the record. A failed call or a reply that does not
-		// decode is a read failure; an empty or unreadable route is carried as the answer, and the judgement decides it.
-		guard let routeData = BeamioOwnRouteCheck.searchKeyCallData(eoa: eoa) else { return .failure(ReadError.undecodable) }
-		let route: BeamioOwnRouteCheck.ChainRoute
-		switch rpcBudgeted("eth_call", [["to": configuration.contract, "data": routeData], block], using: configuration, deadline: retry) {
+	}
+
+	/// `searchKey(callerEoa)` at the record's block. An empty or unreadable route is carried as the answer (the judgement decides it); a failed call is
+	/// a failure, and a reply that does not decode as a route is `JudgementFault.undecodable`.
+	static func routeRead(eoa rawEoa: String, at block: String, using configuration: Configuration, retry: RetryDeadline,
+	                      phaseRequest: Int = 0) -> Result<BeamioOwnRouteCheck.ChainRoute, Error> {
+		guard let routeData = BeamioOwnRouteCheck.searchKeyCallData(eoa: rawEoa.lowercased()) else { return .failure(JudgementFault.undecodable) }
+		switch rpcBudgeted("eth_call", [["to": configuration.contract, "data": routeData], block], using: configuration, deadline: retry, phaseRequest: phaseRequest) {
 		case .failure(let error): return .failure(error)
 		case .success(let value):
 			guard let text = value as? String else { return .failure(ReadError.malformed) }
-			route = BeamioOwnRouteCheck.decodeSearchKeyResult(text)
+			return .success(BeamioOwnRouteCheck.decodeSearchKeyResult(text))
 		}
-		return .success(StoredRead(exists: keys.exists, storedArmor: keys.stored, pgpKeyID: keys.pgpKeyID, route: route))
 	}
 
 	// MARK: - Compatibility shape for the former agreed read

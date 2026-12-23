@@ -87,7 +87,7 @@ enum BeamioCallerKeyJudge {
 		let started = generation
 		cacheLock.unlock()
 		let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
-		                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
+		                     deadline: profile.timing.clock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
 		store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 		return verdict
 	}
@@ -138,9 +138,10 @@ enum BeamioCallerKeyJudge {
 			done.signal()
 		}
 		// The wait is on the injected clock, polled, so a test can fix the time. The limit is the accept recheck's budget, the wait included.
-		let end = AddressPGPChain.retryClock() + AddressPGPChain.acceptRecheckProfile.budget
+		let timing = AddressPGPChain.acceptRecheckProfile.timing
+		let end = timing.clock() + AddressPGPChain.acceptRecheckProfile.budget
 		while done.wait(timeout: .now() + 0.05) != .success {
-			if AddressPGPChain.retryClock() >= end { return false }
+			if timing.clock() >= end { return false }
 		}
 		return box.verdict.passes
 	}
@@ -190,7 +191,7 @@ enum BeamioCallerKeyJudge {
 		DispatchQueue.global(qos: .userInitiated).async {
 			let now = Date()
 			let verdict = decide(callerEoa: callerEoa, localEoa: localEoa, now: now, profile: profile,
-			                     deadline: AddressPGPChain.retryClock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
+			                     deadline: profile.timing.clock() + profile.budget, generation: started, offlineAllowed: offlineAllowed)
 			store(key: key, verdict: verdict, until: keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now), generation: started)
 			cacheLock.lock()
 			let waiters = round.waiters
@@ -271,9 +272,9 @@ enum BeamioCallerKeyJudge {
 		                                           rpcURL: AddressPGPChain.shellEndpoint ?? AddressPGPChain.defaultShellEndpoint)
 		guard config.isUsable else { return .unconfirmed }
 		let report = AddressPGPChain.judgementReadReport(eoa: caller, using: config, profile: profile)
-		guard case .success(let read) = report.0 else {
+		guard case .success(let read) = report.result else {
 			// Offline pass (H46 r5, PLAN r2 §4.1): only the verified incoming call path allows it, and only when the whole schedule was used up on both nodes.
-			if offlineAllowed, report.1 { return offlinePass(localEoa: local, callerEoa: caller) }
+			if offlineAllowed, report.offlineBasis { return offlinePass(localEoa: local, callerEoa: caller) }
 			return .unconfirmed
 		}
 		let chain = read.stored
@@ -317,16 +318,16 @@ enum BeamioCallerKeyJudge {
 		let contact = BeamioCallKeyStore.Contact(fp: pinnedValue, encFp: encryption, recordKeyId: chain.pgpKeyID, chainId: chainId,
 		                                         pinnedAt: millis(now), via: pinned == nil ? "first_contact" : "changed", prev: pinned?.fp)
 		// A pin that cannot be written does not change the verdict: the chain conditions held. The next judgement will run them again.
-		guard roundIsCurrent(started: started, deadline: deadline) else { return .unconfirmed }
+		guard roundIsCurrent(started: started, deadline: deadline, timing: profile.timing) else { return .unconfirmed }
 		_ = BeamioCallKeyStore.save(BeamioCallKeyStore.withPinned(doc, peer: caller, contact: contact))
 		return pinned == nil ? .passFirstContact : .passChanged
 	}
 
 	/// A round writes its pin only while no account change has happened and its wall-clock limit has not passed.
-	private static func roundIsCurrent(started: Int, deadline: TimeInterval) -> Bool {
+	private static func roundIsCurrent(started: Int, deadline: TimeInterval, timing: AddressPGPChain.JudgementTiming) -> Bool {
 		cacheLock.lock()
 		defer { cacheLock.unlock() }
-		return started == generation && AddressPGPChain.retryClock() < deadline
+		return started == generation && timing.clock() < deadline
 	}
 
 	private static func millis(_ date: Date) -> Int {

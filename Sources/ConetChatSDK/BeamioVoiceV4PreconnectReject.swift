@@ -41,7 +41,8 @@ extension BeamioConetChatModule {
 		offer: [String: Any], reason: String, local rawLocal: String, now: Date, verifier: BeamioVoiceV4Verifier
 	) -> VoiceV4PreparedReject? {
 		// The whole preparation (the judgement and the caller's record) shares one 8 s budget (CONFIRM-r1 item 1).
-		let started = AddressPGPChain.retryClock()
+		let timing = verifier.judgementTiming
+		let started = timing.clock()
 		guard preconnectRejectReasons.contains(reason) else { return nil }
 		let local = rawLocal.lowercased()
 		guard !local.isEmpty,
@@ -60,15 +61,17 @@ extension BeamioConetChatModule {
 		let offerFailure = verifier.verifyOfferFailureCode(offer, recipient: to, nowMs: nowMs)
 		guard offerFailure == nil || offerFailure == BeamioVoiceV4.relayKeyCheckFailed else { return nil }
 
+		var profile = AddressPGPChain.rejectProfile(budget: 8)
+		profile.timing = timing
 		let verdict = BeamioCallerKeyJudge.judge(
 			callerEoa: from, localEoa: local, callId: callId, sessionId: sessionId,
 			offerExpiresAt: Date(timeIntervalSince1970: Double(expiresMs) / 1000),
 			offerCreatedAt: Date(timeIntervalSince1970: Double(createdMs) / 1000),
-			now: now, profile: AddressPGPChain.rejectProfile(budget: 8)
+			now: now, profile: profile
 		)
 		guard verdict.passes else { return nil }
-		let left = max(0, 8 - (AddressPGPChain.retryClock() - started))
-		guard let record = callerRecord(caller: from, local: local, profile: AddressPGPChain.rejectProfile(budget: left)) else { return nil }
+		let left = max(0, 8 - (timing.clock() - started))
+		guard let record = callerRecord(caller: from, local: local, profile: profile.withBudget(left)) else { return nil }
 
 		let inner: [String: Any] = [
 			"type": "voice_call_reject_v1",

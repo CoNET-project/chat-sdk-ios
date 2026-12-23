@@ -5619,8 +5619,11 @@ public enum BeamioConetChatModule {
 				}
 			}
 		}
+		var profile = AddressPGPChain.standardProfile
+		profile.timing = verifier.judgementTiming
 		BeamioCallerKeyJudge.judgeAsync(
-			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate, offlineAllowed: true
+			callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate,
+			profile: profile, offlineAllowed: true
 		) { verdict in
 			// The first verdict is announced at once: an unconfirmed one closes the window without waiting for the recheck below.
 			finish(verdict)
@@ -5628,7 +5631,8 @@ public enum BeamioConetChatModule {
 			      BeamioCallerKeyJudge.claimRecheck(accept: false, localEoa: s.eoa, callerEoa: from, callId: callId, sessionId: sessionId)
 			else { return }
 			BeamioCallerKeyJudge.judgeAsync(
-				callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate, offlineAllowed: true
+				callerEoa: from, localEoa: s.eoa, callId: callId, sessionId: sessionId, offerExpiresAt: expiresAt, offerCreatedAt: createdDate,
+				profile: profile, offlineAllowed: true
 			) { again in
 				// An unconfirmed recheck was already announced by the first verdict, so it is not announced again. A pass or a deny is.
 				guard again != .unconfirmed else { return }
