@@ -69,6 +69,13 @@ extension BeamioConetChatModule {
 			offerCreatedAt: Date(timeIntervalSince1970: Double(createdMs) / 1000),
 			now: now, profile: profile
 		)
+		// A mismatch first found here is told to the shell and noted, like one found by any other round.
+		if verdict == .denyMismatch {
+			DispatchQueue.main.async {
+				BeamioConetChatModule.announceCallKeyVerdict(
+					verdict, localEoa: local, callId: callId, sessionId: sessionId, from: from, offerCreatedAt: Int(createdMs))
+			}
+		}
 		guard verdict.passes else { return nil }
 		let left = max(0, 8 - (timing.clock() - started))
 		guard let record = callerRecord(caller: from, local: local, profile: profile.withBudget(left)) else { return nil }

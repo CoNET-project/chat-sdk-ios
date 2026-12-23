@@ -197,7 +197,7 @@ public enum BeamioConetChatModule {
 	public static var keepListenWhile: (() -> Bool)?
 
 	/// Shell call layer: the caller key verdict of an inbound call (callId, sessionId, the caller, verdict: `pass_same`, `pass_first_contact`,
-	/// `pass_changed`, `deny_mismatch` or `unconfirmed`). A verdict that does not pass has already ended the call in the SDK; the shell
+	/// `pass_changed`, `deny_mismatch` or `unconfirmed`). A deny has already ended the call in the SDK. On either verdict that does not pass the shell
 	/// closes its system call UI and sends no decline. Called on the main queue.
 	public static var callKeyVerdictObserver: ((_ callId: String, _ sessionId: String, _ from: String, _ verdict: String) -> Void)? {
 		didSet {
@@ -5658,14 +5658,17 @@ public enum BeamioConetChatModule {
 		)
 	}
 
-	/// The verdict goes to the shell with the call it is about. A deny ends the call here: its call stage is ended, so no later control for it is
-	/// admitted. An unconfirmed verdict keeps the call stage (guide 第七十二款④): the shell closes its window on the announcement, and the one
-	/// recheck can still build the call if it passes.
-	private static func announceCallKeyVerdict(
+	/// The verdict goes to the shell with the call it is about, once per value: every round that ends for the call comes through here. A deny ends
+	/// the call here: its call stage is ended, so no later control for it is admitted. An unconfirmed verdict keeps the call stage
+	/// (guide 第七十二款④): the shell closes its window on the announcement, and the one recheck can still build the call if it passes.
+	/// Called on the main queue.
+	static func announceCallKeyVerdict(
 		_ verdict: BeamioCallerKeyJudge.Verdict, localEoa: String, callId: String, sessionId: String, from: String, offerCreatedAt: Int?
 	) {
 		if verdict == .denyMismatch { BeamioVoiceV4CallStage.markEnded(callId: callId, sessionId: sessionId) }
-		BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
+		if BeamioCallerKeyJudge.claimAnnouncement(localEoa: localEoa, callerEoa: from, callId: callId, sessionId: sessionId, value: verdict.rawValue) {
+			BeamioCallKeyVerdictQueue.announce(callId: callId, sessionId: sessionId, from: from, verdict: verdict.rawValue, to: callKeyVerdictObserver)
+		}
 		// The note takes the offer's own time. The cold-start entry has no offer: its awaiting entry waits for the offer, with no time limit and no time invented.
 		BeamioCallKeyNotes.noteVerdict(
 			verdict, localEoa: localEoa, peer: from, callId: callId, sessionId: sessionId, createdAt: offerCreatedAt,
