@@ -112,10 +112,8 @@ enum BeamioCallerKeyJudge {
 		let until = keepUntil(offerCreatedAt: offerCreatedAt, offerExpiresAt: offerExpiresAt, now: now)
 		cacheLock.lock()
 		defer { cacheLock.unlock() }
-		if started == generation {
-			store(key: key, verdict: outcome.verdict, until: until, recordSeen: outcome.recordSeen, offlineBasis: false)
-		}
-		return outcome.verdict
+		guard started == generation else { return outcome.verdict }
+		return store(key: key, verdict: outcome.verdict, until: until, recordSeen: outcome.recordSeen, offlineBasis: false)
 	}
 
 	/// Drops what has passed its window. Called with `cacheLock` held.
@@ -125,17 +123,21 @@ enum BeamioCallerKeyJudge {
 	}
 
 	/// Keeps a passing or denying verdict for the replay window, and what is known about the call. An unconfirmed verdict is never kept as a
-	/// verdict. Called with `cacheLock` held, only for a round of the current generation (no account change since it started).
-	private static func store(key: String, verdict: Verdict, until: Date, recordSeen: Bool, offlineBasis: Bool) {
+	/// verdict. A mismatch already kept for the call stands: the round closing now ends with it. Returns the verdict the round ends with.
+	/// Called with `cacheLock` held, only for a round of the current generation (no account change since it started).
+	private static func store(key: String, verdict found: Verdict, until: Date, recordSeen: Bool, offlineBasis: Bool) -> Verdict {
+		let denied = cache[key]?.verdict == .denyMismatch
+		let verdict = denied ? .denyMismatch : found
 		var record = records[key] ?? CallRecord(until: until)
 		record.until = max(record.until, until)
 		record.unconfirmed = verdict == .unconfirmed
 		record.recordSeen = record.recordSeen || recordSeen
 		record.offlineBasis = (record.offlineBasis || offlineBasis) && !record.recordSeen
 		records[key] = record
-		if verdict.passes || verdict == .denyMismatch {
+		if !denied, verdict.passes || verdict == .denyMismatch {
 			cache[key] = (verdict, until)
 		}
+		return verdict
 	}
 
 	/// The verdict of `judge` for this call, while it is kept (the same window as the cache). Nil when none is kept.
@@ -297,7 +299,7 @@ enum BeamioCallerKeyJudge {
 			let offline = outcome.offlineBasis && records[key]?.recordSeen != true
 			if offline, round.verified, pinned.passes { verdict = pinned }
 			if started == generation {
-				store(key: key, verdict: verdict, until: until, recordSeen: outcome.recordSeen, offlineBasis: offline && !round.verified)
+				verdict = store(key: key, verdict: verdict, until: until, recordSeen: outcome.recordSeen, offlineBasis: offline && !round.verified)
 			}
 			let waiters = round.waiters
 			round.waiters = []

@@ -216,6 +216,38 @@ final class CallerKeyRoundTests: XCTestCase {
 		XCTAssertTrue(admitsOffMain(offer(callId)), "the first caller's pass is still there")
 	}
 
+	/// Two rounds for one call are in flight when a third finds the mismatch. Both can pass on their own read: the kept mismatch stands, both
+	/// close with it, and the accept is refused.
+	func testAKeptMismatchStandsAgainstARoundThatPassesLater() {
+		let hold = HeldRequests(count: 4)
+		AddressPGPChain.transport = hold.wrap(AddressPGPChain.transport)
+		let callId = UUID().uuidString
+		let profile = AddressPGPChain.noSleep(AddressPGPChain.standardProfile)
+		let merged = expectation(description: "the round of judgeAsync closes")
+		let direct = expectation(description: "the round of judge returns")
+		var mergedVerdict: BeamioCallerKeyJudge.Verdict?
+		var directVerdict: BeamioCallerKeyJudge.Verdict?
+		BeamioCallerKeyJudge.judgeAsync(callerEoa: caller, localEoa: local, callId: callId, sessionId: "s1", profile: profile) { verdict in
+			mergedVerdict = verdict
+			merged.fulfill()
+		}
+		DispatchQueue.global(qos: .userInitiated).async {
+			directVerdict = BeamioCallerKeyJudge.judge(callerEoa: self.caller, localEoa: self.local, callId: callId, sessionId: "s1", profile: profile)
+			direct.fulfill()
+		}
+		let deadline = Date().addingTimeInterval(3)
+		while hold.waiting < 4, Date() < deadline { Thread.sleep(forTimeInterval: 0.01) }
+		XCTAssertEqual(hold.waiting, 4, "both rounds are held at their first reads")
+		XCTAssertEqual(judgeNow(callId), .denyMismatch, "no record on chain: the mismatch is kept first")
+		answerWithAPassingRecord()
+		hold.release()
+		wait(for: [merged, direct], timeout: 20)
+		XCTAssertEqual(mergedVerdict, .denyMismatch)
+		XCTAssertEqual(directVerdict, .denyMismatch)
+		XCTAssertEqual(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: "s1", now: Date()), .denyMismatch)
+		XCTAssertFalse(admitsOffMain(offer(callId)))
+	}
+
 	// MARK: - the accept gate and a judgement still running
 
 	func testAcceptWaitsForTheRunningFirstJudgementAndAdmitsItsPass() {
@@ -266,7 +298,8 @@ final class CallerKeyRoundTests: XCTestCase {
 		XCTAssertEqual(judgeNow(judged), .unconfirmed)
 		let running = UUID().uuidString
 		probe.closeGate()
-		BeamioCallerKeyJudge.judgeAsync(callerEoa: caller, localEoa: local, callId: running, sessionId: "s1") { _ in }
+		let closed = expectation(description: "the running round closes")
+		BeamioCallerKeyJudge.judgeAsync(callerEoa: caller, localEoa: local, callId: running, sessionId: "s1") { _ in closed.fulfill() }
 		pause(0.3)
 		let before = probe.count
 		let started = Date()
@@ -274,6 +307,9 @@ final class CallerKeyRoundTests: XCTestCase {
 		XCTAssertFalse(BeamioCallerKeyJudge.admitsAccept(localEoa: local, offer: offer(running)))
 		XCTAssertLessThan(Date().timeIntervalSince(started), 0.5)
 		XCTAssertEqual(probe.count, before, "no chain read from the main thread call")
+		// The held round ends here, so none of its reads reach the next test's chain.
+		probe.openGate()
+		wait(for: [closed], timeout: 20)
 	}
 
 	/// A mismatch first found by the accept recheck is told to the shell once and noted.
@@ -294,6 +330,37 @@ final class CallerKeyRoundTests: XCTestCase {
 }
 
 /// Counts the chain requests and can hold them at a gate, so a test can overlap two requests for one key. Test only.
+/// Holds the first `count` requests until `release`; later ones pass at once.
+private final class HeldRequests {
+	private let lock = NSLock()
+	private let gate = DispatchSemaphore(value: 0)
+	private let count: Int
+	private var held = 0
+
+	init(count: Int) { self.count = count }
+
+	var waiting: Int {
+		lock.lock()
+		defer { lock.unlock() }
+		return held
+	}
+
+	func wrap(_ inner: @escaping (URL, Data) -> Result<Data, Error>) -> (URL, Data) -> Result<Data, Error> {
+		return { [self] url, body in
+			lock.lock()
+			let hold = held < count
+			if hold { held += 1 }
+			lock.unlock()
+			if hold { gate.wait() }
+			return inner(url, body)
+		}
+	}
+
+	func release() {
+		for _ in 0..<count { gate.signal() }
+	}
+}
+
 private final class TransportProbe {
 	private let condition = NSCondition()
 	private var gated = false
