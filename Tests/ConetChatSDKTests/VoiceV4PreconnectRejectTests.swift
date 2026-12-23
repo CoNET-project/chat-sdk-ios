@@ -155,6 +155,22 @@ final class VoiceV4PreconnectRejectTests: XCTestCase {
 		XCTAssertNil(prepare(offer: offer))
 	}
 
+	/// A mismatch first found by the preparation is told to the shell, once, like one found by any other round.
+	func testADenyFoundByThePreparationIsAnnouncedOnce() throws {
+		let saved = BeamioConetChatModule.callKeyVerdictObserver
+		defer { BeamioConetChatModule.callKeyVerdictObserver = saved }
+		var heard: [String] = []
+		BeamioConetChatModule.callKeyVerdictObserver = { _, _, _, verdict in heard.append(verdict) }
+		chain.exists = false
+		let offer = try sharedOffer()
+		XCTAssertNil(prepare(offer: offer))
+		XCTAssertNil(prepare(offer: offer))
+		let done = expectation(description: "main queue drained")
+		DispatchQueue.main.async { done.fulfill() }
+		wait(for: [done], timeout: 5)
+		XCTAssertEqual(heard, ["deny_mismatch"])
+	}
+
 	func testUnconfirmedPreparesNothing() throws {
 		chain.readable = false
 		let offer = try sharedOffer()

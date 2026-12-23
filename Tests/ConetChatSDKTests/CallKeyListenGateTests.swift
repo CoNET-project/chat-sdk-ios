@@ -20,7 +20,6 @@ final class CallKeyListenGateTests: XCTestCase {
 	private let nowMs: Int64 = 1_796_256_001_000
 	private let generation = String(repeating: "a", count: 32)
 	private var savedTransport: (URL, Data) -> Result<Data, Error> = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
-	private var savedSleep: (TimeInterval) -> Void = { _ in }
 	private let chain = CallKeyChainMock()
 	private var offer: [String: Any] = [:]
 	private var announced: [Announced] = []
@@ -33,8 +32,6 @@ final class CallKeyListenGateTests: XCTestCase {
 		NativeAccountPointerIsolation.begin()   // in-memory pointer defaults: no persistent account leaks in from an earlier run
 		nodeWatch = VoiceV4R7RelayFixture.install((try? VoiceV4R7RelayFixture.infrastructureNodes()) ?? [])
 		savedTransport = AddressPGPChain.transport
-		savedSleep = AddressPGPChain.retrySleep
-		AddressPGPChain.retrySleep = { _ in }   // the retries of an unreachable node take no real time here
 		chain.install()
 		chain.readable = true
 		chain.exists = false
@@ -57,7 +54,6 @@ final class CallKeyListenGateTests: XCTestCase {
 	override func tearDown() {
 		settle()
 		AddressPGPChain.transport = savedTransport
-		AddressPGPChain.retrySleep = savedSleep
 		BeamioConetChatModule.callKeyVerdictObserver = nil
 		_ = BeamioCallKeyStore.remove(eoa: local)
 		_ = BeamioInboxOwner.remove()
@@ -88,15 +84,18 @@ final class CallKeyListenGateTests: XCTestCase {
 	}
 
 	/// Routes one verified offer frame from the caller through the routing seam, as the listen path receives it. Returns the armor hash.
-	private func routeOffer(_ offer: [String: Any]) -> String {
+	private func routeOffer(_ offer: [String: Any], signer: String? = nil, account: String? = nil) -> String {
 		hashCount += 1
 		let hash = "0x" + String(format: "%064x", hashCount)
-		let plaintext = compact(["timestamp": 1, "text": compact(offer), "from": caller, "signMessage": "0x00"])
+		let from = signer ?? caller
+		let plaintext = compact(["timestamp": 1, "text": compact(offer), "from": from, "signMessage": "0x00"])
 		let session = BeamioConetChatModule.Session()
-		session.eoa = local
+		session.eoa = account ?? local
 		session.ready = true
-		BeamioConetChatModule.InboundRouter(verifier: VoiceV4R7RelayFixture.verifier(nodeWatch)).routeVerifiedFrame(
-			session: session, plaintext: plaintext, from: caller, armorHash: hash,
+		var verifier = VoiceV4R7RelayFixture.verifier(nodeWatch)
+		verifier.judgementTiming = .noSleep   // the retries of an unreachable node take no real time here
+		BeamioConetChatModule.InboundRouter(verifier: verifier).routeVerifiedFrame(
+			session: session, plaintext: plaintext, from: from, armorHash: hash,
 			armor: "-----BEGIN PGP MESSAGE-----\nsynthetic\n-----END PGP MESSAGE-----", viaDomain: "d",
 			generation: BeamioInboxIO.generation, nowMs: nowMs
 		)
@@ -233,7 +232,8 @@ final class CallKeyListenGateTests: XCTestCase {
 	/// Chain reads of one judgement alone, on the same unreachable chain. The listen path's first judgement reads the same number.
 	private func readsOfOneJudgement(_ counter: ReadCounter) -> Int {
 		let before = counter.count
-		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: "probe-\(callId)", sessionId: sessionId, now: Date())
+		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: local, callId: "probe-\(callId)", sessionId: sessionId, now: Date(),
+		                               profile: AddressPGPChain.noSleep(AddressPGPChain.standardProfile))
 		return counter.count - before
 	}
 
@@ -284,6 +284,96 @@ final class CallKeyListenGateTests: XCTestCase {
 			announced.contains(where: { $0.verdict == BeamioVoiceV4.relayKeyCheckFailed }),
 			"a fixture offer with infrastructure relays must pass the relay-key check"
 		)
+	}
+
+	// MARK: - the push entry and the verified frame
+
+	private let pinned = "openpgp:" + String(repeating: "ab", count: 20)
+
+	private func pinTheCaller() {
+		let contact = BeamioCallKeyStore.Contact(fp: pinned, encFp: "0", recordKeyId: "0", chainId: 224422, pinnedAt: 1, via: "first_contact", prev: nil)
+		let doc = BeamioCallKeyStore.Document(eoa: local, updatedAt: 1, contacts: [:], pendingNotes: [])
+		_ = BeamioCallKeyStore.save(BeamioCallKeyStore.withPinned(doc, peer: caller, contact: contact))
+		_ = BeamioInboxOwner.write(local)
+		BeamioNativeAccountPointer.setRunAccountForTests(local)   // the synced account of this device
+	}
+
+	/// Holds every chain request until the returned closure is called.
+	private func holdTheChain() -> () -> Void {
+		let condition = NSCondition()
+		var closed = true
+		let inner = AddressPGPChain.transport
+		AddressPGPChain.transport = { url, body in
+			condition.lock()
+			while closed { condition.wait() }
+			condition.unlock()
+			return inner(url, body)
+		}
+		return { condition.lock(); closed = false; condition.broadcast(); condition.unlock() }
+	}
+
+	private func runLoop(until done: () -> Bool) {
+		let deadline = Date().addingTimeInterval(15)
+		while !done(), Date() < deadline {
+			RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+		}
+	}
+
+	private func push() {
+		BeamioConetChatModule.beginIncomingCallKeyJudgement(callId: callId, sessionId: sessionId, callerEoa: caller)
+	}
+
+	func testPushFirstThenTheVerifiedFrameAnnouncesOnePass() {
+		pinTheCaller()
+		chain.readable = false
+		let open = holdTheChain()
+		push()
+		let hash = routeOffer(offer)
+		open()
+		awaitInboxRecord(armorHash: hash)
+		XCTAssertEqual(announced.map { $0.verdict }, ["pass_same"])
+		XCTAssertTrue(BeamioConetChatInboxStore.hasRecord(armorHash: hash))
+	}
+
+	func testTheVerifiedFrameFirstThenPushAnnouncesOnePass() {
+		pinTheCaller()
+		chain.readable = false
+		let open = holdTheChain()
+		let hash = routeOffer(offer)
+		push()
+		open()
+		awaitInboxRecord(armorHash: hash)
+		RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+		XCTAssertEqual(announced.map { $0.verdict }, ["pass_same"])
+	}
+
+	/// The push round already ended unconfirmed: the verified frame judges its own pin from what that round saw, with no chain read.
+	func testTheVerifiedFrameAfterThePushRoundEndedPassesWithNoRead() {
+		pinTheCaller()
+		chain.readable = false
+		awaitVerdict { push() }
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed"])
+		let counter = ReadCounter()
+		AddressPGPChain.transport = counter.install(over: AddressPGPChain.transport)
+		let hash = routeOffer(offer)
+		awaitInboxRecord(armorHash: hash)
+		XCTAssertEqual(announced.map { $0.verdict }, ["unconfirmed", "pass_same"])
+		XCTAssertEqual(counter.count, 0)
+	}
+
+	/// The offline pass needs the signer to be the offer's caller and the offer to be for this account: otherwise nothing is judged.
+	func testAnotherSignerOrAnotherAccountIsNotJudged() {
+		pinTheCaller()
+		chain.readable = false
+		let counter = ReadCounter()
+		AddressPGPChain.transport = counter.install(over: AddressPGPChain.transport)
+		let other = "0x3333333333333333333333333333333333333333"
+		_ = routeOffer(offer, signer: other)
+		_ = routeOffer(offer, account: other)
+		settle()
+		XCTAssertEqual(counter.count, 0)
+		XCTAssertEqual(announced.map { $0.verdict }, [])
+		XCTAssertNil(BeamioCallerKeyJudge.keptVerdict(localEoa: local, callerEoa: caller, callId: callId, sessionId: sessionId))
 	}
 
 	// MARK: - accept entry
@@ -439,8 +529,9 @@ final class CallKeyListenGateTests: XCTestCase {
 	func testTheOfferSeenLaterWritesItsNoteAtTheOffersTime() throws {
 		coldStartDeny()
 		let offerTime = try XCTUnwrap((offer["createdAt"] as? NSNumber)?.intValue, "the positive offer carries its createdAt")
-		awaitVerdict { _ = routeOffer(offer) }
-		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch", "deny_mismatch"])
+		_ = routeOffer(offer)
+		runLoop(until: { self.pendingNotes().first?.createdAt == offerTime })
+		XCTAssertEqual(announced.map { $0.verdict }, ["deny_mismatch"], "the shell hears the first deny once, the later frame only times the note")
 		let notes = pendingNotes()
 		XCTAssertEqual(notes.count, 1)
 		XCTAssertEqual(notes.first?.createdAt, offerTime)

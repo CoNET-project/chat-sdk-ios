@@ -110,6 +110,8 @@ final class CallKeyChainMock {
 	private(set) var keysCalls: [(eoa: String, block: String)] = []
 	/// The address (40 hex, no prefix) and the block of every `searchKey` call, in order.
 	private(set) var searchKeyCalls: [(eoa: String, block: String)] = []
+	/// The two records of the calls are written by requests that run at the same time.
+	private let callsLock = NSLock()
 
 	/// Installs the mock as the chain transport. The test saves the previous transport and restores it.
 	func install() {
@@ -176,14 +178,18 @@ final class CallKeyChainMock {
 			let data = (call["data"] as? String) ?? ""
 			let block = (params.count > 1 ? params[1] as? String : nil) ?? ""
 			if data.hasPrefix(hex(AddressPGPChain.selector("_pgpKeys(address)"))) {
+				callsLock.lock()
 				keysCalls.append((String(data.suffix(40)), block))
+				callsLock.unlock()
 				return rpcResult(object["id"], keysAnswer ?? hex(encodedKeys()))
 			}
 			if data == hex(AddressPGPChain.selector("getEncryptedPrivateKey()")) {
 				return rpcResult(object["id"], hex(word(32) + encodedString("")))
 			}
 			if data.hasPrefix(hex(AddressPGPChain.selector("searchKey(address)"))) {
+				callsLock.lock()
 				searchKeyCalls.append((String(data.suffix(40)), block))
+				callsLock.unlock()
 				if searchKeyFails { return .failure(AddressPGPChain.ReadError.rpc("searchKey failed")) }
 				return rpcResult(object["id"], searchKeyAnswer ?? hex(encodedRoute()))
 			}

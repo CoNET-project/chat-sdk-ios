@@ -3,7 +3,7 @@ import XCTest
 @testable import ConetChatSDK
 
 /// An account switch keeps every account's caller key file and drops only the in-process verdicts. The explicit identity clear removes the
-/// owner's caller key file and the verdicts. The chain transport is a failing mock, so no test reaches a node. Synthetic addresses only.
+/// owner's caller key file and the verdicts. The chain transport is a mock, so no test reaches a node. Synthetic addresses only.
 final class AccountSwitchCallKeysTests: XCTestCase {
 	private let account = "0x0000000000000000000000000000000000000003"
 	private let other = "0x0000000000000000000000000000000000000004"
@@ -15,7 +15,7 @@ final class AccountSwitchCallKeysTests: XCTestCase {
 	override func setUp() {
 		super.setUp()
 		savedTransport = AddressPGPChain.transport
-		AddressPGPChain.transport = { _, _ in .failure(AddressPGPChain.ReadError.unconfigured) }
+		CallKeyChainMock().install()   // the chain answers "no record": a deny, the kind of verdict that is kept
 		resetAll()
 	}
 
@@ -56,7 +56,7 @@ final class AccountSwitchCallKeysTests: XCTestCase {
 		return doc.contacts[caller]?.fp
 	}
 
-	/// Judges one call on the account, which caches the verdict in process (the transport fails, so the verdict is unconfirmed and kept).
+	/// Judges one call on the account, which keeps the verdict in process (no record on chain: a deny; an unconfirmed verdict is never kept).
 	private func keepVerdict(on eoa: String, callId: String) {
 		_ = BeamioCallerKeyJudge.judge(callerEoa: caller, localEoa: eoa, callId: callId, sessionId: "s1", now: now)
 	}
