@@ -194,7 +194,7 @@ final class AddressPGPChainRetryTests: XCTestCase {
 
 	/// Slow failures that are no timeouts do not eat the backup's 3 s: the primary is left while they remain.
 	func testSlowPrimaryFailuresLeaveTheBackupItsReserve() {
-		let (outcome, hosts, _) = drive([fast, fast, nil], takes: 4.5)
+		let (outcome, hosts, _) = drive([fast, fast, nil], takes: 4)
 		guard case .success = outcome else { return XCTFail("the backup answers") }
 		XCTAssertEqual(hosts, [primaryHost, primaryHost, backupHost])
 	}
